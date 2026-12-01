@@ -1,0 +1,369 @@
+-- ============================================================================
+-- VITRA | SKINA DO PÃO
+-- schema_vitrine.sql — Modelo Relacional Exclusivo da Vitrine (3FN / PostgreSQL)
+-- Escopo: Usuários, Catálogo de Vitrine, Saldo Atual, Conferências Digitadas,
+--         Alertas de Reposição e Reposições de Vitrine (com RLS + Realtime).
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- ============================================================================
+-- 1. TABELAS NORMALIZADAS DA VITRINE (6 TABELAS)
+-- ============================================================================
+
+-- 1) Usuários operacionais vinculados ao Supabase Auth
+CREATE TABLE IF NOT EXISTS public.usuarios (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  auth_user_id UUID UNIQUE REFERENCES auth.users (id) ON DELETE CASCADE,
+  nome TEXT NOT NULL CHECK (btrim(nome) <> ''),
+  papel TEXT NOT NULL CHECK (papel IN ('gestao', 'balcao', 'producao')),
+  ativo BOOLEAN NOT NULL DEFAULT TRUE,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_usuarios_auth_user_id
+  ON public.usuarios (auth_user_id);
+
+-- 2) Catálogo de produtos expostos na vitrine
+CREATE TABLE IF NOT EXISTS public.produtos (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  codigo_referencia TEXT NOT NULL UNIQUE CHECK (
+    btrim(codigo_referencia) <> '' AND btrim(codigo_referencia) <> '99'
+  ),
+  nome TEXT NOT NULL CHECK (btrim(nome) <> ''),
+  categoria TEXT NOT NULL CHECK (
+    categoria IN (
+      'panificacao',
+      'salgados_terceirizados',
+      'bolos_confeitaria',
+      'bebidas',
+      'outros'
+    )
+  ),
+  origem TEXT NOT NULL CHECK (
+    origem IN ('producao_propria', 'terceirizado', 'revenda')
+  ),
+  unidade_controle TEXT NOT NULL DEFAULT 'unidade' CHECK (
+    unidade_controle IN ('unidade', 'bandeja', 'duzia', 'kg')
+  ),
+  capacidade_bandeja INTEGER NOT NULL DEFAULT 1 CHECK (capacidade_bandeja >= 1),
+  ativo BOOLEAN NOT NULL DEFAULT TRUE,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_produtos_categoria_ativo
+  ON public.produtos (categoria)
+  WHERE ativo = TRUE;
+
+-- 3) Saldo atual e metas da vitrine (relação 1:1 com produtos)
+CREATE TABLE IF NOT EXISTS public.estoque_vitrine (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  produto_id UUID NOT NULL UNIQUE REFERENCES public.produtos (id) ON DELETE CASCADE,
+  saldo_atual INTEGER NOT NULL DEFAULT 0 CHECK (saldo_atual >= 0),
+  estoque_minimo INTEGER NOT NULL DEFAULT 0 CHECK (estoque_minimo >= 0),
+  estoque_ideal INTEGER NOT NULL DEFAULT 1 CHECK (
+    estoque_ideal > 0 AND estoque_ideal >= estoque_minimo
+  ),
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 4) Histórico de conferências/contagens digitadas na vitrine
+CREATE TABLE IF NOT EXISTS public.conferencias_vitrine (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  produto_id UUID NOT NULL REFERENCES public.produtos (id) ON DELETE CASCADE,
+  usuario_id UUID NOT NULL REFERENCES public.usuarios (id) ON DELETE RESTRICT,
+  quantidade_digitada INTEGER NOT NULL CHECK (quantidade_digitada >= 0),
+  saldo_anterior INTEGER NOT NULL CHECK (saldo_anterior >= 0),
+  diferenca INTEGER NOT NULL CHECK (diferenca = quantidade_digitada - saldo_anterior),
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_conferencias_produto_criado_em
+  ON public.conferencias_vitrine (produto_id, criado_em DESC);
+
+-- 5) Alertas de reposição da vitrine (máximo de 1 alerta aberto por produto)
+CREATE TABLE IF NOT EXISTS public.alertas_reposicao (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  produto_id UUID NOT NULL REFERENCES public.produtos (id) ON DELETE CASCADE,
+  nivel TEXT NOT NULL CHECK (nivel IN ('atencao', 'critico')),
+  status TEXT NOT NULL DEFAULT 'aberto' CHECK (status IN ('aberto', 'resolvido')),
+  aberto_por UUID REFERENCES public.usuarios (id) ON DELETE SET NULL,
+  resolvido_por UUID REFERENCES public.usuarios (id) ON DELETE SET NULL,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  resolvido_em TIMESTAMPTZ,
+  CONSTRAINT chk_alerta_resolucao_consistente CHECK (
+    (status = 'resolvido') = (resolvido_em IS NOT NULL)
+  )
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_alerta_ativo_unico
+  ON public.alertas_reposicao (produto_id)
+  WHERE status = 'aberto';
+
+CREATE INDEX IF NOT EXISTS idx_alertas_status_criado_em
+  ON public.alertas_reposicao (status, criado_em DESC);
+
+-- 6) Histórico de reposições confirmadas na vitrine
+CREATE TABLE IF NOT EXISTS public.reposicoes_vitrine (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  produto_id UUID NOT NULL REFERENCES public.produtos (id) ON DELETE CASCADE,
+  alerta_id UUID REFERENCES public.alertas_reposicao (id) ON DELETE SET NULL,
+  usuario_id UUID NOT NULL REFERENCES public.usuarios (id) ON DELETE RESTRICT,
+  quantidade_reposta INTEGER NOT NULL CHECK (quantidade_reposta > 0),
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_reposicoes_produto_criado_em
+  ON public.reposicoes_vitrine (produto_id, criado_em DESC);
+
+-- ============================================================================
+-- 2. FUNÇÕES AUXILIARES DE AUTORIZAÇÃO SEM RECURSÃO DE RLS
+--    (SECURITY DEFINER + search_path fixo evita recursão em public.usuarios)
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.vitra_usuario_id()
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT u.id
+  FROM public.usuarios u
+  WHERE u.auth_user_id = auth.uid()
+    AND u.ativo = TRUE
+  LIMIT 1;
+$$;
+
+CREATE OR REPLACE FUNCTION public.vitra_eh_equipe()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.usuarios u
+    WHERE u.auth_user_id = auth.uid()
+      AND u.ativo = TRUE
+      AND u.papel IN ('gestao', 'balcao', 'producao')
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.vitra_eh_gestao()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.usuarios u
+    WHERE u.auth_user_id = auth.uid()
+      AND u.ativo = TRUE
+      AND u.papel = 'gestao'
+  );
+$$;
+
+-- Defaults convenientes para rastreabilidade automática em inserções autenticadas
+ALTER TABLE public.conferencias_vitrine
+  ALTER COLUMN usuario_id SET DEFAULT public.vitra_usuario_id();
+
+ALTER TABLE public.alertas_reposicao
+  ALTER COLUMN aberto_por SET DEFAULT public.vitra_usuario_id();
+
+ALTER TABLE public.reposicoes_vitrine
+  ALTER COLUMN usuario_id SET DEFAULT public.vitra_usuario_id();
+
+-- ============================================================================
+-- 3. REVOGAÇÃO DE ACESSO ANÔNIMO (anon) E PRIVILÉGIOS MÍNIMOS
+-- ============================================================================
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon;
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon;
+
+REVOKE ALL ON FUNCTION public.vitra_usuario_id() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.vitra_eh_equipe() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.vitra_eh_gestao() FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION public.vitra_usuario_id() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.vitra_eh_equipe() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.vitra_eh_gestao() TO authenticated;
+
+-- ============================================================================
+-- 4. ROW LEVEL SECURITY (RLS) NAS 6 TABELAS
+-- ============================================================================
+
+ALTER TABLE public.usuarios ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.produtos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.estoque_vitrine ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.conferencias_vitrine ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.alertas_reposicao ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reposicoes_vitrine ENABLE ROW LEVEL SECURITY;
+
+-- Políticas: public.usuarios
+DROP POLICY IF EXISTS usuarios_select_equipe ON public.usuarios;
+CREATE POLICY usuarios_select_equipe ON public.usuarios
+  FOR SELECT TO authenticated
+  USING (auth_user_id = auth.uid() OR public.vitra_eh_equipe());
+
+DROP POLICY IF EXISTS usuarios_insert_gestao ON public.usuarios;
+CREATE POLICY usuarios_insert_gestao ON public.usuarios
+  FOR INSERT TO authenticated
+  WITH CHECK (public.vitra_eh_gestao());
+
+DROP POLICY IF EXISTS usuarios_update_gestao ON public.usuarios;
+CREATE POLICY usuarios_update_gestao ON public.usuarios
+  FOR UPDATE TO authenticated
+  USING (public.vitra_eh_gestao())
+  WITH CHECK (public.vitra_eh_gestao());
+
+DROP POLICY IF EXISTS usuarios_delete_gestao ON public.usuarios;
+CREATE POLICY usuarios_delete_gestao ON public.usuarios
+  FOR DELETE TO authenticated
+  USING (public.vitra_eh_gestao());
+
+-- Políticas: public.produtos (leitura pela equipe; gestão do catálogo pela gestão)
+DROP POLICY IF EXISTS produtos_select_equipe ON public.produtos;
+CREATE POLICY produtos_select_equipe ON public.produtos
+  FOR SELECT TO authenticated
+  USING (public.vitra_eh_equipe());
+
+DROP POLICY IF EXISTS produtos_insert_gestao ON public.produtos;
+CREATE POLICY produtos_insert_gestao ON public.produtos
+  FOR INSERT TO authenticated
+  WITH CHECK (public.vitra_eh_gestao());
+
+DROP POLICY IF EXISTS produtos_update_gestao ON public.produtos;
+CREATE POLICY produtos_update_gestao ON public.produtos
+  FOR UPDATE TO authenticated
+  USING (public.vitra_eh_gestao())
+  WITH CHECK (public.vitra_eh_gestao());
+
+DROP POLICY IF EXISTS produtos_delete_gestao ON public.produtos;
+CREATE POLICY produtos_delete_gestao ON public.produtos
+  FOR DELETE TO authenticated
+  USING (public.vitra_eh_gestao());
+
+-- Políticas: public.estoque_vitrine
+DROP POLICY IF EXISTS estoque_vitrine_select_equipe ON public.estoque_vitrine;
+CREATE POLICY estoque_vitrine_select_equipe ON public.estoque_vitrine
+  FOR SELECT TO authenticated
+  USING (public.vitra_eh_equipe());
+
+DROP POLICY IF EXISTS estoque_vitrine_insert_gestao ON public.estoque_vitrine;
+CREATE POLICY estoque_vitrine_insert_gestao ON public.estoque_vitrine
+  FOR INSERT TO authenticated
+  WITH CHECK (public.vitra_eh_gestao());
+
+DROP POLICY IF EXISTS estoque_vitrine_update_equipe ON public.estoque_vitrine;
+CREATE POLICY estoque_vitrine_update_equipe ON public.estoque_vitrine
+  FOR UPDATE TO authenticated
+  USING (public.vitra_eh_equipe())
+  WITH CHECK (public.vitra_eh_equipe());
+
+DROP POLICY IF EXISTS estoque_vitrine_delete_gestao ON public.estoque_vitrine;
+CREATE POLICY estoque_vitrine_delete_gestao ON public.estoque_vitrine
+  FOR DELETE TO authenticated
+  USING (public.vitra_eh_gestao());
+
+-- Políticas: public.conferencias_vitrine (histórico imutável da equipe)
+REVOKE UPDATE, DELETE ON public.conferencias_vitrine FROM authenticated;
+
+DROP POLICY IF EXISTS conferencias_vitrine_select_equipe ON public.conferencias_vitrine;
+CREATE POLICY conferencias_vitrine_select_equipe ON public.conferencias_vitrine
+  FOR SELECT TO authenticated
+  USING (public.vitra_eh_equipe());
+
+DROP POLICY IF EXISTS conferencias_vitrine_insert_equipe ON public.conferencias_vitrine;
+CREATE POLICY conferencias_vitrine_insert_equipe ON public.conferencias_vitrine
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    public.vitra_eh_equipe()
+    AND usuario_id = public.vitra_usuario_id()
+  );
+
+-- Políticas: public.alertas_reposicao
+DROP POLICY IF EXISTS alertas_reposicao_select_equipe ON public.alertas_reposicao;
+CREATE POLICY alertas_reposicao_select_equipe ON public.alertas_reposicao
+  FOR SELECT TO authenticated
+  USING (public.vitra_eh_equipe());
+
+DROP POLICY IF EXISTS alertas_reposicao_insert_equipe ON public.alertas_reposicao;
+CREATE POLICY alertas_reposicao_insert_equipe ON public.alertas_reposicao
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    public.vitra_eh_equipe()
+    AND (aberto_por IS NULL OR aberto_por = public.vitra_usuario_id())
+  );
+
+DROP POLICY IF EXISTS alertas_reposicao_update_equipe ON public.alertas_reposicao;
+CREATE POLICY alertas_reposicao_update_equipe ON public.alertas_reposicao
+  FOR UPDATE TO authenticated
+  USING (public.vitra_eh_equipe())
+  WITH CHECK (public.vitra_eh_equipe());
+
+DROP POLICY IF EXISTS alertas_reposicao_delete_gestao ON public.alertas_reposicao;
+CREATE POLICY alertas_reposicao_delete_gestao ON public.alertas_reposicao
+  FOR DELETE TO authenticated
+  USING (public.vitra_eh_gestao());
+
+-- Políticas: public.reposicoes_vitrine (histórico imutável da equipe)
+REVOKE UPDATE, DELETE ON public.reposicoes_vitrine FROM authenticated;
+
+DROP POLICY IF EXISTS reposicoes_vitrine_select_equipe ON public.reposicoes_vitrine;
+CREATE POLICY reposicoes_vitrine_select_equipe ON public.reposicoes_vitrine
+  FOR SELECT TO authenticated
+  USING (public.vitra_eh_equipe());
+
+DROP POLICY IF EXISTS reposicoes_vitrine_insert_equipe ON public.reposicoes_vitrine;
+CREATE POLICY reposicoes_vitrine_insert_equipe ON public.reposicoes_vitrine
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    public.vitra_eh_equipe()
+    AND usuario_id = public.vitra_usuario_id()
+  );
+
+-- ============================================================================
+-- 5. SUPABASE REALTIME EM estoque_vitrine E alertas_reposicao
+-- ============================================================================
+
+ALTER TABLE public.estoque_vitrine REPLICA IDENTITY FULL;
+ALTER TABLE public.alertas_reposicao REPLICA IDENTITY FULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime'
+  ) THEN
+    CREATE PUBLICATION supabase_realtime;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'estoque_vitrine'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.estoque_vitrine;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'alertas_reposicao'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.alertas_reposicao;
+  END IF;
+END
+$$;

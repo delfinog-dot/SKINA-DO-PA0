@@ -1,0 +1,463 @@
+import type {
+  ItemReconciliacaoInventario,
+  ItemVitrineView,
+  ProdutoSkina,
+  StatusVitrine,
+  TipoAcaoReposicao,
+} from '../types/bakery.ts';
+import type { NivelAlertaDb } from '../types/database.ts';
+import { formatarDataBr, formatarDataHoraBr } from '../utils/dataLocal.ts';
+
+// ============================================================================
+// 1. CLASSIFICAÇÃO DE STATUS E NÍVEL DE ALERTA DA VITRINE
+// ============================================================================
+
+export function classificarStatusVitrine(
+  quantidadeAtual: number,
+  estoqueMinimo: number,
+  estoqueIdeal: number
+): StatusVitrine {
+  if (quantidadeAtual <= estoqueMinimo) return 'critico';
+  const faixaAtencao =
+    estoqueMinimo + Math.ceil((estoqueIdeal - estoqueMinimo) * 0.35);
+  if (quantidadeAtual <= faixaAtencao) return 'atencao';
+  return 'abastecido';
+}
+
+/**
+ * Calcula o nível do alerta persistido em public.alertas_reposicao:
+ * - saldo === 0 -> 'critico'
+ * - 0 < saldo <= estoqueMinimo -> 'atencao'
+ * - saldo > estoqueMinimo -> null (sem alerta aberto por saldo)
+ */
+export function calcularNivelAlertaReposicao(
+  quantidadeDigitada: number,
+  estoqueMinimo: number
+): NivelAlertaDb | null {
+  const qtd = Math.max(0, Math.round(quantidadeDigitada));
+  if (qtd > estoqueMinimo) return null;
+  return qtd === 0 ? 'critico' : 'atencao';
+}
+
+/**
+ * Classifica o fluxo operacional de reposição do produto:
+ * - producao_propria -> 'retirar_vitrine' (levar da produção/forno para a vitrine)
+ * - terceirizado -> 'pedir_compra' (pedir/encomendar ao fornecedor)
+ * - revenda -> 'retirar_vitrine' em nível 'atencao' (estoque interno/geladeira)
+ *              e 'pedir_compra' em nível 'critico' (saldo zerado ou alerta crítico sem reserva)
+ */
+export function classificarTipoReposicao(
+  produto: Pick<
+    ProdutoSkina,
+    'origem' | 'categoria' | 'quantidadeAtual' | 'nivelAlertaAberto'
+  >
+): TipoAcaoReposicao {
+  const origemEfetiva: NonNullable<ProdutoSkina['origem']> =
+    produto.origem ??
+    (produto.categoria === 'salgados'
+      ? 'terceirizado'
+      : produto.categoria === 'bebidas' || produto.categoria === 'frios'
+      ? 'revenda'
+      : 'producao_propria');
+
+  if (origemEfetiva === 'producao_propria') {
+    return 'retirar_vitrine';
+  }
+
+  if (origemEfetiva === 'terceirizado') {
+    return 'pedir_compra';
+  }
+
+  const nivelCriticoSemReserva =
+    produto.quantidadeAtual <= 0 || produto.nivelAlertaAberto === 'critico';
+
+  return nivelCriticoSemReserva ? 'pedir_compra' : 'retirar_vitrine';
+}
+
+/**
+ * Gera texto limpo para WhatsApp contendo apenas quantidades operacionais (zero dados financeiros).
+ */
+export function gerarTextoListaWhatsApp(
+  itens: ReadonlyArray<
+    Pick<ProdutoSkina, 'nome' | 'quantidadeAtual' | 'estoqueIdeal' | 'unidade'>
+  >,
+  dataReferencia: Date | string = new Date()
+): string {
+  let dataFormatada: string;
+
+  if (dataReferencia instanceof Date) {
+    dataFormatada = formatarDataHoraBr(dataReferencia);
+  } else if (/^\d{2}\/\d{2}\/\d{4}\s+às\s+\d{2}:\d{2}$/.test(dataReferencia)) {
+    dataFormatada = dataReferencia;
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(dataReferencia)) {
+    const agoraHora = formatarDataHoraBr(new Date()).split(' às ')[1] ?? '00:00';
+    dataFormatada = `${formatarDataBr(dataReferencia)} às ${agoraHora}`;
+  } else {
+    dataFormatada = formatarDataHoraBr(dataReferencia);
+  }
+
+  const cabecalho = [
+    'Vitra | Skina do Pão — Lista de Reposição',
+    `Data: ${dataFormatada}`,
+  ].join('\n');
+
+  if (itens.length === 0) {
+    return `${cabecalho}\n\nNenhum item pendente para pedir no momento.`;
+  }
+
+  const linhasItens = itens.map((item) => {
+    const qtdAtual = Math.max(0, Math.round(item.quantidadeAtual));
+    const metaIdeal = Math.max(1, Math.round(item.estoqueIdeal));
+    const qtdSugerida = Math.max(1, metaIdeal - qtdAtual);
+    return `${item.nome}: pedir ${qtdSugerida} ${item.unidade} (atual: ${qtdAtual} ${item.unidade} | meta: ${metaIdeal} ${item.unidade})`;
+  });
+
+  return `${cabecalho}\n\n${linhasItens.join('\n\n')}`;
+}
+
+export function montarVisaoVitrine(produtos: ProdutoSkina[]): ItemVitrineView[] {
+  const pesoStatus: Record<StatusVitrine, number> = {
+    critico: 0,
+    atencao: 1,
+    abastecido: 2,
+  };
+
+  return produtos
+    .map((p) => {
+      const statusPorSaldo = classificarStatusVitrine(
+        p.quantidadeAtual,
+        p.estoqueMinimo,
+        p.estoqueIdeal
+      );
+      const status: StatusVitrine =
+        p.nivelAlertaAberto === 'critico'
+          ? 'critico'
+          : p.solicitacaoReposicaoAberta && statusPorSaldo === 'abastecido'
+          ? 'atencao'
+          : statusPorSaldo;
+      const faltanteParaIdeal = Math.max(0, p.estoqueIdeal - p.quantidadeAtual);
+      const percentualOcupacao =
+        p.estoqueIdeal > 0
+          ? Math.min(100, Math.round((p.quantidadeAtual / p.estoqueIdeal) * 100))
+          : 100;
+      const cap = Math.max(1, p.equivalencia.capacidadeBandeja);
+      const bandejasDisponiveis = Number((p.quantidadeAtual / cap).toFixed(1));
+
+      return {
+        ...p,
+        status,
+        tipoAcaoReposicao: classificarTipoReposicao(p),
+        faltanteParaIdeal,
+        percentualOcupacao,
+        bandejasDisponiveis,
+      };
+    })
+    .sort((a, b) => {
+      if (a.solicitacaoReposicaoAberta !== b.solicitacaoReposicaoAberta) {
+        return a.solicitacaoReposicaoAberta ? -1 : 1;
+      }
+      if (pesoStatus[a.status] !== pesoStatus[b.status]) {
+        return pesoStatus[a.status] - pesoStatus[b.status];
+      }
+      return a.percentualOcupacao - b.percentualOcupacao;
+    });
+}
+
+export function obterAlertasReposicao(produtos: ProdutoSkina[]): ItemVitrineView[] {
+  const vistos = new Set<string>();
+  const alertas: ItemVitrineView[] = [];
+
+  for (const item of montarVisaoVitrine(produtos)) {
+    if (vistos.has(item.id)) continue;
+    const emAlerta =
+      item.status === 'critico' || item.solicitacaoReposicaoAberta;
+    if (!emAlerta) continue;
+    vistos.add(item.id);
+    alertas.push(item);
+  }
+
+  return alertas;
+}
+
+export function calcularQuantidadeSugeridaReposicao(produto: ProdutoSkina): number {
+  const faltante = produto.estoqueIdeal - produto.quantidadeAtual;
+  if (faltante > 0) return faltante;
+  return produto.loteReposicaoPadrao;
+}
+
+/**
+ * Aplica contagem digitada para um produto mantendo unicidade de alerta:
+ * abre/mantém alerta se quantidade <= estoqueMinimo e encerra se > estoqueMinimo.
+ */
+export function aplicarContagemDigitadaEmLista(
+  produtos: ProdutoSkina[],
+  produtoId: string,
+  quantidadeDigitada: number,
+  agoraIso: string = new Date().toISOString()
+): ProdutoSkina[] {
+  const qtdSegura = Math.max(0, Math.round(quantidadeDigitada));
+  return produtos.map((p) => {
+    if (p.id !== produtoId) return p;
+    const emAlertaPorSaldo = qtdSegura <= p.estoqueMinimo;
+    return {
+      ...p,
+      quantidadeAtual: qtdSegura,
+      solicitacaoReposicaoAberta: emAlertaPorSaldo,
+      nivelAlertaAberto: emAlertaPorSaldo
+        ? qtdSegura === 0
+          ? 'critico'
+          : 'atencao'
+        : null,
+      atualizadoEm: agoraIso,
+    };
+  });
+}
+
+/**
+ * Aplica reposição para um produto encerrando o alerta quando novoSaldo > estoqueMinimo.
+ */
+export function aplicarReposicaoEmLista(
+  produtos: ProdutoSkina[],
+  produtoId: string,
+  quantidadeReposta: number,
+  agoraIso: string = new Date().toISOString(),
+  novoSaldoConfirmado?: number
+): ProdutoSkina[] {
+  const qtdSegura = Math.max(1, Math.round(quantidadeReposta));
+  return produtos.map((p) => {
+    if (p.id !== produtoId) return p;
+    const novoSaldo =
+      novoSaldoConfirmado !== undefined
+        ? Math.max(0, Math.round(novoSaldoConfirmado))
+        : p.quantidadeAtual + qtdSegura;
+    const encerraAlerta = novoSaldo > p.estoqueMinimo;
+    return {
+      ...p,
+      quantidadeAtual: novoSaldo,
+      solicitacaoReposicaoAberta: encerraAlerta
+        ? false
+        : p.solicitacaoReposicaoAberta,
+      nivelAlertaAberto: encerraAlerta
+        ? null
+        : novoSaldo === 0
+        ? 'critico'
+        : p.nivelAlertaAberto ?? 'atencao',
+      atualizadoEm: agoraIso,
+    };
+  });
+}
+
+// ============================================================================
+// 2. BUSCA PREDITIVA (SEM CÓDIGO 99) E CONFERÊNCIA DE VITRINE
+// ============================================================================
+
+export interface ResultadoBuscaBalcao {
+  resultados: ProdutoSkina[];
+  alertaCodigo99: boolean;
+  matchExatoCodigoBarras: ProdutoSkina | null;
+}
+
+function normalizarTextoBusca(texto: string): string {
+  return texto
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+export function buscarProdutosPreditivo(
+  produtos: ProdutoSkina[],
+  termo: string
+): ResultadoBuscaBalcao {
+  const limpo = normalizarTextoBusca(termo);
+  if (!limpo) {
+    return {
+      resultados: produtos.filter((p) => p.top15),
+      alertaCodigo99: false,
+      matchExatoCodigoBarras: null,
+    };
+  }
+
+  const alertaCodigo99 =
+    limpo === '99' ||
+    limpo === '099' ||
+    limpo.includes('diverso') ||
+    limpo.includes('cod 99') ||
+    limpo.includes('codigo 99');
+
+  const matchExatoCodigoBarras =
+    produtos.find(
+      (p) =>
+        (p.codigoBarras && p.codigoBarras === limpo) ||
+        p.codigoPdv.toLowerCase() === limpo
+    ) ?? null;
+
+  if (alertaCodigo99) {
+    return {
+      resultados: produtos.filter((p) => p.top15),
+      alertaCodigo99: true,
+      matchExatoCodigoBarras: null,
+    };
+  }
+
+  const resultados = produtos.filter((p) => {
+    const nome = normalizarTextoBusca(p.nome);
+    const apelidos = p.apelidos.map(normalizarTextoBusca);
+    return (
+      nome.includes(limpo) ||
+      p.codigoPdv.includes(limpo) ||
+      (Boolean(p.codigoBarras) && p.codigoBarras.includes(limpo)) ||
+      apelidos.some((ap) => ap.includes(limpo))
+    );
+  });
+
+  return {
+    resultados,
+    alertaCodigo99: false,
+    matchExatoCodigoBarras,
+  };
+}
+
+export function reconciliarItemInventario(
+  produto: ProdutoSkina,
+  contagemFisicaUnidades: number
+): ItemReconciliacaoInventario {
+  const cap = Math.max(1, produto.equivalencia.capacidadeBandeja);
+  const saldoEsperado = Math.max(0, produto.quantidadeAtual);
+  const fisico = Math.max(0, Math.round(contagemFisicaUnidades));
+  const divergenciaUnidades = fisico - saldoEsperado;
+  const divergenciaBandejas = Number((divergenciaUnidades / cap).toFixed(2));
+
+  return {
+    produtoId: produto.id,
+    produtoNome: produto.nome,
+    unidade: produto.unidade,
+    capacidadeBandeja: cap,
+    estoqueInicial: produto.estoqueInicial,
+    saldoEsperado,
+    contagemFisica: fisico,
+    divergenciaUnidades,
+    divergenciaBandejas,
+  };
+}
+
+// ============================================================================
+// 3. AGRUPAMENTO DE CONFERÊNCIAS SALVAS EM LOTE (JANELA DE ATÉ 5 SEGUNDOS)
+// ============================================================================
+
+export interface LinhaConferenciaParaAgrupar {
+  id: string;
+  usuarioId: string;
+  responsavelNome: string;
+  produtoId: string;
+  produtoNome: string;
+  unidade: string;
+  quantidadeDigitada: number;
+  criadoEm: string;
+}
+
+export interface ItemConferenciaAgrupado {
+  produtoId: string;
+  produtoNome: string;
+  unidade: string;
+  quantidadeDigitada: number;
+}
+
+export interface HistoricoConferenciaVitrine {
+  id: string;
+  usuarioId: string;
+  criadoEm: string;
+  responsavelNome: string;
+  totalItens: number;
+  itens: ItemConferenciaAgrupado[];
+  resumoItens: string;
+}
+
+const JANELA_AGRUPAMENTO_LOTE_MS = 5000;
+
+/**
+ * Agrupa linhas de public.conferencias_vitrine salvas no mesmo lote
+ * (mesmo usuario_id com diferença de até 5 segundos em criado_em).
+ */
+export function agruparConferenciasPorLote(
+  linhas: LinhaConferenciaParaAgrupar[],
+  limiteGrupos: number = 40
+): HistoricoConferenciaVitrine[] {
+  if (linhas.length === 0) return [];
+
+  const ordenadas = [...linhas].sort(
+    (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+  );
+
+  interface GrupoEmConstrucao {
+    id: string;
+    usuarioId: string;
+    criadoEm: string;
+    tsReferencia: number;
+    responsavelNome: string;
+    produtosIds: Set<string>;
+    itens: ItemConferenciaAgrupado[];
+  }
+
+  const grupos: GrupoEmConstrucao[] = [];
+
+  for (const linha of ordenadas) {
+    const tsLinha = new Date(linha.criadoEm).getTime();
+    const ultimoGrupo = grupos[grupos.length - 1];
+
+    const pertenceAoMesmoLote =
+      Boolean(ultimoGrupo) &&
+      ultimoGrupo.usuarioId === linha.usuarioId &&
+      Number.isFinite(tsLinha) &&
+      Number.isFinite(ultimoGrupo.tsReferencia) &&
+      Math.abs(ultimoGrupo.tsReferencia - tsLinha) <=
+        JANELA_AGRUPAMENTO_LOTE_MS &&
+      !ultimoGrupo.produtosIds.has(linha.produtoId);
+
+    if (pertenceAoMesmoLote && ultimoGrupo) {
+      ultimoGrupo.produtosIds.add(linha.produtoId);
+      ultimoGrupo.itens.push({
+        produtoId: linha.produtoId,
+        produtoNome: linha.produtoNome,
+        unidade: linha.unidade,
+        quantidadeDigitada: linha.quantidadeDigitada,
+      });
+    } else {
+      grupos.push({
+        id: linha.id,
+        usuarioId: linha.usuarioId,
+        criadoEm: linha.criadoEm,
+        tsReferencia: tsLinha,
+        responsavelNome: linha.responsavelNome,
+        produtosIds: new Set([linha.produtoId]),
+        itens: [
+          {
+            produtoId: linha.produtoId,
+            produtoNome: linha.produtoNome,
+            unidade: linha.unidade,
+            quantidadeDigitada: linha.quantidadeDigitada,
+          },
+        ],
+      });
+    }
+  }
+
+  return grupos.slice(0, Math.max(1, limiteGrupos)).map((g) => {
+    const itensOrdenados = [...g.itens].sort((a, b) =>
+      a.produtoNome.localeCompare(b.produtoNome, 'pt-BR')
+    );
+    const resumoItens = itensOrdenados
+      .map((item) => `${item.produtoNome}: ${item.quantidadeDigitada}`)
+      .join(' · ');
+
+    return {
+      id: g.id,
+      usuarioId: g.usuarioId,
+      criadoEm: g.criadoEm,
+      responsavelNome: g.responsavelNome,
+      totalItens: itensOrdenados.length,
+      itens: itensOrdenados,
+      resumoItens,
+    };
+  });
+}
