@@ -9,6 +9,7 @@ import {
 } from '../lib/supabase.ts';
 import {
   agruparConferenciasPorLote,
+  validarParametrosEstoqueProduto,
   type HistoricoConferenciaVitrine,
 } from '../domain/vitraEngine.ts';
 import type {
@@ -57,7 +58,8 @@ export type AcaoBroadcastVitrine =
   | 'contagem'
   | 'reposicao'
   | 'alerta'
-  | 'produto';
+  | 'produto'
+  | 'produto_removido';
 
 export interface BroadcastVitrinePayload {
   acao: AcaoBroadcastVitrine;
@@ -78,6 +80,27 @@ export interface CadastrarProdutoVitrineParams {
   saldoAtual: number;
   estoqueMinimo: number;
   estoqueIdeal: number;
+}
+
+export interface AtualizarProdutoVitrineParams {
+  produtoId: string;
+  usuarioId: string;
+  papelUsuario: PapelUsuarioDb;
+  codigoReferencia: string;
+  nome: string;
+  categoria: CategoriaProdutoDb;
+  origem: OrigemProdutoDb;
+  unidadeControle: UnidadeControleDb;
+  capacidadeBandeja: number;
+  saldoAtual: number;
+  estoqueMinimo: number;
+  estoqueIdeal: number;
+}
+
+export interface RemoverProdutoVitrineParams {
+  produtoId: string;
+  usuarioId: string;
+  papelUsuario: PapelUsuarioDb;
 }
 
 export interface CallbacksVitrineTempoReal {
@@ -778,6 +801,235 @@ export async function cadastrarProdutoVitrineNoBanco(
     estoque,
     alertaAberto,
   };
+}
+
+/**
+ * e.2) Atualiza parâmetros de um produto existente no catálogo e em estoque_vitrine
+ * (exclusivo para o perfil 'gestao'), sincronizando alertas de reposição.
+ */
+export async function atualizarProdutoVitrineNoBanco(
+  params: AtualizarProdutoVitrineParams
+): Promise<ItemVitrineBancoCombinado> {
+  if (params.papelUsuario !== 'gestao') {
+    throw new Error(
+      'Apenas usuários com papel de gestão podem editar produtos da vitrine.'
+    );
+  }
+
+  const nomeLimpo = params.nome.trim();
+  if (!nomeLimpo) {
+    throw new Error('Informe o nome do produto.');
+  }
+
+  const codTrim = params.codigoReferencia.trim();
+  if (codTrim === '99') {
+    throw new Error(
+      'O código 99 (Produto Diverso) não é permitido na vitrine.'
+    );
+  }
+
+  const saldoAtual = Math.max(0, Math.round(params.saldoAtual));
+  const minimo = Math.round(params.estoqueMinimo);
+  const ideal = Math.round(params.estoqueIdeal);
+  const validacao = validarParametrosEstoqueProduto(minimo, ideal);
+  if (!validacao.valido) {
+    throw new Error(
+      validacao.erro ?? 'O estoque mínimo deve ser menor que a meta ideal'
+    );
+  }
+
+  const capacidadeBandeja = Math.max(1, Math.round(params.capacidadeBandeja));
+  const codigoFinal =
+    codTrim || `VIT-${Date.now().toString(36).toUpperCase()}`;
+  const agoraIso = new Date().toISOString();
+
+  const client = exigirSupabaseConfigurado();
+
+  const { data: produto, error: errProd } = await client
+    .from('produtos')
+    .update({
+      codigo_referencia: codigoFinal,
+      nome: nomeLimpo,
+      categoria: params.categoria,
+      origem: params.origem,
+      unidade_controle: params.unidadeControle,
+      capacidade_bandeja: capacidadeBandeja,
+    })
+    .eq('id', params.produtoId)
+    .select('*')
+    .maybeSingle();
+
+  if (errProd) {
+    throw new Error(`Falha ao atualizar produto: ${errProd.message}`);
+  }
+  if (!produto) {
+    throw new Error(
+      'Não foi possível atualizar o produto (verifique suas permissões de Gestão).'
+    );
+  }
+
+  const { data: estoque, error: errEst } = await client
+    .from('estoque_vitrine')
+    .update({
+      saldo_atual: saldoAtual,
+      estoque_minimo: minimo,
+      estoque_ideal: ideal,
+      atualizado_em: agoraIso,
+    })
+    .eq('produto_id', params.produtoId)
+    .select('*')
+    .maybeSingle();
+
+  if (errEst || !estoque) {
+    throw new Error(
+      `Falha ao atualizar parâmetros de estoque: ${errEst?.message ?? 'registro não encontrado'}`
+    );
+  }
+
+  let alertaAberto: AlertaReposicaoRow | null = null;
+
+  const { data: alertaExistente } = await client
+    .from('alertas_reposicao')
+    .select('*')
+    .eq('produto_id', params.produtoId)
+    .eq('status', 'aberto')
+    .maybeSingle();
+
+  if (saldoAtual <= minimo) {
+    const nivel: NivelAlertaDb = saldoAtual === 0 ? 'critico' : 'atencao';
+    if (alertaExistente) {
+      const { data: alertaUpd } = await client
+        .from('alertas_reposicao')
+        .update({ nivel })
+        .eq('id', alertaExistente.id)
+        .select('*')
+        .maybeSingle();
+      alertaAberto = alertaUpd ?? { ...alertaExistente, nivel };
+    } else {
+      const { data: alertaNovo } = await client
+        .from('alertas_reposicao')
+        .insert({
+          produto_id: params.produtoId,
+          nivel,
+          status: 'aberto',
+          aberto_por: params.usuarioId,
+        })
+        .select('*')
+        .maybeSingle();
+      alertaAberto = alertaNovo ?? null;
+    }
+  } else if (alertaExistente) {
+    await client
+      .from('alertas_reposicao')
+      .update({
+        status: 'resolvido',
+        resolvido_por: params.usuarioId,
+        resolvido_em: agoraIso,
+      })
+      .eq('id', alertaExistente.id);
+    alertaAberto = null;
+  }
+
+  return {
+    produto,
+    estoque,
+    alertaAberto,
+  };
+}
+
+/**
+ * e.3) Remove um produto da vitrine (exclusivo para o perfil 'gestao').
+ * Limpa alertas_reposicao e estoque_vitrine antes de excluir em public.produtos,
+ * com fallback seguro para desativação lógica caso haja restrição de histórico,
+ * nunca deixando alertas órfãos ativos.
+ */
+export async function removerProdutoVitrineNoBanco(
+  params: RemoverProdutoVitrineParams
+): Promise<void> {
+  if (params.papelUsuario !== 'gestao') {
+    throw new Error(
+      'Apenas usuários com papel de gestão podem remover produtos da vitrine.'
+    );
+  }
+
+  const client = exigirSupabaseConfigurado();
+  const agoraIso = new Date().toISOString();
+
+  // 1) Garante encerramento/exclusão de todos os alertas deste produto (zero alertas órfãos)
+  const { error: errDelAlertas } = await client
+    .from('alertas_reposicao')
+    .delete()
+    .eq('produto_id', params.produtoId);
+
+  if (errDelAlertas) {
+    const { error: errResAlertas } = await client
+      .from('alertas_reposicao')
+      .update({
+        status: 'resolvido',
+        resolvido_por: params.usuarioId,
+        resolvido_em: agoraIso,
+      })
+      .eq('produto_id', params.produtoId)
+      .eq('status', 'aberto');
+
+    if (errResAlertas) {
+      throw new Error(
+        `Falha ao limpar alertas do produto: ${errResAlertas.message}`
+      );
+    }
+  }
+
+  // 2) Tenta remover o saldo 1:1 em estoque_vitrine (dispara evento Realtime imediato)
+  const { error: errDelEstoque } = await client
+    .from('estoque_vitrine')
+    .delete()
+    .eq('produto_id', params.produtoId);
+
+  // 3) Exclui o produto em public.produtos (ON DELETE CASCADE)
+  const { data: removidos, error: errDelProduto } = await client
+    .from('produtos')
+    .delete()
+    .eq('id', params.produtoId)
+    .select('id');
+
+  if (!errDelProduto && removidos && removidos.length > 0) {
+    return;
+  }
+
+  // Fallback limpo: desativação lógica liberando codigo_referencia caso o banco
+  // preserve referências históricas em conferencias_vitrine / reposicoes_vitrine
+  if (errDelProduto || errDelEstoque) {
+    const sufixoInativo = `INA-${Date.now().toString(36).toUpperCase()}`;
+    const { data: desativados, error: errSoft } = await client
+      .from('produtos')
+      .update({
+        ativo: false,
+        codigo_referencia: sufixoInativo,
+      })
+      .eq('id', params.produtoId)
+      .select('id');
+
+    if (!errSoft && desativados && desativados.length > 0) {
+      return;
+    }
+
+    throw new Error(
+      `Falha ao remover produto da vitrine: ${(errSoft ?? errDelProduto)?.message ?? 'erro desconhecido'}`
+    );
+  }
+
+  // Caso nenhuma linha tenha sido afetada (RLS bloqueou ou item já não existia)
+  const { data: aindaExiste } = await client
+    .from('produtos')
+    .select('id')
+    .eq('id', params.produtoId)
+    .maybeSingle();
+
+  if (aindaExiste) {
+    throw new Error(
+      'Sem permissão para remover este produto. Apenas a Gestão pode alterar o catálogo.'
+    );
+  }
 }
 
 /**

@@ -32,6 +32,7 @@ import {
 } from '../lib/supabase.ts';
 import {
   assinarVitrineTempoReal,
+  atualizarProdutoVitrineNoBanco,
   cadastrarProdutoVitrineNoBanco,
   carregarUltimasConferenciasNoBanco,
   carregarVitrineCompleta,
@@ -39,6 +40,7 @@ import {
   obterPerfilAutenticado,
   registrarContagemDigitadaNoBanco,
   registrarReposicaoNoBanco,
+  removerProdutoVitrineNoBanco,
   solicitarReposicaoNoBanco,
 } from '../services/vitraService.ts';
 import type {
@@ -55,6 +57,8 @@ import {
   montarVisaoVitrine,
   obterAlertasReposicao,
   reconciliarItemInventario,
+  removerProdutoDeLista,
+  validarParametrosEstoqueProduto,
 } from '../domain/vitraEngine.ts';
 import { dataLocalIso } from '../utils/dataLocal.ts';
 import {
@@ -144,6 +148,11 @@ interface BakeryContextValue {
   cadastrarProdutoManual: (
     params: NovoProdutoManualParams
   ) => Promise<ResultadoOperacaoVitrine>;
+  editarProdutoManual: (
+    produtoId: string,
+    params: NovoProdutoManualParams
+  ) => Promise<ResultadoOperacaoVitrine>;
+  removerProdutoVitrine: (produtoId: string) => Promise<ResultadoOperacaoVitrine>;
   atualizarQuantidadeDireta: (
     produtoId: string,
     novaQuantidade: number
@@ -710,6 +719,26 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
             payload.new.produto_id,
             payload.new.saldo_atual
           );
+        } else if (payload.eventType === 'DELETE' && payload.old?.produto_id) {
+          saldosTempoRealRecentesRef.current.delete(payload.old.produto_id);
+        }
+      },
+      onProdutoChange: (payload) => {
+        const idRemovido =
+          payload.eventType === 'DELETE'
+            ? payload.old?.id
+            : payload.eventType === 'UPDATE' && payload.new.ativo === false
+            ? payload.new.id
+            : null;
+        if (idRemovido) {
+          saldosTempoRealRecentesRef.current.delete(idRemovido);
+          setAlertaTempoRealDestaqueId((prev) =>
+            prev === idRemovido ? null : prev
+          );
+          setEstado((prev) => ({
+            ...prev,
+            produtos: removerProdutoDeLista(prev.produtos, idRemovido),
+          }));
         }
       },
       onAlertaChange: (payload) => {
@@ -763,6 +792,18 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         }
       },
       onBroadcastChange: (payload) => {
+        if (payload.acao === 'produto_removido' && payload.produtoId) {
+          const idRemovido = payload.produtoId;
+          saldosTempoRealRecentesRef.current.delete(idRemovido);
+          setAlertaTempoRealDestaqueId((prev) =>
+            prev === idRemovido ? null : prev
+          );
+          setEstado((prev) => ({
+            ...prev,
+            produtos: removerProdutoDeLista(prev.produtos, idRemovido),
+          }));
+          return;
+        }
         if (payload.acao === 'alerta') {
           const prod = estadoRef.current.produtos.find(
             (p) =>
@@ -1070,6 +1111,14 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const validacaoEstoque = validarParametrosEstoqueProduto(
+        params.estoqueMinimo,
+        params.estoqueIdeal
+      );
+      if (!validacaoEstoque.valido) {
+        return { ok: false, erro: validacaoEstoque.erro };
+      }
+
       const origemFinal: OrigemProdutoDb =
         params.categoria === 'salgados'
           ? 'terceirizado'
@@ -1151,6 +1200,187 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       registrarAlertaLocalRecente,
       agendarSincronizacaoTempoReal,
       notificarAlertaProduto,
+      notificar,
+    ]
+  );
+
+  // === Edição de Produto na Vitrine (restrito ao papel 'gestao') ===
+  const editarProdutoManual = useCallback(
+    async (
+      produtoId: string,
+      params: NovoProdutoManualParams
+    ): Promise<ResultadoOperacaoVitrine> => {
+      if (!perfilAtivo) {
+        return { ok: false, erro: 'Sessão expirada. Faça login novamente.' };
+      }
+      if (perfilAtivo.papel !== 'gestao') {
+        return {
+          ok: false,
+          erro: 'Apenas a gestão pode editar produtos na vitrine.',
+        };
+      }
+      if (!verificarConexaoAntesDeGravar()) {
+        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+
+      const nomeLimpo = params.nome.trim();
+      if (!nomeLimpo) {
+        return { ok: false, erro: 'Informe o nome do produto.' };
+      }
+      if (params.codigoPdv.trim() === '99') {
+        return {
+          ok: false,
+          erro: 'Código 99 (Produto Diverso) não é permitido. Use um código específico.',
+        };
+      }
+
+      const validacaoEstoque = validarParametrosEstoqueProduto(
+        params.estoqueMinimo,
+        params.estoqueIdeal
+      );
+      if (!validacaoEstoque.valido) {
+        return { ok: false, erro: validacaoEstoque.erro };
+      }
+
+      const origemFinal: OrigemProdutoDb =
+        params.categoria === 'salgados'
+          ? 'terceirizado'
+          : params.origemProduto;
+
+      marcarProdutoOcupado(produtoId, true);
+      try {
+        const atualizado = await atualizarProdutoVitrineNoBanco({
+          produtoId,
+          usuarioId: perfilAtivo.id,
+          papelUsuario: perfilAtivo.papel,
+          codigoReferencia: params.codigoPdv,
+          nome: nomeLimpo,
+          categoria: mapearCategoriaUiParaDb(params.categoria),
+          origem: origemFinal,
+          unidadeControle: mapearUnidadeUiParaDb(params.unidade),
+          capacidadeBandeja: params.capacidadeBandeja,
+          saldoAtual: params.saldoInicial,
+          estoqueMinimo: params.estoqueMinimo,
+          estoqueIdeal: params.estoqueIdeal,
+        });
+
+        void notificarMudancaVitrineBroadcast({
+          acao: 'produto',
+          produtoId,
+          produtoNome: nomeLimpo,
+        });
+
+        setFalhaRedePendente(false);
+        const produtoAtualizadoUi = mapearCombinadoBancoParaProdutoUi(atualizado);
+
+        setEstado((prev) => ({
+          ...prev,
+          produtos: prev.produtos.map((p) =>
+            p.id === produtoId ? produtoAtualizadoUi : p
+          ),
+        }));
+
+        saldosTempoRealRecentesRef.current.set(
+          produtoAtualizadoUi.id,
+          produtoAtualizadoUi.quantidadeAtual
+        );
+        agendarSincronizacaoTempoReal();
+
+        notificar('sucesso', `"${nomeLimpo}" atualizado na vitrine.`);
+        return { ok: true };
+      } catch (err) {
+        if (ehErroDeRede(err)) {
+          setFalhaRedePendente(true);
+          notificar('erro', MENSAGEM_SEM_CONEXAO);
+          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+        }
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Erro ao atualizar produto na vitrine.';
+        return { ok: false, erro: msg };
+      } finally {
+        marcarProdutoOcupado(produtoId, false);
+      }
+    },
+    [
+      perfilAtivo,
+      verificarConexaoAntesDeGravar,
+      marcarProdutoOcupado,
+      agendarSincronizacaoTempoReal,
+      notificar,
+    ]
+  );
+
+  // === Remoção de Produto da Vitrine (restrito ao papel 'gestao') ===
+  const removerProdutoVitrine = useCallback(
+    async (produtoId: string): Promise<ResultadoOperacaoVitrine> => {
+      if (!perfilAtivo) {
+        return { ok: false, erro: 'Sessão expirada. Faça login novamente.' };
+      }
+      if (perfilAtivo.papel !== 'gestao') {
+        return {
+          ok: false,
+          erro: 'Apenas a gestão pode remover produtos da vitrine.',
+        };
+      }
+      if (!verificarConexaoAntesDeGravar()) {
+        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+
+      const prod = estadoRef.current.produtos.find((p) => p.id === produtoId);
+      if (!prod) {
+        return { ok: false, erro: 'Produto não encontrado na vitrine.' };
+      }
+
+      marcarProdutoOcupado(produtoId, true);
+      try {
+        await removerProdutoVitrineNoBanco({
+          produtoId,
+          usuarioId: perfilAtivo.id,
+          papelUsuario: perfilAtivo.papel,
+        });
+
+        void notificarMudancaVitrineBroadcast({
+          acao: 'produto_removido',
+          produtoId,
+          produtoNome: prod.nome,
+        });
+
+        setFalhaRedePendente(false);
+        saldosTempoRealRecentesRef.current.delete(produtoId);
+        setAlertaTempoRealDestaqueId((prev) =>
+          prev === produtoId ? null : prev
+        );
+        setEstado((prev) => ({
+          ...prev,
+          produtos: removerProdutoDeLista(prev.produtos, produtoId),
+        }));
+
+        agendarSincronizacaoTempoReal();
+        notificar('sucesso', `"${prod.nome}" removido da vitrine.`);
+        return { ok: true };
+      } catch (err) {
+        if (ehErroDeRede(err)) {
+          setFalhaRedePendente(true);
+          notificar('erro', MENSAGEM_SEM_CONEXAO);
+          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+        }
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Erro ao remover produto da vitrine.';
+        notificar('erro', msg);
+        return { ok: false, erro: msg };
+      } finally {
+        marcarProdutoOcupado(produtoId, false);
+      }
+    },
+    [
+      perfilAtivo,
+      verificarConexaoAntesDeGravar,
+      marcarProdutoOcupado,
+      agendarSincronizacaoTempoReal,
       notificar,
     ]
   );
@@ -1628,6 +1858,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       limparToast,
       notificar,
       cadastrarProdutoManual,
+      editarProdutoManual,
+      removerProdutoVitrine,
       atualizarQuantidadeDireta,
       reporProduto,
       solicitarReposicao,
@@ -1664,6 +1896,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       limparToast,
       notificar,
       cadastrarProdutoManual,
+      editarProdutoManual,
+      removerProdutoVitrine,
       atualizarQuantidadeDireta,
       reporProduto,
       solicitarReposicao,

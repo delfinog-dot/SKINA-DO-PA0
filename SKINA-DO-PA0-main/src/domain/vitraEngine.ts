@@ -296,6 +296,72 @@ export function gerarTextoListaWhatsApp(
   return `${cabecalho}\n\n${linhasItens.join('\n\n')}`;
 }
 
+/**
+ * Status visual do item na vitrine.
+ * - Crítico: exclusivamente ruptura real/iminente (saldo === 0 ou saldo <= mínimo).
+ * - Atenção: saldo acima do mínimo, mas em faixa de atenção, com alerta aberto
+ *   (inclui pedido manual do balcão e "sem reserva") ou nível de alerta persistido.
+ * - Abastecido: demais casos.
+ */
+export function classificarStatusItemVitrine(
+  p: Pick<
+    ProdutoSkina,
+    | 'quantidadeAtual'
+    | 'estoqueMinimo'
+    | 'solicitacaoReposicaoAberta'
+    | 'nivelAlertaAberto'
+  >,
+  statusPorSaldo: StatusVitrine
+): StatusVitrine {
+  if (p.quantidadeAtual <= 0 || p.quantidadeAtual <= p.estoqueMinimo) {
+    return 'critico';
+  }
+  if (statusPorSaldo === 'atencao') return 'atencao';
+  if (p.solicitacaoReposicaoAberta || p.nivelAlertaAberto) return 'atencao';
+  return statusPorSaldo;
+}
+
+export interface ValidacaoParametrosEstoque {
+  valido: boolean;
+  erro?: string;
+}
+
+export const MENSAGEM_MINIMO_MENOR_QUE_META =
+  'O estoque mínimo deve ser menor que a meta ideal';
+
+/**
+ * Valida os parâmetros de estoque do produto:
+ * estoque_minimo >= 0 e estoque_minimo < estoque_ideal.
+ */
+export function validarParametrosEstoqueProduto(
+  estoqueMinimo: number,
+  estoqueIdeal: number
+): ValidacaoParametrosEstoque {
+  if (!Number.isFinite(estoqueMinimo) || !Number.isFinite(estoqueIdeal)) {
+    return { valido: false, erro: 'Informe valores numéricos válidos.' };
+  }
+  if (estoqueMinimo < 0) {
+    return { valido: false, erro: 'O estoque mínimo não pode ser negativo.' };
+  }
+  if (estoqueMinimo >= estoqueIdeal) {
+    return { valido: false, erro: MENSAGEM_MINIMO_MENOR_QUE_META };
+  }
+  return { valido: true };
+}
+
+export function podeGerenciarCatalogoVitrine(
+  papel?: PapelUsuario | null
+): boolean {
+  return papel === 'gestao';
+}
+
+export function removerProdutoDeLista(
+  produtos: ProdutoSkina[],
+  produtoId: string
+): ProdutoSkina[] {
+  return produtos.filter((p) => p.id !== produtoId);
+}
+
 export function montarVisaoVitrine(produtos: ProdutoSkina[]): ItemVitrineView[] {
   const pesoStatus: Record<StatusVitrine, number> = {
     critico: 0,
@@ -310,12 +376,7 @@ export function montarVisaoVitrine(produtos: ProdutoSkina[]): ItemVitrineView[] 
         p.estoqueMinimo,
         p.estoqueIdeal
       );
-      const status: StatusVitrine =
-        p.nivelAlertaAberto === 'critico'
-          ? 'critico'
-          : p.solicitacaoReposicaoAberta && statusPorSaldo === 'abastecido'
-          ? 'atencao'
-          : statusPorSaldo;
+      const status = classificarStatusItemVitrine(p, statusPorSaldo);
       const faltanteParaIdeal = Math.max(0, p.estoqueIdeal - p.quantidadeAtual);
       const percentualOcupacao =
         p.estoqueIdeal > 0

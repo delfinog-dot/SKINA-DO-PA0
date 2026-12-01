@@ -1,26 +1,43 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Loader2, PackagePlus, X } from 'lucide-react';
+import { Loader2, PackagePlus, Pencil, Trash2, X } from 'lucide-react';
 import type { NovoProdutoManualParams } from '../../context/BakeryContext.tsx';
 import type {
   CategoriaProdutoVitrine,
+  ItemVitrineView,
+  ProdutoSkina,
   UnidadeVitrine,
 } from '../../types/bakery.ts';
 import type { OrigemProdutoDb } from '../../types/database.ts';
+import {
+  MENSAGEM_MINIMO_MENOR_QUE_META,
+  validarParametrosEstoqueProduto,
+} from '../../domain/vitraEngine.ts';
 
 interface NovoProdutoModalProps {
   aberto: boolean;
+  produtoEdicao?: ItemVitrineView | ProdutoSkina | null;
   onFechar: () => void;
   onCadastrar: (
     params: NovoProdutoManualParams
   ) => Promise<{ ok: boolean; erro?: string }> | { ok: boolean; erro?: string };
+  onEditar?: (
+    produtoId: string,
+    params: NovoProdutoManualParams
+  ) => Promise<{ ok: boolean; erro?: string }> | { ok: boolean; erro?: string };
+  onSolicitarRemocao?: (produto: ItemVitrineView | ProdutoSkina) => void;
 }
 
 export function NovoProdutoModal({
   aberto,
+  produtoEdicao = null,
   onFechar,
   onCadastrar,
+  onEditar,
+  onSolicitarRemocao,
 }: NovoProdutoModalProps) {
+  const modoEdicao = Boolean(produtoEdicao);
+
   const [nome, setNome] = useState<string>('');
   const [categoria, setCategoria] = useState<CategoriaProdutoVitrine>('forno');
   const [origemProduto, setOrigemProduto] =
@@ -33,6 +50,41 @@ export function NovoProdutoModal({
   const [capacidadeBandeja, setCapacidadeBandeja] = useState<string>('10');
   const [salvando, setSalvando] = useState<boolean>(false);
   const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!aberto) return;
+
+    if (produtoEdicao) {
+      setNome(produtoEdicao.nome);
+      setCategoria(produtoEdicao.categoria);
+      setOrigemProduto(
+        produtoEdicao.categoria === 'salgados'
+          ? 'terceirizado'
+          : produtoEdicao.origem ?? 'producao_propria'
+      );
+      setCodigoPdv(produtoEdicao.codigoPdv ?? '');
+      setUnidade(produtoEdicao.unidade);
+      setSaldoInicial(String(produtoEdicao.quantidadeAtual));
+      setEstoqueMinimo(String(produtoEdicao.estoqueMinimo));
+      setEstoqueIdeal(String(produtoEdicao.estoqueIdeal));
+      setCapacidadeBandeja(
+        String(Math.max(1, produtoEdicao.equivalencia.capacidadeBandeja))
+      );
+    } else {
+      setNome('');
+      setCategoria('forno');
+      setOrigemProduto('producao_propria');
+      setCodigoPdv('');
+      setUnidade('un');
+      setSaldoInicial('10');
+      setEstoqueMinimo('4');
+      setEstoqueIdeal('15');
+      setCapacidadeBandeja('10');
+    }
+
+    setSalvando(false);
+    setErro(null);
+  }, [aberto, produtoEdicao]);
 
   if (!aberto) return null;
 
@@ -51,23 +103,42 @@ export function NovoProdutoModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErro(null);
+
+    const minimoNum = Number.parseInt(estoqueMinimo, 10);
+    const idealNum = Number.parseInt(estoqueIdeal, 10);
+    const validacao = validarParametrosEstoqueProduto(minimoNum, idealNum);
+    if (!validacao.valido) {
+      setErro(validacao.erro ?? MENSAGEM_MINIMO_MENOR_QUE_META);
+      return;
+    }
+
     setSalvando(true);
 
     try {
-      const res = await onCadastrar({
+      const payload: NovoProdutoManualParams = {
         nome,
         categoria,
         origemProduto,
         codigoPdv,
         unidade,
         saldoInicial: Number.parseInt(saldoInicial, 10) || 0,
-        estoqueMinimo: Number.parseInt(estoqueMinimo, 10) || 0,
-        estoqueIdeal: Number.parseInt(estoqueIdeal, 10) || 1,
+        estoqueMinimo: minimoNum,
+        estoqueIdeal: idealNum,
         capacidadeBandeja: Number.parseInt(capacidadeBandeja, 10) || 1,
-      });
+      };
+
+      const res =
+        modoEdicao && produtoEdicao && onEditar
+          ? await onEditar(produtoEdicao.id, payload)
+          : await onCadastrar(payload);
 
       if (!res.ok) {
-        setErro(res.erro ?? 'Não foi possível cadastrar o produto.');
+        setErro(
+          res.erro ??
+            (modoEdicao
+              ? 'Não foi possível atualizar o produto.'
+              : 'Não foi possível cadastrar o produto.')
+        );
         return;
       }
 
@@ -89,14 +160,20 @@ export function NovoProdutoModal({
         <div className="flex items-start justify-between gap-3 border-b border-[#DFD2C2] pb-3.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#4A3228] text-[#FAF4EC]">
-              <PackagePlus className="h-5 w-5" />
+              {modoEdicao ? (
+                <Pencil className="h-5 w-5" />
+              ) : (
+                <PackagePlus className="h-5 w-5" />
+              )}
             </div>
             <div className="min-w-0">
               <h2
                 id="novo-produto-titulo"
-                className="text-base font-bold text-[#2C1E18]"
+                className="text-base font-bold break-words text-[#2C1E18]"
               >
-                Novo Produto na Vitrine
+                {modoEdicao
+                  ? 'Editar Produto da Vitrine'
+                  : 'Novo Produto na Vitrine'}
               </h2>
             </div>
           </div>
@@ -105,7 +182,11 @@ export function NovoProdutoModal({
             type="button"
             onClick={resetarEFechar}
             disabled={salvando}
-            aria-label="Fechar cadastro de produto"
+            aria-label={
+              modoEdicao
+                ? 'Fechar edição de produto'
+                : 'Fechar cadastro de produto'
+            }
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#6E584C] hover:bg-[#EDE0D1]"
           >
             <X className="h-5 w-5" />
@@ -326,28 +407,56 @@ export function NovoProdutoModal({
             </div>
           </div>
 
-          <div className="flex flex-col-reverse gap-2 border-t border-[#DFD2C2] pt-3 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              disabled={salvando}
-              onClick={resetarEFechar}
-              className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-4 text-xs font-semibold text-[#4A3228] hover:bg-[#EDE0D1] sm:w-auto"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={salvando}
-              data-testid="novo-produto-submit-btn"
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#4A3228] px-5 text-xs font-semibold text-[#FAF4EC] hover:bg-[#3D281E] disabled:opacity-55 sm:w-auto"
-            >
-              {salvando ? (
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-              ) : (
-                <PackagePlus className="h-4 w-4 shrink-0" />
-              )}
-              <span>{salvando ? 'Salvando...' : 'Salvar na Vitrine'}</span>
-            </button>
+          <div className="flex flex-col-reverse gap-2 border-t border-[#DFD2C2] pt-3 sm:flex-row sm:items-center sm:justify-between">
+            {modoEdicao && produtoEdicao && onSolicitarRemocao ? (
+              <button
+                type="button"
+                disabled={salvando}
+                onClick={() => {
+                  onFechar();
+                  onSolicitarRemocao(produtoEdicao);
+                }}
+                data-testid="modal-remover-produto-btn"
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#B53A22]/30 bg-[#FCE8E4]/75 px-4 text-xs font-semibold text-[#9A2F1B] transition-colors hover:bg-[#FCE8E4] disabled:opacity-55 sm:w-auto"
+              >
+                <Trash2 className="h-4 w-4 shrink-0" />
+                <span>Remover produto</span>
+              </button>
+            ) : (
+              <span className="hidden sm:block" />
+            )}
+
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+              <button
+                type="button"
+                disabled={salvando}
+                onClick={resetarEFechar}
+                className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-4 text-xs font-semibold text-[#4A3228] hover:bg-[#EDE0D1] sm:w-auto"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={salvando}
+                data-testid="novo-produto-submit-btn"
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#4A3228] px-5 text-xs font-semibold text-[#FAF4EC] hover:bg-[#3D281E] disabled:opacity-55 sm:w-auto"
+              >
+                {salvando ? (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                ) : modoEdicao ? (
+                  <Pencil className="h-4 w-4 shrink-0" />
+                ) : (
+                  <PackagePlus className="h-4 w-4 shrink-0" />
+                )}
+                <span>
+                  {salvando
+                    ? 'Salvando...'
+                    : modoEdicao
+                    ? 'Salvar Alterações'
+                    : 'Salvar na Vitrine'}
+                </span>
+              </button>
+            </div>
           </div>
         </form>
       </div>

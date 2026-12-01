@@ -274,6 +274,40 @@ CREATE POLICY estoque_vitrine_delete_gestao ON public.estoque_vitrine
   FOR DELETE TO authenticated
   USING (public.vitra_eh_gestao());
 
+-- Garante no banco que apenas 'gestao' possa alterar estoque_minimo e estoque_ideal,
+-- mantendo liberada a atualização de saldo_atual pela equipe em contagens e reposições.
+CREATE OR REPLACE FUNCTION public.vitra_proteger_parametros_estoque()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND (
+    NEW.estoque_minimo IS DISTINCT FROM OLD.estoque_minimo
+    OR NEW.estoque_ideal IS DISTINCT FROM OLD.estoque_ideal
+    OR NEW.produto_id IS DISTINCT FROM OLD.produto_id
+  ) AND NOT public.vitra_eh_gestao() THEN
+    RAISE EXCEPTION 'Apenas o perfil gestao pode alterar metas e parâmetros do catálogo.';
+  END IF;
+
+  IF NEW.estoque_minimo < 0 OR NEW.estoque_minimo >= NEW.estoque_ideal THEN
+    RAISE EXCEPTION 'O estoque mínimo deve ser maior ou igual a zero e menor que a meta ideal.';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.vitra_proteger_parametros_estoque() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.vitra_proteger_parametros_estoque() TO authenticated;
+
+DROP TRIGGER IF EXISTS trg_proteger_parametros_estoque ON public.estoque_vitrine;
+CREATE TRIGGER trg_proteger_parametros_estoque
+  BEFORE INSERT OR UPDATE ON public.estoque_vitrine
+  FOR EACH ROW
+  EXECUTE FUNCTION public.vitra_proteger_parametros_estoque();
+
 -- Políticas: public.conferencias_vitrine (histórico imutável da equipe)
 REVOKE UPDATE, DELETE ON public.conferencias_vitrine FROM authenticated;
 
@@ -332,9 +366,10 @@ CREATE POLICY reposicoes_vitrine_insert_equipe ON public.reposicoes_vitrine
   );
 
 -- ============================================================================
--- 5. SUPABASE REALTIME EM estoque_vitrine E alertas_reposicao
+-- 5. SUPABASE REALTIME EM produtos, estoque_vitrine E alertas_reposicao
 -- ============================================================================
 
+ALTER TABLE public.produtos REPLICA IDENTITY FULL;
 ALTER TABLE public.estoque_vitrine REPLICA IDENTITY FULL;
 ALTER TABLE public.alertas_reposicao REPLICA IDENTITY FULL;
 
@@ -344,6 +379,16 @@ BEGIN
     SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime'
   ) THEN
     CREATE PUBLICATION supabase_realtime;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'produtos'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.produtos;
   END IF;
 
   IF NOT EXISTS (

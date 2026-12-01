@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MENSAGEM_MINIMO_MENOR_QUE_META,
   ROTULO_PEDIDO_MANUAL_BALCAO,
   agruparConferenciasPorLote,
   agruparHistoricoConferenciasPorDia,
@@ -16,7 +17,10 @@ import {
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
   obterAlertasReposicao,
+  podeGerenciarCatalogoVitrine,
   reconciliarItemInventario,
+  removerProdutoDeLista,
+  validarParametrosEstoqueProduto,
 } from './vitraEngine.ts';
 import { criarEstadoInicial } from '../data/seedData.ts';
 import { formatarDataHoraBr } from '../utils/dataLocal.ts';
@@ -636,4 +640,116 @@ test('Alerta manual com saldo igual ou acima da meta não força +1 artificial e
   assert.equal(sugestaoComDeficit.pedidoManualSemFaltante, false);
   assert.equal(sugestaoComDeficit.quantidadeFaltante, 21);
   assert.equal(sugestaoComDeficit.rotuloAcao, 'Pedir: +21 un');
+});
+
+test('Pedido manual com saldo acima do mínimo é Atenção; saldo <= mínimo ou zerado é Crítico; KPIs refletem a distinção', () => {
+  const estado = criarEstadoInicial();
+  const base = estado.produtos.find((p) => p.id === 'coca-cola-lata')!;
+
+  // (a) Saldo 16 un com Mín 4 un e alerta manual aberto (inclusive nível 'critico' de "sem reserva")
+  const manualAcimaMinimo = {
+    ...base,
+    quantidadeAtual: 16,
+    estoqueMinimo: 4,
+    estoqueIdeal: 36,
+    solicitacaoReposicaoAberta: true,
+    nivelAlertaAberto: 'atencao' as const,
+  };
+  const semReservaAcimaMinimo = {
+    ...manualAcimaMinimo,
+    id: 'coca-sem-reserva',
+    nivelAlertaAberto: 'critico' as const,
+  };
+
+  // (b) Saldo igual ao mínimo, abaixo do mínimo e zerado
+  const noMinimo = { ...base, id: 'no-minimo', quantidadeAtual: 4, estoqueMinimo: 4, estoqueIdeal: 36 };
+  const abaixoMinimo = { ...base, id: 'abaixo-minimo', quantidadeAtual: 2, estoqueMinimo: 4, estoqueIdeal: 36 };
+  const zerado = { ...base, id: 'zerado', quantidadeAtual: 0, estoqueMinimo: 4, estoqueIdeal: 36 };
+  const abastecido = {
+    ...base,
+    id: 'ok',
+    quantidadeAtual: 30,
+    estoqueMinimo: 4,
+    estoqueIdeal: 36,
+    solicitacaoReposicaoAberta: false,
+    nivelAlertaAberto: null,
+  };
+
+  const visoes = montarVisaoVitrine([
+    manualAcimaMinimo,
+    semReservaAcimaMinimo,
+    noMinimo,
+    abaixoMinimo,
+    zerado,
+    abastecido,
+  ]);
+  const statusPorId = Object.fromEntries(visoes.map((v) => [v.id, v.status]));
+
+  assert.equal(statusPorId['coca-cola-lata'], 'atencao');
+  assert.equal(statusPorId['coca-sem-reserva'], 'atencao');
+  assert.equal(statusPorId['no-minimo'], 'critico');
+  assert.equal(statusPorId['abaixo-minimo'], 'critico');
+  assert.equal(statusPorId['zerado'], 'critico');
+  assert.equal(statusPorId['ok'], 'abastecido');
+
+  // Contadores dos KPIs: 3 críticos, 2 atenção, 1 OK
+  const contar = (s: string) => visoes.filter((v) => v.status === s).length;
+  assert.equal(contar('critico'), 3);
+  assert.equal(contar('atencao'), 2);
+  assert.equal(contar('abastecido'), 1);
+
+  // Pedido manual acima do mínimo continua na fila de alertas (sem ser crítico)
+  const ids = obterAlertasReposicao([manualAcimaMinimo]).map((a) => a.id);
+  assert.deepEqual(ids, ['coca-cola-lata']);
+});
+
+test('validarParametrosEstoqueProduto exige estoque_minimo >= 0 e estoque_minimo < estoque_ideal', () => {
+  assert.equal(validarParametrosEstoqueProduto(4, 15).valido, true);
+  assert.equal(validarParametrosEstoqueProduto(0, 1).valido, true);
+
+  const igual = validarParametrosEstoqueProduto(10, 10);
+  assert.equal(igual.valido, false);
+  assert.equal(igual.erro, 'O estoque mínimo deve ser menor que a meta ideal');
+
+  const maior = validarParametrosEstoqueProduto(20, 10);
+  assert.equal(maior.valido, false);
+  assert.equal(maior.erro, MENSAGEM_MINIMO_MENOR_QUE_META);
+
+  const negativo = validarParametrosEstoqueProduto(-1, 10);
+  assert.equal(negativo.valido, false);
+
+  assert.equal(validarParametrosEstoqueProduto(Number.NaN, 10).valido, false);
+});
+
+test('podeGerenciarCatalogoVitrine restringe edição/remoção ao perfil gestao e removerProdutoDeLista limpa vitrine e alertas', () => {
+  assert.equal(podeGerenciarCatalogoVitrine('gestao'), true);
+  assert.equal(podeGerenciarCatalogoVitrine('balcao'), false);
+  assert.equal(podeGerenciarCatalogoVitrine('producao'), false);
+  assert.equal(podeGerenciarCatalogoVitrine(null), false);
+  assert.equal(podeGerenciarCatalogoVitrine(undefined), false);
+
+  const estado = criarEstadoInicial();
+  // Coxinha de Frango está em alerta na carga inicial (saldo 4 <= mínimo 8)
+  assert.equal(
+    obterAlertasReposicao(estado.produtos).some(
+      (a) => a.id === 'coxinha-frango'
+    ),
+    true
+  );
+
+  const aposRemocao = removerProdutoDeLista(estado.produtos, 'coxinha-frango');
+  assert.equal(aposRemocao.length, estado.produtos.length - 1);
+  assert.equal(
+    montarVisaoVitrine(aposRemocao).some((v) => v.id === 'coxinha-frango'),
+    false
+  );
+  assert.equal(
+    obterAlertasReposicao(aposRemocao).some((a) => a.id === 'coxinha-frango'),
+    false
+  );
+  // Demais itens permanecem intactos
+  assert.equal(
+    montarVisaoVitrine(aposRemocao).some((v) => v.id === 'pao-frances'),
+    true
+  );
 });

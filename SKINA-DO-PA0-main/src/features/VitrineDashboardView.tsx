@@ -7,8 +7,11 @@ import {
   CheckCircle2,
   Loader2,
   PackagePlus,
+  Pencil,
   Plus,
   ShoppingBag,
+  Trash2,
+  X,
 } from 'lucide-react';
 import { useBakery } from '../context/BakeryContext.tsx';
 import type { ResultadoOperacaoVitrine } from '../context/BakeryContext.tsx';
@@ -18,6 +21,7 @@ import {
   ROTULO_SETOR_VITRINE,
   calcularQuantidadeSugeridaReposicao,
   descreverSugestaoAlertaReposicao,
+  podeGerenciarCatalogoVitrine,
 } from '../domain/vitraEngine.ts';
 import type {
   CategoriaProdutoVitrine,
@@ -35,6 +39,7 @@ const LABEL_CATEGORIA: Record<CategoriaProdutoVitrine, string> =
 interface CardProdutoProps {
   item: ItemVitrineView;
   emOperacao: boolean;
+  podeGerenciarCatalogo: boolean;
   onAtualizarQuantidade: (
     produtoId: string,
     qtd: number
@@ -47,14 +52,19 @@ interface CardProdutoProps {
     produtoId: string,
     nivel?: NivelAlertaDb
   ) => Promise<ResultadoOperacaoVitrine>;
+  onAbrirEdicao: (item: ItemVitrineView) => void;
+  onAbrirConfirmacaoRemocao: (item: ItemVitrineView) => void;
 }
 
 function CardProdutoVitrine({
   item,
   emOperacao,
+  podeGerenciarCatalogo,
   onAtualizarQuantidade,
   onRepor,
   onSolicitar,
+  onAbrirEdicao,
+  onAbrirConfirmacaoRemocao,
 }: CardProdutoProps) {
   const sugestaoReposicao = calcularQuantidadeSugeridaReposicao(item);
 
@@ -488,6 +498,32 @@ function CardProdutoVitrine({
             )}
           </button>
         )}
+
+        {podeGerenciarCatalogo && (
+          <div className="grid min-w-0 grid-cols-2 gap-2 border-t border-[#DFD2C2]/70 pt-2.5">
+            <button
+              type="button"
+              disabled={bloqueado}
+              onClick={() => onAbrirEdicao(item)}
+              data-testid={`vitrine-editar-btn-${item.id}`}
+              className="flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-2.5 py-2 text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Pencil className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Editar</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={bloqueado}
+              onClick={() => onAbrirConfirmacaoRemocao(item)}
+              data-testid={`vitrine-remover-btn-${item.id}`}
+              className="flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-xl border border-[#B53A22]/30 bg-[#FCE8E4]/75 px-2.5 py-2 text-xs font-semibold text-[#9A2F1B] transition-colors hover:bg-[#FCE8E4] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Remover</span>
+            </button>
+          </div>
+        )}
       </div>
     </article>
   );
@@ -501,16 +537,72 @@ export function VitrineDashboardView() {
     itensVitrine,
     resumoVitrine,
     cadastrarProdutoManual,
+    editarProdutoManual,
+    removerProdutoVitrine,
     atualizarQuantidadeDireta,
     reporProduto,
     solicitarReposicao,
   } = useBakery();
+
+  const podeGerenciarCatalogo = podeGerenciarCatalogoVitrine(
+    perfilAtivo?.papel
+  );
 
   const [filtroStatus, setFiltroStatus] = useState<FiltroStatus>('todos');
   const [filtroCategoria, setFiltroCategoria] =
     useState<FiltroCategoria>('todas');
   const [modalNovoProdutoAberto, setModalNovoProdutoAberto] =
     useState<boolean>(false);
+  const [produtoEmEdicao, setProdutoEmEdicao] =
+    useState<ItemVitrineView | null>(null);
+  const [produtoParaRemover, setProdutoParaRemover] =
+    useState<ItemVitrineView | null>(null);
+  const [removendoProduto, setRemovendoProduto] = useState<boolean>(false);
+  const [erroRemocao, setErroRemocao] = useState<string | null>(null);
+
+  const abrirModalCadastro = () => {
+    if (!podeGerenciarCatalogo) return;
+    setProdutoEmEdicao(null);
+    setModalNovoProdutoAberto(true);
+  };
+
+  const abrirModalEdicao = (item: ItemVitrineView) => {
+    if (!podeGerenciarCatalogo) return;
+    setProdutoEmEdicao(item);
+    setModalNovoProdutoAberto(true);
+  };
+
+  const abrirConfirmacaoRemocao = (item: ItemVitrineView) => {
+    if (!podeGerenciarCatalogo) return;
+    setErroRemocao(null);
+    setProdutoParaRemover(item);
+  };
+
+  const fecharConfirmacaoRemocao = () => {
+    if (removendoProduto) return;
+    setProdutoParaRemover(null);
+    setErroRemocao(null);
+  };
+
+  const handleConfirmarRemocao = async () => {
+    if (!podeGerenciarCatalogo || !produtoParaRemover || removendoProduto) {
+      return;
+    }
+    setErroRemocao(null);
+    setRemovendoProduto(true);
+    try {
+      const res = await removerProdutoVitrine(produtoParaRemover.id);
+      if (!res.ok) {
+        setErroRemocao(
+          res.erro ?? 'Não foi possível remover o produto da vitrine.'
+        );
+        return;
+      }
+      setProdutoParaRemover(null);
+    } finally {
+      setRemovendoProduto(false);
+    }
+  };
 
   const itensFiltrados = useMemo(() => {
     return itensVitrine.filter((item) => {
@@ -542,10 +634,10 @@ export function VitrineDashboardView() {
           Vitrine (Frente de Loja)
         </h1>
 
-        {perfilAtivo?.papel === 'gestao' && (
+        {podeGerenciarCatalogo && (
           <button
             type="button"
-            onClick={() => setModalNovoProdutoAberto(true)}
+            onClick={abrirModalCadastro}
             data-testid="open-novo-produto-btn"
             className="inline-flex min-h-[44px] min-w-0 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#4A3228] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E]"
           >
@@ -687,19 +779,121 @@ export function VitrineDashboardView() {
               key={item.id}
               item={item}
               emOperacao={Boolean(produtosEmOperacao[item.id])}
+              podeGerenciarCatalogo={podeGerenciarCatalogo}
               onAtualizarQuantidade={atualizarQuantidadeDireta}
               onRepor={(id, qtd) => reporProduto(id, qtd, 'vitrine')}
               onSolicitar={solicitarReposicao}
+              onAbrirEdicao={abrirModalEdicao}
+              onAbrirConfirmacaoRemocao={abrirConfirmacaoRemocao}
             />
           ))}
         </div>
       )}
 
-      <NovoProdutoModal
-        aberto={modalNovoProdutoAberto}
-        onFechar={() => setModalNovoProdutoAberto(false)}
-        onCadastrar={cadastrarProdutoManual}
-      />
+      {podeGerenciarCatalogo && (
+        <NovoProdutoModal
+          aberto={modalNovoProdutoAberto}
+          produtoEdicao={produtoEmEdicao}
+          onFechar={() => {
+            setModalNovoProdutoAberto(false);
+            setProdutoEmEdicao(null);
+          }}
+          onCadastrar={cadastrarProdutoManual}
+          onEditar={editarProdutoManual}
+          onSolicitarRemocao={(prod) => {
+            const alvo =
+              itensVitrine.find((i) => i.id === prod.id) ??
+              (prod as ItemVitrineView);
+            abrirConfirmacaoRemocao(alvo);
+          }}
+        />
+      )}
+
+      {/* Modal de confirmação segura de remoção (exclusivo para Gestão) */}
+      {podeGerenciarCatalogo && produtoParaRemover && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirmar-remocao-titulo"
+          data-testid="confirmar-remocao-modal"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#2C1E18]/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-t-3xl border border-[#DFD2C2] bg-[#FBF6EF] p-5 shadow-vitra-lg sm:rounded-2xl sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCE8E4] text-[#B53A22]">
+                  <Trash2 className="h-5 w-5" />
+                </div>
+                <h2
+                  id="confirmar-remocao-titulo"
+                  className="min-w-0 break-words text-base font-bold text-[#2C1E18]"
+                >
+                  Remover produto da vitrine?
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                disabled={removendoProduto}
+                onClick={fecharConfirmacaoRemocao}
+                aria-label="Fechar confirmação de remoção"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#6E584C] hover:bg-[#EDE0D1] disabled:opacity-50"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="break-words text-sm leading-relaxed text-[#4A3228]">
+              Esta ação removerá{' '}
+              <strong className="font-semibold text-[#2C1E18]">
+                {produtoParaRemover.nome}
+              </strong>{' '}
+              da vitrine e dos alertas ativos.
+            </p>
+
+            {erroRemocao && (
+              <div
+                role="alert"
+                data-testid="confirmar-remocao-erro"
+                className="rounded-xl border border-[#B53A22]/40 bg-[#FCE8E4] px-3.5 py-2.5 text-xs font-semibold text-[#9A2F1B]"
+              >
+                {erroRemocao}
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse gap-2 border-t border-[#DFD2C2] pt-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={removendoProduto}
+                onClick={fecharConfirmacaoRemocao}
+                data-testid="cancelar-remocao-btn"
+                className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-4 text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1] disabled:opacity-50 sm:w-auto"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={removendoProduto}
+                onClick={() => void handleConfirmarRemocao()}
+                data-testid="confirmar-remocao-btn"
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#B53A22] px-5 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#9A2F1B] disabled:opacity-60 sm:w-auto"
+              >
+                {removendoProduto ? (
+                  <>
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                    <span>Removendo...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-4 w-4 shrink-0" />
+                    <span>Sim, remover</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
