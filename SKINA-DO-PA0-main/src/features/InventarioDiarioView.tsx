@@ -116,20 +116,16 @@ export function InventarioDiarioView() {
     <section
       aria-labelledby="contagem-heading"
       data-testid="contagem-digitada-view"
-      className="w-full max-w-full min-w-0 space-y-5 overflow-x-hidden"
+      className="w-full max-w-full min-w-0 space-y-4 overflow-x-hidden"
     >
       {/* Cabeçalho direto */}
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 items-center justify-between">
         <h1
           id="contagem-heading"
-          className="font-display text-xl font-bold tracking-tight break-words text-[#2C1E18] sm:text-2xl"
+          className="min-w-0 break-words text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
         >
           Contagem Digitada da Vitrine
         </h1>
-        <p className="break-words text-sm text-[#6E584C]">
-          Digite a quantidade física de cada item da vitrine e salve tudo de uma
-          vez.
-        </p>
       </div>
 
       {carregandoVitrine && estado.produtos.length === 0 ? (
@@ -165,7 +161,7 @@ export function InventarioDiarioView() {
                 disabled={salvandoContagemLote}
                 value={dataReferencia}
                 onChange={(e) => setDataReferencia(e.target.value)}
-                className="block h-11 min-h-[44px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 font-mono text-base font-semibold text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
+                className="block h-11 min-h-[44px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-semibold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
               />
             </div>
 
@@ -231,7 +227,7 @@ export function InventarioDiarioView() {
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <h2 className="font-display text-base font-bold leading-snug break-words text-[#2C1E18]">
+                        <h2 className="text-base font-bold leading-snug break-words text-[#2C1E18]">
                           {produto.nome}
                         </h2>
                         <p className="break-words text-xs text-[#6E584C] tabular-nums">
@@ -242,7 +238,7 @@ export function InventarioDiarioView() {
                     </div>
 
                     <span
-                      className={`inline-flex shrink-0 items-center gap-1 text-xs font-bold ${
+                      className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${
                         isCritico
                           ? 'text-[#B53A22]'
                           : isAtencao
@@ -262,7 +258,7 @@ export function InventarioDiarioView() {
                           ? 'Crítico'
                           : isAtencao
                           ? 'Atenção'
-                          : 'Abastecido'}
+                          : 'OK'}
                       </span>
                     </span>
                   </div>
@@ -303,7 +299,7 @@ export function InventarioDiarioView() {
                           [produto.id]: e.target.value,
                         }))
                       }
-                      className="h-11 min-h-[44px] w-24 shrink-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-center font-mono text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:w-28 md:text-lg"
+                      className="h-11 min-h-[44px] w-24 shrink-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-center text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:w-28 md:text-lg"
                     />
                   </div>
                 </div>
@@ -339,19 +335,17 @@ export function InventarioDiarioView() {
         >
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="break-words">
+            <p className="break-words tabular-nums">
               Contagem registrada em{' '}
-              <span className="font-mono">
-                {formatarDataHoraBr(ultimaContagem.registradoEm)}
-              </span>{' '}
-              · {ultimaContagem.responsavel} · {LABEL_TURNO[ultimaContagem.turno]}{' '}
+              <span>{formatarDataHoraBr(ultimaContagem.registradoEm)}</span> ·{' '}
+              {ultimaContagem.responsavel} · {LABEL_TURNO[ultimaContagem.turno]}{' '}
               · {ultimaContagem.itens.length}{' '}
               {ultimaContagem.itens.length === 1
                 ? 'item sincronizado'
                 : 'itens sincronizados'}
               .
             </p>
-            <p className="break-words font-normal leading-relaxed text-[#3B6244]">
+            <p className="break-words font-normal leading-relaxed tabular-nums text-[#3B6244]">
               {ultimaContagem.itens
                 .map((item) => `${item.produtoNome}: ${item.contagemFisica}`)
                 .join(' · ')}
@@ -366,7 +360,7 @@ export function InventarioDiarioView() {
       >
         <div className="flex min-w-0 items-center gap-2">
           <History className="h-4 w-4 shrink-0 text-[#C86D51]" />
-          <h2 className="font-display text-base font-bold break-words text-[#2C1E18]">
+          <h2 className="text-base font-bold break-words tabular-nums text-[#2C1E18]">
             Últimas Contagens ({ultimasConferencias.length})
           </h2>
         </div>
@@ -383,7 +377,7 @@ export function InventarioDiarioView() {
                 data-testid={`grupo-data-${grupo.dataIso}`}
                 className="min-w-0 max-w-full space-y-2.5"
               >
-                <h3 className="break-words text-xs font-bold tracking-wide text-[#6E584C]">
+                <h3 className="break-words text-xs font-bold tracking-wide tabular-nums text-[#6E584C]">
                   {grupo.rotuloData}
                 </h3>
 
@@ -397,14 +391,14 @@ export function InventarioDiarioView() {
                       <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2">
                         <span
                           data-testid={`historico-hora-${conf.id}`}
-                          className="font-mono text-sm font-bold tabular-nums text-[#2C1E18]"
+                          className="text-sm font-bold tabular-nums text-[#2C1E18]"
                         >
                           {conf.horario}
                         </span>
 
                         <span
                           data-testid={`historico-perfil-${conf.id}`}
-                          className={`inline-flex max-w-full min-w-0 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold break-words ${
+                          className={`inline-flex max-w-full min-w-0 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums break-words ${
                             conf.tomPerfil === 'balcao'
                               ? 'border-[#4E7A58]/30 bg-[#E7F2EA] text-[#2A4C32]'
                               : 'border-[#D5C3B0] bg-[#EDE0D1] text-[#4A3228]'
@@ -441,7 +435,7 @@ export function InventarioDiarioView() {
                               </strong>
                               {temVariacao && item.variacao !== null && (
                                 <span
-                                  className={`ml-1 font-mono text-[11px] font-semibold tabular-nums ${
+                                  className={`ml-1 text-[11px] font-semibold tabular-nums ${
                                     item.variacao > 0
                                       ? 'text-[#3B6E47]'
                                       : 'text-[#9A2F1B]'

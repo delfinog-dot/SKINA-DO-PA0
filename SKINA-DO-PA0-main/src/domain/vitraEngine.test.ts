@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ROTULO_PEDIDO_MANUAL_BALCAO,
   agruparConferenciasPorLote,
   agruparHistoricoConferenciasPorDia,
   aplicarContagemDigitadaEmLista,
@@ -10,6 +11,7 @@ import {
   calcularQuantidadeSugeridaReposicao,
   classificarStatusVitrine,
   classificarTipoReposicao,
+  descreverSugestaoAlertaReposicao,
   gerarTextoListaWhatsApp,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
@@ -563,4 +565,75 @@ test('agruparHistoricoConferenciasPorDia formata cabeçalhos com vírgula sem tr
   assert.equal(regOntem.horario, '18:20');
   // Coxinha apareceu pela 1ª vez no histórico -> null
   assert.equal(regOntem.itens[0]?.variacao, null);
+});
+
+test('Alerta manual com saldo igual ou acima da meta não força +1 artificial e exibe Pedido manual do balcão', () => {
+  // 1) Item de produção própria com saldo acima da meta sinalizado manualmente
+  const sugestaoRetiradaManual = descreverSugestaoAlertaReposicao({
+    quantidadeAtual: 19,
+    estoqueMinimo: 5,
+    estoqueIdeal: 15,
+    unidade: 'bdj',
+    loteReposicaoPadrao: 5,
+    origem: 'producao_propria',
+    categoria: 'forno',
+    nivelAlertaAberto: 'atencao',
+    tipoAcaoReposicao: 'retirar_vitrine',
+  });
+  assert.equal(sugestaoRetiradaManual.pedidoManualSemFaltante, true);
+  assert.equal(sugestaoRetiradaManual.quantidadeFaltante, null);
+  assert.equal(sugestaoRetiradaManual.rotuloAcao, ROTULO_PEDIDO_MANUAL_BALCAO);
+  assert.equal(sugestaoRetiradaManual.rotuloAcao.includes('+1'), false);
+
+  // 2) Item de revenda/terceirizado com saldo igual à meta sinalizado sem reserva
+  const sugestaoCompraManual = descreverSugestaoAlertaReposicao({
+    quantidadeAtual: 18,
+    estoqueMinimo: 6,
+    estoqueIdeal: 18,
+    unidade: 'un',
+    loteReposicaoPadrao: 12,
+    origem: 'revenda',
+    categoria: 'bebidas',
+    nivelAlertaAberto: 'critico',
+    tipoAcaoReposicao: 'pedir_compra',
+  });
+  assert.equal(sugestaoCompraManual.pedidoManualSemFaltante, true);
+  assert.equal(sugestaoCompraManual.quantidadeFaltante, null);
+  assert.equal(sugestaoCompraManual.rotuloAcao, 'Pedido manual do balcão');
+  assert.equal(sugestaoCompraManual.quantidadeParaConfirmar, 12);
+
+  // 3) Notificação também omite +1 artificial quando saldo >= meta
+  const notifManual = montarTextoNotificacaoAlerta(
+    {
+      id: 'pao-frances',
+      nome: 'Pão Francês',
+      categoria: 'forno',
+      origem: 'producao_propria',
+      unidade: 'bdj',
+      quantidadeAtual: 19,
+      estoqueMinimo: 5,
+      estoqueIdeal: 15,
+    },
+    'atencao'
+  );
+  assert.equal(
+    notifManual.corpo,
+    'Restam 19 bdj (mín: 5 bdj) · Pedido manual do balcão · Panificação / Cesto'
+  );
+
+  // 4) Quando há déficit real (saldo < meta), continua sugerindo a diferença exata
+  const sugestaoComDeficit = descreverSugestaoAlertaReposicao({
+    quantidadeAtual: 4,
+    estoqueMinimo: 8,
+    estoqueIdeal: 25,
+    unidade: 'un',
+    loteReposicaoPadrao: 15,
+    origem: 'terceirizado',
+    categoria: 'salgados',
+    nivelAlertaAberto: 'atencao',
+    tipoAcaoReposicao: 'pedir_compra',
+  });
+  assert.equal(sugestaoComDeficit.pedidoManualSemFaltante, false);
+  assert.equal(sugestaoComDeficit.quantidadeFaltante, 21);
+  assert.equal(sugestaoComDeficit.rotuloAcao, 'Pedir: +21 un');
 });

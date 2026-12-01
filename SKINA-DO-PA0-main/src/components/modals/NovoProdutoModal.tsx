@@ -94,13 +94,10 @@ export function NovoProdutoModal({
             <div className="min-w-0">
               <h2
                 id="novo-produto-titulo"
-                className="font-display text-lg font-bold text-[#2C1E18]"
+                className="text-base font-bold text-[#2C1E18]"
               >
                 Novo Produto na Vitrine
               </h2>
-              <p className="text-xs text-[#6E584C]">
-                Cadastre um item para acompanhamento de contagem e alertas.
-              </p>
             </div>
           </div>
 
@@ -239,7 +236,7 @@ export function NovoProdutoModal({
                 value={codigoPdv}
                 onChange={(e) => setCodigoPdv(e.target.value)}
                 placeholder="Ex.: 405"
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3.5 font-mono text-sm font-semibold text-[#2C1E18]"
+                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3.5 text-sm font-semibold tabular-nums text-[#2C1E18]"
               />
             </div>
           </div>
@@ -262,7 +259,7 @@ export function NovoProdutoModal({
                 disabled={salvando}
                 value={saldoInicial}
                 onChange={(e) => setSaldoInicial(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 font-mono text-base font-bold text-[#2C1E18]"
+                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18]"
               />
             </div>
 
@@ -283,7 +280,7 @@ export function NovoProdutoModal({
                 disabled={salvando}
                 value={estoqueMinimo}
                 onChange={(e) => setEstoqueMinimo(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 font-mono text-base font-bold text-[#2C1E18]"
+                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18]"
               />
             </div>
 
@@ -304,7 +301,7 @@ export function NovoProdutoModal({
                 disabled={salvando}
                 value={estoqueIdeal}
                 onChange={(e) => setEstoqueIdeal(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 font-mono text-base font-bold text-[#2C1E18]"
+                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18]"
               />
             </div>
 
@@ -324,7 +321,7 @@ export function NovoProdutoModal({
                 disabled={salvando}
                 value={capacidadeBandeja}
                 onChange={(e) => setCapacidadeBandeja(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 font-mono text-base font-bold text-[#2C1E18]"
+                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18]"
               />
             </div>
           </div>

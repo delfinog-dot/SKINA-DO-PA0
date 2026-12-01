@@ -1,9 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Fraunces", Georgia, serif;
+  --font-brand: "Fraunces", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --color-cream: #F2E9DF;
   --color-cream-deep: #E8DCCE;
@@ -37,14 +36,25 @@
     overflow-x: hidden;
   }
 
-  body {
+  body,
+  h1,
+  h2,
+  h3,
+  h4,
+  input,
+  select,
+  textarea,
+  button {
     font-family: var(--font-sans);
+  }
+
+  body {
     background-color: #F2E9DF;
     color: #2C1E18;
   }
 
-  h1, h2, .font-display {
-    font-family: var(--font-display);
+  .font-brand {
+    font-family: var(--font-brand);
   }
 
   .tabular-nums {

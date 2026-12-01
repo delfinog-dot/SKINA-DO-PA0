@@ -17,6 +17,7 @@ import { NovoProdutoModal } from '../components/modals/NovoProdutoModal.tsx';
 import {
   ROTULO_SETOR_VITRINE,
   calcularQuantidadeSugeridaReposicao,
+  descreverSugestaoAlertaReposicao,
 } from '../domain/vitraEngine.ts';
 import type {
   CategoriaProdutoVitrine,
@@ -113,7 +114,7 @@ function CardProdutoVitrine({
     : 'Produção própria';
 
   const estaEmAlerta = isCritico || item.solicitacaoReposicaoAberta;
-  const qtdProximaAcao = Math.max(1, item.estoqueIdeal - item.quantidadeAtual);
+  const sugestaoAlerta = descreverSugestaoAlertaReposicao(item);
 
   const valorNumerico = Number.parseInt(valorDigitado, 10);
   const foiAlterado =
@@ -202,7 +203,7 @@ function CardProdutoVitrine({
             </div>
 
             <div className="min-w-0 flex-1">
-              <h2 className="font-display text-base font-bold leading-snug break-words text-[#2C1E18]">
+              <h2 className="text-base font-bold leading-snug break-words text-[#2C1E18]">
                 {item.nome}
               </h2>
               <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[#6E584C] tabular-nums">
@@ -212,7 +213,7 @@ function CardProdutoVitrine({
                 <span aria-hidden="true">·</span>
                 <span
                   data-testid={`origem-badge-${item.id}`}
-                  className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                  className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
                     isTerceirizado
                       ? 'bg-[#C86D51]/15 text-[#8F3A20]'
                       : isRevenda
@@ -235,7 +236,7 @@ function CardProdutoVitrine({
 
           <div
             data-testid={`status-badge-${item.id}`}
-            className={`inline-flex shrink-0 items-center gap-1 text-xs font-bold ${
+            className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${
               isCritico
                 ? 'text-[#B53A22]'
                 : isAtencao
@@ -255,7 +256,7 @@ function CardProdutoVitrine({
                 ? 'Crítico'
                 : isAtencao
                 ? 'Atenção'
-                : 'Abastecido'}
+                : 'OK'}
             </span>
           </div>
         </div>
@@ -267,7 +268,7 @@ function CardProdutoVitrine({
               Na vitrine:{' '}
               <strong
                 data-testid={`saldo-vitrine-${item.id}`}
-                className="font-mono text-sm font-bold text-[#2C1E18]"
+                className="text-sm font-bold tabular-nums text-[#2C1E18]"
               >
                 {item.quantidadeAtual} {item.unidade}
               </strong>
@@ -275,7 +276,7 @@ function CardProdutoVitrine({
             <span>
               {item.faltanteParaIdeal > 0
                 ? `Meta: ${item.estoqueIdeal} ${item.unidade}`
-                : `Vitrine cheia (${item.estoqueIdeal} ${item.unidade})`}
+                : `Meta: ${item.estoqueIdeal} ${item.unidade}`}
             </span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-[#E8DCCE]">
@@ -296,15 +297,17 @@ function CardProdutoVitrine({
               data-testid={`proxima-acao-${item.id}`}
               className={`mt-1.5 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
                 item.tipoAcaoReposicao === 'pedir_compra'
-                  ? 'border border-[#C86D51]/35 bg-[#C86D51]/15 text-[#8F3A20]'
-                  : 'border border-[#3D281E]/20 bg-[#EDE0D1]/80 text-[#3D281E]'
+                  ? 'border border-[#C86D51]/35 bg-[#C86D51]/12 text-[#8F3A20]'
+                  : 'border border-[#3D281E]/15 bg-[#EDE0D1]/80 text-[#3D281E]'
               }`}
             >
               <span>Próxima ação:</span>
-              <span className="font-mono font-bold tabular-nums">
-                {item.tipoAcaoReposicao === 'pedir_compra'
-                  ? `Pedir ${qtdProximaAcao} ${item.unidade}`
-                  : `Retirar ${qtdProximaAcao} ${item.unidade}`}
+              <span className="font-bold tabular-nums">
+                {sugestaoAlerta.pedidoManualSemFaltante
+                  ? sugestaoAlerta.rotuloAcao
+                  : item.tipoAcaoReposicao === 'pedir_compra'
+                  ? `Pedir +${sugestaoAlerta.quantidadeFaltante} ${item.unidade}`
+                  : `Retirar +${sugestaoAlerta.quantidadeFaltante} ${item.unidade}`}
               </span>
             </div>
           )}
@@ -343,7 +346,7 @@ function CardProdutoVitrine({
                   }
                 }}
                 onChange={(e) => setValorDigitado(e.target.value)}
-                className="h-11 min-h-[44px] w-full max-w-full min-w-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 font-mono text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 md:text-lg"
+                className="h-11 min-h-[44px] w-full max-w-full min-w-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 md:text-lg"
               />
             </div>
 
@@ -402,7 +405,7 @@ function CardProdutoVitrine({
                 }
               }}
               onChange={(e) => setQtdReporDigitada(e.target.value)}
-              className="h-11 min-h-[44px] w-full max-w-full min-w-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-2 text-center font-mono text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:px-2.5"
+              className="h-11 min-h-[44px] w-full max-w-full min-w-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-2 text-center text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:px-2.5"
             />
           </div>
 
@@ -528,29 +531,23 @@ export function VitrineDashboardView() {
     <section
       aria-labelledby="vitrine-heading"
       data-testid="vitrine-dashboard-view"
-      className="w-full max-w-full min-w-0 space-y-5 overflow-x-hidden"
+      className="w-full max-w-full min-w-0 space-y-4 overflow-x-hidden"
     >
-      {/* Cabeçalho direto ao ponto: Vitrine */}
-      <div className="flex w-full max-w-full min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <div className="min-w-0 flex-1 space-y-1">
-          <h1
-            id="vitrine-heading"
-            className="font-display text-xl font-bold tracking-tight break-words text-[#2C1E18] sm:text-2xl"
-          >
-            Vitrine (Frente de Loja)
-          </h1>
-          <p className="break-words text-sm text-[#6E584C]">
-            Acompanhe o saldo atual em tempo real, digite a contagem física ou
-            confirme a reposição em poucos toques.
-          </p>
-        </div>
+      {/* Cabeçalho operacional enxuto */}
+      <div className="flex w-full max-w-full min-w-0 items-center justify-between gap-3">
+        <h1
+          id="vitrine-heading"
+          className="min-w-0 break-words text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
+        >
+          Vitrine (Frente de Loja)
+        </h1>
 
         {perfilAtivo?.papel === 'gestao' && (
           <button
             type="button"
             onClick={() => setModalNovoProdutoAberto(true)}
             data-testid="open-novo-produto-btn"
-            className="flex min-h-[44px] w-full min-w-0 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#4A3228] px-4 py-2.5 text-xs font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E] sm:w-auto sm:whitespace-nowrap"
+            className="inline-flex min-h-[40px] min-w-0 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#4A3228] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E]"
           >
             <Plus className="h-4 w-4 shrink-0 text-[#E39A81]" />
             <span>Novo Produto</span>
@@ -558,46 +555,39 @@ export function VitrineDashboardView() {
         )}
       </div>
 
-      {/* Cards de Status da Vitrine (Celular: 1 col | Tablet: 2 cols | Desktop: 3 cols) */}
-      <div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-        <div className="min-w-0 rounded-2xl border border-[#B53A22]/30 bg-[#FCE8E4] p-3.5 shadow-vitra">
-          <p className="text-xs font-semibold text-[#B53A22]">
-            Crítico / Zerado
+      {/* KPIs secos e imediatos (Crítico, Atenção, OK) */}
+      <div className="grid w-full max-w-full min-w-0 grid-cols-3 gap-2 sm:gap-3">
+        <div className="min-w-0 rounded-2xl border border-[#B53A22]/25 bg-[#FCE8E4] px-3 py-2.5 shadow-vitra sm:px-4 sm:py-3">
+          <p className="truncate text-xs font-semibold text-[#9A2F1B]">
+            Crítico
           </p>
           <p
             data-testid="summary-criticos-count"
-            className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#8F2A16]"
+            className="mt-0.5 text-2xl font-bold leading-tight tabular-nums text-[#7F2312]"
           >
             {resumoVitrine.criticos}
           </p>
-          <p className="mt-0.5 break-words text-xs leading-tight text-[#9A2F1B]">
-            No mínimo ou zerado · repor agora
-          </p>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-[#B45309]/30 bg-[#FBF0D9] p-3.5 shadow-vitra">
-          <p className="text-xs font-semibold text-[#B45309]">Atenção</p>
+        <div className="min-w-0 rounded-2xl border border-[#B45309]/25 bg-[#FBF0D9] px-3 py-2.5 shadow-vitra sm:px-4 sm:py-3">
+          <p className="truncate text-xs font-semibold text-[#92400E]">
+            Atenção
+          </p>
           <p
             data-testid="summary-atencao-count"
-            className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#8A3E07]"
+            className="mt-0.5 text-2xl font-bold leading-tight tabular-nums text-[#8A3E07]"
           >
             {resumoVitrine.atencao}
           </p>
-          <p className="mt-0.5 break-words text-xs leading-tight text-[#92400E]">
-            Acompanhar giro na vitrine
-          </p>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-[#4E7A58]/30 bg-[#E7F2EA] p-3.5 shadow-vitra sm:col-span-2 lg:col-span-1">
-          <p className="text-xs font-semibold text-[#4E7A58]">Abastecido</p>
+        <div className="min-w-0 rounded-2xl border border-[#4E7A58]/25 bg-[#E7F2EA] px-3 py-2.5 shadow-vitra sm:px-4 sm:py-3">
+          <p className="truncate text-xs font-semibold text-[#3B6244]">OK</p>
           <p
             data-testid="summary-abastecidos-count"
-            className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#2A4C32]"
+            className="mt-0.5 text-2xl font-bold leading-tight tabular-nums text-[#2A4C32]"
           >
             {resumoVitrine.abastecidos}
-          </p>
-          <p className="mt-0.5 break-words text-xs leading-tight text-[#3B6244]">
-            Vitrine em dia
           </p>
         </div>
       </div>
@@ -607,14 +597,14 @@ export function VitrineDashboardView() {
         <div
           role="tablist"
           aria-label="Filtrar por situação da vitrine"
-          className="grid w-full max-w-full min-w-0 grid-cols-2 gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] p-1.5 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
+          className="grid w-full max-w-full min-w-0 grid-cols-4 gap-1 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] p-1 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
         >
           {(
             [
               { id: 'todos', label: 'Todos' },
-              { id: 'critico', label: 'Crítico / Zerado' },
+              { id: 'critico', label: 'Crítico' },
               { id: 'atencao', label: 'Atenção' },
-              { id: 'abastecido', label: 'Abastecido' },
+              { id: 'abastecido', label: 'OK' },
             ] as const
           ).map((tab) => (
             <button
@@ -623,7 +613,7 @@ export function VitrineDashboardView() {
               role="tab"
               aria-selected={filtroStatus === tab.id}
               onClick={() => setFiltroStatus(tab.id)}
-              className={`flex min-h-[44px] min-w-0 items-center justify-center rounded-lg px-2.5 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
+              className={`flex min-h-[40px] min-w-0 items-center justify-center rounded-lg px-2 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
                 filtroStatus === tab.id
                   ? 'bg-[#4A3228] text-[#FAF4EC]'
                   : 'text-[#6E584C] hover:text-[#2C1E18]'
@@ -643,7 +633,7 @@ export function VitrineDashboardView() {
             [
               { id: 'todas', label: 'Todos' },
               { id: 'forno', label: 'Panificação / Cesto' },
-              { id: 'salgados', label: 'Estufa Quente (Terceirizados)' },
+              { id: 'salgados', label: 'Estufa Quente' },
               { id: 'confeitaria', label: 'Confeitaria / Vitrine Fria' },
               { id: 'bebidas', label: 'Geladeira / Bebidas' },
             ] as const
@@ -654,7 +644,7 @@ export function VitrineDashboardView() {
               role="tab"
               aria-selected={filtroCategoria === cat.id}
               onClick={() => setFiltroCategoria(cat.id)}
-              className={`flex min-h-[44px] min-w-0 items-center justify-center rounded-lg px-2.5 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
+              className={`flex min-h-[40px] min-w-0 items-center justify-center rounded-lg px-2.5 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
                 idx === 0 ? 'col-span-2 sm:col-span-1' : ''
               } ${
                 filtroCategoria === cat.id

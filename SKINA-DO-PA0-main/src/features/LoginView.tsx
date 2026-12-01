@@ -8,15 +8,10 @@ import {
   Loader2,
   Lock,
   Mail,
-  ShieldCheck,
   WifiOff,
 } from 'lucide-react';
 import { useBakery } from '../context/BakeryContext.tsx';
-import {
-  NOME_CLIENTE_LOJA,
-  NOME_SISTEMA,
-  SUBTITULO_AMBIENTE,
-} from '../data/seedData.ts';
+import { NOME_CLIENTE_LOJA, NOME_SISTEMA } from '../data/seedData.ts';
 import {
   MENSAGEM_SUPABASE_NAO_CONFIGURADO,
   supabase,
@@ -129,23 +124,12 @@ export function LoginView() {
           <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#4A3228] text-[#FAF4EC] shadow-vitra">
             <ProductIcon icone="pao_frances" className="h-7 w-7" />
           </div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-[#2C1E18]">
+          <h1 className="font-brand text-3xl font-bold tracking-tight text-[#2C1E18]">
             {NOME_SISTEMA}
           </h1>
           <p className="mt-1 text-sm font-semibold text-[#C86D51]">
             {NOME_CLIENTE_LOJA}
           </p>
-          <p className="mt-0.5 text-xs text-[#6E584C]">{SUBTITULO_AMBIENTE}</p>
-
-          {supabaseConfigurado && (
-            <span
-              data-testid="login-auth-badge"
-              className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-[#4E7A58]/35 bg-[#E7F2EA] px-2.5 py-1 text-[11px] font-semibold text-[#2A4C32]"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#4E7A58]" />
-              <span>Acesso autenticado · Equipe autorizada</span>
-            </span>
-          )}
         </div>
 
         {/* Aviso explícito caso .env.local não tenha VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY */}
@@ -159,19 +143,19 @@ export function LoginView() {
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
               <div className="space-y-1.5 text-xs leading-relaxed sm:text-sm">
                 <p className="font-bold text-[#2C1E18]">
-                  Configuração do Supabase pendente
+                  Configuração pendente
                 </p>
                 <p>
-                  Para autenticar e sincronizar a vitrine em tempo real, defina{' '}
-                  <code className="rounded bg-[#EDE0D1] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#4A3228]">
+                  Defina{' '}
+                  <code className="rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]">
                     VITE_SUPABASE_URL
                   </code>{' '}
                   e{' '}
-                  <code className="rounded bg-[#EDE0D1] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#4A3228]">
+                  <code className="rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]">
                     VITE_SUPABASE_ANON_KEY
                   </code>{' '}
                   no arquivo{' '}
-                  <code className="rounded bg-[#EDE0D1] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#4A3228]">
+                  <code className="rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]">
                     .env.local
                   </code>{' '}
                   e reinicie o servidor.

@@ -92,6 +92,70 @@ export function classificarTipoReposicao(
   return nivelCriticoSemReserva ? 'pedir_compra' : 'retirar_vitrine';
 }
 
+export const ROTULO_PEDIDO_MANUAL_BALCAO = 'Pedido manual do balcão';
+
+export interface SugestaoAlertaReposicao {
+  pedidoManualSemFaltante: boolean;
+  quantidadeFaltante: number | null;
+  quantidadeParaConfirmar: number;
+  rotuloAcao: string;
+}
+
+/**
+ * Calcula a sugestão exibida para um item em alerta de reposição.
+ * Quando o saldo atual já estiver igual ou acima da meta (ou mínimo sem déficit),
+ * não força "+1" artificial e retorna "Pedido manual do balcão".
+ */
+export function descreverSugestaoAlertaReposicao(
+  item: Pick<
+    ProdutoSkina,
+    | 'quantidadeAtual'
+    | 'estoqueMinimo'
+    | 'estoqueIdeal'
+    | 'unidade'
+    | 'loteReposicaoPadrao'
+    | 'origem'
+    | 'categoria'
+    | 'nivelAlertaAberto'
+  > & {
+    tipoAcaoReposicao?: TipoAcaoReposicao;
+  }
+): SugestaoAlertaReposicao {
+  const saldo = Math.max(0, Math.round(item.quantidadeAtual));
+  const ideal = Math.max(1, Math.round(item.estoqueIdeal));
+  const faltante = ideal - saldo;
+  const tipoAcao =
+    item.tipoAcaoReposicao ??
+    classificarTipoReposicao({
+      origem: item.origem,
+      categoria: item.categoria,
+      quantidadeAtual: saldo,
+      nivelAlertaAberto: item.nivelAlertaAberto,
+    });
+
+  if (faltante <= 0) {
+    return {
+      pedidoManualSemFaltante: true,
+      quantidadeFaltante: null,
+      quantidadeParaConfirmar: Math.max(
+        1,
+        Math.round(item.loteReposicaoPadrao || 1)
+      ),
+      rotuloAcao: ROTULO_PEDIDO_MANUAL_BALCAO,
+    };
+  }
+
+  return {
+    pedidoManualSemFaltante: false,
+    quantidadeFaltante: faltante,
+    quantidadeParaConfirmar: faltante,
+    rotuloAcao:
+      tipoAcao === 'pedir_compra'
+        ? `Pedir: +${faltante} ${item.unidade}`
+        : `Sugerido: +${faltante} ${item.unidade}`,
+  };
+}
+
 export interface ItemNotificacaoAlertaInput {
   id?: string;
   nome: string;
@@ -152,12 +216,13 @@ export function montarTextoNotificacaoAlerta(
           nivelAlertaAberto: nivelEfetivo,
         });
 
-  const sugestaoReposicao =
+  const faltanteParaMeta = estoqueIdeal - saldo;
+  const sugestaoExplicita =
     item.sugestaoReposicao !== undefined
       ? Math.max(1, Math.round(item.sugestaoReposicao))
-      : estoqueIdeal - saldo > 0
-      ? estoqueIdeal - saldo
-      : Math.max(1, Math.round(item.loteReposicaoPadrao ?? 1));
+      : faltanteParaMeta > 0
+      ? faltanteParaMeta
+      : null;
 
   const setorLabel =
     item.setorLabel?.trim() || ROTULO_SETOR_VITRINE[item.categoria];
@@ -167,7 +232,11 @@ export function montarTextoNotificacaoAlerta(
       origemEfetiva === 'revenda'
         ? `Sem Reserva (Comprar) · ${item.nome}`
         : `Pedir ao Fornecedor · ${item.nome}`;
-    const corpo = `Restam ${saldo} ${item.unidade} (meta: ${estoqueIdeal} ${item.unidade}) · Pedir +${sugestaoReposicao} ${item.unidade} · ${setorLabel}`;
+    const acaoTexto =
+      sugestaoExplicita !== null
+        ? `Pedir +${sugestaoExplicita} ${item.unidade}`
+        : ROTULO_PEDIDO_MANUAL_BALCAO;
+    const corpo = `Restam ${saldo} ${item.unidade} (meta: ${estoqueIdeal} ${item.unidade}) · ${acaoTexto} · ${setorLabel}`;
     return { titulo, corpo };
   }
 
@@ -175,7 +244,11 @@ export function montarTextoNotificacaoAlerta(
   const titulo = urgente
     ? `Urgente · Retirar ${item.nome}`
     : `Retirar para Vitrine · ${item.nome}`;
-  const corpo = `Restam ${saldo} ${item.unidade} (mín: ${estoqueMinimo} ${item.unidade}) · Levar +${sugestaoReposicao} ${item.unidade} · ${setorLabel}`;
+  const acaoTexto =
+    sugestaoExplicita !== null
+      ? `Levar +${sugestaoExplicita} ${item.unidade}`
+      : ROTULO_PEDIDO_MANUAL_BALCAO;
+  const corpo = `Restam ${saldo} ${item.unidade} (mín: ${estoqueMinimo} ${item.unidade}) · ${acaoTexto} · ${setorLabel}`;
   return { titulo, corpo };
 }
 
@@ -213,8 +286,11 @@ export function gerarTextoListaWhatsApp(
   const linhasItens = itens.map((item) => {
     const qtdAtual = Math.max(0, Math.round(item.quantidadeAtual));
     const metaIdeal = Math.max(1, Math.round(item.estoqueIdeal));
-    const qtdSugerida = Math.max(1, metaIdeal - qtdAtual);
-    return `${item.nome}: pedir ${qtdSugerida} ${item.unidade} (atual: ${qtdAtual} ${item.unidade} | meta: ${metaIdeal} ${item.unidade})`;
+    const faltante = metaIdeal - qtdAtual;
+    if (faltante <= 0) {
+      return `${item.nome}: ${ROTULO_PEDIDO_MANUAL_BALCAO.toLowerCase()} (atual: ${qtdAtual} ${item.unidade} | meta: ${metaIdeal} ${item.unidade})`;
+    }
+    return `${item.nome}: pedir ${faltante} ${item.unidade} (atual: ${qtdAtual} ${item.unidade} | meta: ${metaIdeal} ${item.unidade})`;
   });
 
   return `${cabecalho}\n\n${linhasItens.join('\n\n')}`;
