@@ -298,7 +298,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </div>
                 </div>
 
-                <span className="inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#B53A22]/25 bg-[#FBF6EF] px-2.5 py-1 text-xs font-semibold text-[#7F2312]">
+                <span className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#B53A22]/25 bg-[#FBF6EF] px-2.5 py-1 text-xs font-semibold text-[#7F2312]">
                   <span>
                     {painelAlertasExpandidoMobile ? 'Ocultar' : 'Ver itens'}
                   </span>
@@ -367,7 +367,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           <div
                             key={item.id}
                             data-testid={`alert-item-${item.id}`}
-                            className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 first:pt-2.5 last:pb-0.5 sm:flex-nowrap"
+                            className="flex min-w-0 max-w-full flex-col gap-3 py-3 first:pt-2.5 last:pb-0.5 sm:flex-row sm:items-center sm:justify-between"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -407,7 +407,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                                 )
                               }
                               data-testid={`alert-repor-btn-${item.id}`}
-                              className="inline-flex min-h-[38px] min-w-0 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-lg border border-[#3D281E]/15 bg-[#4A3228] px-3 py-1.5 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50"
+                              className="inline-flex min-h-[44px] w-full min-w-0 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-lg border border-[#3D281E]/15 bg-[#4A3228] px-3 py-2 text-xs sm:w-auto font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {emOperacao ? (
                                 <>
@@ -449,7 +449,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         type="button"
                         onClick={() => void copiarListaReposicaoWhatsApp()}
                         data-testid="copy-whatsapp-list-btn"
-                        className="inline-flex min-h-[36px] min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-lg bg-[#C86D51] px-2.5 py-1.5 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#B35A3E]"
+                        className="inline-flex min-h-[44px] w-full min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-lg bg-[#C86D51] px-3 py-2 text-xs sm:w-auto font-semibold text-[#FAF4EC] transition-colors hover:bg-[#B35A3E]"
                       >
                         <Copy className="h-3.5 w-3.5 shrink-0" />
                         <span className="min-w-0 break-words">
@@ -481,7 +481,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           <div
                             key={item.id}
                             data-testid={`alert-item-${item.id}`}
-                            className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 first:pt-2.5 last:pb-0.5 sm:flex-nowrap"
+                            className="flex min-w-0 max-w-full flex-col gap-3 py-3 first:pt-2.5 last:pb-0.5 sm:flex-row sm:items-center sm:justify-between"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -521,7 +521,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                                 )
                               }
                               data-testid={`alert-repor-btn-${item.id}`}
-                              className="inline-flex min-h-[38px] min-w-0 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-lg border border-[#3D281E]/15 bg-[#4A3228] px-3 py-1.5 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50"
+                              className="inline-flex min-h-[44px] w-full min-w-0 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-lg border border-[#3D281E]/15 bg-[#4A3228] px-3 py-2 text-xs sm:w-auto font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {emOperacao ? (
                                 <>

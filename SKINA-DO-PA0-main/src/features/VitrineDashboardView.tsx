@@ -547,7 +547,7 @@ export function VitrineDashboardView() {
             type="button"
             onClick={() => setModalNovoProdutoAberto(true)}
             data-testid="open-novo-produto-btn"
-            className="inline-flex min-h-[40px] min-w-0 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#4A3228] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E]"
+            className="inline-flex min-h-[44px] min-w-0 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#4A3228] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E]"
           >
             <Plus className="h-4 w-4 shrink-0 text-[#E39A81]" />
             <span>Novo Produto</span>
@@ -597,7 +597,7 @@ export function VitrineDashboardView() {
         <div
           role="tablist"
           aria-label="Filtrar por situação da vitrine"
-          className="grid w-full max-w-full min-w-0 grid-cols-4 gap-1 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] p-1 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
+          className="grid w-full max-w-full min-w-0 grid-cols-4 gap-1 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-1.5 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
         >
           {(
             [
@@ -613,7 +613,7 @@ export function VitrineDashboardView() {
               role="tab"
               aria-selected={filtroStatus === tab.id}
               onClick={() => setFiltroStatus(tab.id)}
-              className={`flex min-h-[40px] min-w-0 items-center justify-center rounded-lg px-2 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
+              className={`flex min-h-[44px] min-w-0 items-center justify-center rounded-lg px-1.5 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
                 filtroStatus === tab.id
                   ? 'bg-[#4A3228] text-[#FAF4EC]'
                   : 'text-[#6E584C] hover:text-[#2C1E18]'
@@ -627,7 +627,7 @@ export function VitrineDashboardView() {
         <div
           role="tablist"
           aria-label="Filtrar por setor"
-          className="grid w-full max-w-full min-w-0 grid-cols-2 gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] p-1.5 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
+          className="grid w-full max-w-full min-w-0 grid-cols-2 gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-1.5 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
         >
           {(
             [
@@ -644,7 +644,7 @@ export function VitrineDashboardView() {
               role="tab"
               aria-selected={filtroCategoria === cat.id}
               onClick={() => setFiltroCategoria(cat.id)}
-              className={`flex min-h-[40px] min-w-0 items-center justify-center rounded-lg px-2.5 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
+              className={`flex min-h-[44px] min-w-0 items-center justify-center rounded-lg px-2.5 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
                 idx === 0 ? 'col-span-2 sm:col-span-1' : ''
               } ${
                 filtroCategoria === cat.id
