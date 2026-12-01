@@ -90,3 +90,58 @@ export function formatarDataHoraBr(isoOuData: string | Date): string {
 
   return `${dia}/${mes}/${ano} às ${hora}:${minuto}`;
 }
+
+/**
+ * Formata apenas o horário local "HH:mm" a partir de um timestamp ISO ou Date.
+ */
+export function formatarHoraBr(isoOuData: string | Date): string {
+  const dt = isoOuData instanceof Date ? isoOuData : new Date(isoOuData);
+  if (Number.isNaN(dt.getTime())) {
+    return '--:--';
+  }
+
+  const partes = new Intl.DateTimeFormat('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(dt);
+
+  let horaBruta = '';
+  let minuto = '';
+  for (const parte of partes) {
+    if (parte.type === 'hour') horaBruta = parte.value;
+    if (parte.type === 'minute') minuto = parte.value;
+  }
+
+  const hora =
+    (horaBruta || doisDigitos(dt.getHours())) === '24'
+      ? '00'
+      : horaBruta || doisDigitos(dt.getHours());
+  const min = minuto || doisDigitos(dt.getMinutes());
+
+  return `${hora}:${min}`;
+}
+
+/**
+ * Formata o cabeçalho de agrupamento por data sem travessão:
+ * - "Hoje, DD/MM/AAAA"
+ * - "Ontem, DD/MM/AAAA"
+ * - "DD/MM/AAAA" (datas anteriores)
+ */
+export function formatarRotuloGrupoDataBr(
+  isoOuYmd: string,
+  referenciaHoje: Date = new Date()
+): string {
+  const diaYmd = diaLocalDeIso(isoOuYmd);
+  const hojeYmd = dataLocalIso(referenciaHoje);
+  const ontemYmd = deslocarDiasLocalIso(hojeYmd, -1);
+  const dataBr = formatarDataBr(diaYmd);
+
+  if (diaYmd === hojeYmd) {
+    return `Hoje, ${dataBr}`;
+  }
+  if (diaYmd === ontemYmd) {
+    return `Ontem, ${dataBr}`;
+  }
+  return dataBr;
+}

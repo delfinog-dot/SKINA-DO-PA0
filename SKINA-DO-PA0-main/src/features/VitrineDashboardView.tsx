@@ -14,7 +14,10 @@ import { useBakery } from '../context/BakeryContext.tsx';
 import type { ResultadoOperacaoVitrine } from '../context/BakeryContext.tsx';
 import { ProductIcon } from '../components/ui/ProductIcon.tsx';
 import { NovoProdutoModal } from '../components/modals/NovoProdutoModal.tsx';
-import { calcularQuantidadeSugeridaReposicao } from '../domain/vitraEngine.ts';
+import {
+  ROTULO_SETOR_VITRINE,
+  calcularQuantidadeSugeridaReposicao,
+} from '../domain/vitraEngine.ts';
 import type {
   CategoriaProdutoVitrine,
   ItemVitrineView,
@@ -25,15 +28,8 @@ import type { NivelAlertaDb } from '../types/database.ts';
 type FiltroStatus = 'todos' | StatusVitrine;
 type FiltroCategoria = 'todas' | CategoriaProdutoVitrine;
 
-const LABEL_CATEGORIA: Record<CategoriaProdutoVitrine, string> = {
-  forno: 'Panificação / Cesto',
-  salgados: 'Estufa Quente',
-  tapioca_lanches: 'Lanches',
-  confeitaria: 'Confeitaria / Vitrine Fria',
-  frios: 'Frios / Revenda',
-  bebidas: 'Geladeira / Bebidas',
-  subprodutos: 'Outros',
-};
+const LABEL_CATEGORIA: Record<CategoriaProdutoVitrine, string> =
+  ROTULO_SETOR_VITRINE;
 
 interface CardProdutoProps {
   item: ItemVitrineView;
@@ -181,7 +177,7 @@ function CardProdutoVitrine({
     <article
       data-testid={`vitrine-card-${item.id}`}
       data-status={item.status}
-      className={`flex flex-col justify-between rounded-2xl border p-4 shadow-vitra transition-colors ${
+      className={`flex w-full max-w-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-vitra transition-colors ${
         isCritico
           ? 'border-[#B53A22]/45 bg-[#FCE8E4]/75'
           : isAtencao
@@ -189,10 +185,10 @@ function CardProdutoVitrine({
           : 'border-[#DFD2C2] bg-[#FBF6EF]'
       }`}
     >
-      <div className="space-y-3">
+      <div className="min-w-0 space-y-3">
         {/* Topo do card: ícone + nome + categoria + origem + status visual objetivo */}
-        <div className="flex items-start justify-between gap-2.5">
-          <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
             <div
               className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
                 isCritico
@@ -205,12 +201,14 @@ function CardProdutoVitrine({
               <ProductIcon icone={item.icone} className="h-6 w-6" />
             </div>
 
-            <div className="min-w-0">
-              <h2 className="font-display text-base font-bold leading-snug text-[#2C1E18]">
+            <div className="min-w-0 flex-1">
+              <h2 className="font-display text-base font-bold leading-snug break-words text-[#2C1E18]">
                 {item.nome}
               </h2>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#6E584C] tabular-nums">
-                <span>{LABEL_CATEGORIA[item.categoria]}</span>
+              <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[#6E584C] tabular-nums">
+                <span className="break-words">
+                  {LABEL_CATEGORIA[item.categoria]}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span
                   data-testid={`origem-badge-${item.id}`}
@@ -263,8 +261,8 @@ function CardProdutoVitrine({
         </div>
 
         {/* Barra de ocupação da vitrine + indicação da próxima ação */}
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs text-[#6E584C] tabular-nums">
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs text-[#6E584C] tabular-nums">
             <span>
               Na vitrine:{' '}
               <strong
@@ -296,7 +294,7 @@ function CardProdutoVitrine({
           {estaEmAlerta && (
             <div
               data-testid={`proxima-acao-${item.id}`}
-              className={`mt-1.5 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+              className={`mt-1.5 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
                 item.tipoAcaoReposicao === 'pedir_compra'
                   ? 'border border-[#C86D51]/35 bg-[#C86D51]/15 text-[#8F3A20]'
                   : 'border border-[#3D281E]/20 bg-[#EDE0D1]/80 text-[#3D281E]'
@@ -315,13 +313,13 @@ function CardProdutoVitrine({
         {/* Contagem Digitada direta (sem botões + e -) */}
         <form
           onSubmit={(e) => void handleSalvarDigitado(e)}
-          className="border-t border-[#DFD2C2]/80 pt-3"
+          className="min-w-0 border-t border-[#DFD2C2]/80 pt-3"
         >
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-[120px] flex-1">
+          <div className="flex min-w-0 items-end gap-2">
+            <div className="min-w-0 flex-1">
               <label
                 htmlFor={`qtd-vitrine-${item.id}`}
-                className="mb-1 block text-xs font-semibold text-[#4A3228]"
+                className="mb-1 block truncate text-xs font-semibold text-[#4A3228]"
               >
                 Contagem atual ({item.unidade})
               </label>
@@ -345,7 +343,7 @@ function CardProdutoVitrine({
                   }
                 }}
                 onChange={(e) => setValorDigitado(e.target.value)}
-                className="h-11 min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 font-mono text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 md:text-lg"
+                className="h-11 min-h-[44px] w-full max-w-full min-w-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 font-mono text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 md:text-lg"
               />
             </div>
 
@@ -372,15 +370,15 @@ function CardProdutoVitrine({
       </div>
 
       {/* Reposição rápida com quantidade editável + sinalização de falta */}
-      <div className="mt-3 space-y-2 border-t border-[#DFD2C2]/70 pt-3">
+      <div className="mt-3 min-w-0 space-y-2 border-t border-[#DFD2C2]/70 pt-3">
         <form
           onSubmit={(e) => void handleConfirmarReposicao(e)}
-          className="flex items-end gap-2"
+          className="flex min-w-0 items-end gap-2"
         >
-          <div className="w-24 shrink-0">
+          <div className="w-20 shrink-0 sm:w-24">
             <label
               htmlFor={`repor-qtd-${item.id}`}
-              className="mb-1 block text-[11px] font-semibold text-[#4A3228]"
+              className="mb-1 block truncate text-[11px] font-semibold text-[#4A3228]"
             >
               Repor ({item.unidade})
             </label>
@@ -404,7 +402,7 @@ function CardProdutoVitrine({
                 }
               }}
               onChange={(e) => setQtdReporDigitada(e.target.value)}
-              className="h-11 min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-2.5 text-center font-mono text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
+              className="h-11 min-h-[44px] w-full max-w-full min-w-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-2 text-center font-mono text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:px-2.5"
             />
           </div>
 
@@ -412,7 +410,7 @@ function CardProdutoVitrine({
             type="submit"
             disabled={bloqueado || !qtdReporValida}
             data-testid={`vitrine-repor-btn-${item.id}`}
-            className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#4A3228] px-3 py-2 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-45"
+            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3 py-2 text-center text-xs font-semibold leading-tight text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-45 sm:whitespace-nowrap"
           >
             {acaoAtiva === 'repor' || (emOperacao && acaoAtiva === null) ? (
               <>
@@ -422,7 +420,7 @@ function CardProdutoVitrine({
             ) : (
               <>
                 <PackagePlus className="h-4 w-4 shrink-0" />
-                <span>Confirmar Reposição</span>
+                <span className="min-w-0 break-words">Confirmar Reposição</span>
               </>
             )}
           </button>
@@ -434,7 +432,7 @@ function CardProdutoVitrine({
             disabled={bloqueado}
             onClick={() => void handleSolicitar()}
             data-testid={`vitrine-solicitar-btn-${item.id}`}
-            className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-center text-xs font-semibold leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               item.solicitacaoReposicaoAberta
                 ? 'border border-[#B53A22]/35 bg-[#FCE8E4] text-[#9A2F1B]'
                 : 'border border-[#DFD2C2] bg-[#F5ECE2] text-[#4A3228] hover:bg-[#EDE0D1]'
@@ -448,7 +446,7 @@ function CardProdutoVitrine({
             ) : (
               <>
                 <BellRing className="h-3.5 w-3.5 shrink-0" />
-                <span>
+                <span className="min-w-0 break-words">
                   {item.solicitacaoReposicaoAberta
                     ? 'Reposição Solicitada'
                     : 'Sinalizar Reposição'}
@@ -464,7 +462,7 @@ function CardProdutoVitrine({
             disabled={bloqueado || item.nivelAlertaAberto === 'critico'}
             onClick={() => void handleSolicitarSemReserva()}
             data-testid={`vitrine-sem-reserva-btn-${item.id}`}
-            className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+            className={`flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-center text-xs font-semibold leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
               item.nivelAlertaAberto === 'critico'
                 ? 'border border-[#C86D51]/45 bg-[#C86D51]/15 text-[#8F3A20]'
                 : 'border border-[#C86D51]/40 bg-[#FBF6EF] text-[#9A3F24] hover:bg-[#F5ECE2]'
@@ -478,7 +476,7 @@ function CardProdutoVitrine({
             ) : (
               <>
                 <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
-                <span>
+                <span className="min-w-0 break-words">
                   {item.nivelAlertaAberto === 'critico'
                     ? 'Sem reserva (na fila Pedir para Repor)'
                     : 'Sem reserva (pedir compra)'}
@@ -530,18 +528,18 @@ export function VitrineDashboardView() {
     <section
       aria-labelledby="vitrine-heading"
       data-testid="vitrine-dashboard-view"
-      className="space-y-5"
+      className="w-full max-w-full min-w-0 space-y-5 overflow-x-hidden"
     >
       {/* Cabeçalho direto ao ponto: Vitrine */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+      <div className="flex w-full max-w-full min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="min-w-0 flex-1 space-y-1">
           <h1
             id="vitrine-heading"
-            className="font-display text-2xl font-bold tracking-tight text-[#2C1E18]"
+            className="font-display text-xl font-bold tracking-tight break-words text-[#2C1E18] sm:text-2xl"
           >
             Vitrine (Frente de Loja)
           </h1>
-          <p className="text-sm text-[#6E584C]">
+          <p className="break-words text-sm text-[#6E584C]">
             Acompanhe o saldo atual em tempo real, digite a contagem física ou
             confirme a reposição em poucos toques.
           </p>
@@ -552,7 +550,7 @@ export function VitrineDashboardView() {
             type="button"
             onClick={() => setModalNovoProdutoAberto(true)}
             data-testid="open-novo-produto-btn"
-            className="flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#4A3228] px-4 py-2.5 text-xs font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E] sm:w-auto"
+            className="flex min-h-[44px] w-full min-w-0 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#4A3228] px-4 py-2.5 text-xs font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E] sm:w-auto sm:whitespace-nowrap"
           >
             <Plus className="h-4 w-4 shrink-0 text-[#E39A81]" />
             <span>Novo Produto</span>
@@ -561,8 +559,8 @@ export function VitrineDashboardView() {
       </div>
 
       {/* Cards de Status da Vitrine (Celular: 1 col | Tablet: 2 cols | Desktop: 3 cols) */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-        <div className="rounded-2xl border border-[#B53A22]/30 bg-[#FCE8E4] p-3.5 shadow-vitra">
+      <div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+        <div className="min-w-0 rounded-2xl border border-[#B53A22]/30 bg-[#FCE8E4] p-3.5 shadow-vitra">
           <p className="text-xs font-semibold text-[#B53A22]">
             Crítico / Zerado
           </p>
@@ -572,12 +570,12 @@ export function VitrineDashboardView() {
           >
             {resumoVitrine.criticos}
           </p>
-          <p className="mt-0.5 text-xs leading-tight text-[#9A2F1B]">
+          <p className="mt-0.5 break-words text-xs leading-tight text-[#9A2F1B]">
             No mínimo ou zerado · repor agora
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#B45309]/30 bg-[#FBF0D9] p-3.5 shadow-vitra">
+        <div className="min-w-0 rounded-2xl border border-[#B45309]/30 bg-[#FBF0D9] p-3.5 shadow-vitra">
           <p className="text-xs font-semibold text-[#B45309]">Atenção</p>
           <p
             data-testid="summary-atencao-count"
@@ -585,12 +583,12 @@ export function VitrineDashboardView() {
           >
             {resumoVitrine.atencao}
           </p>
-          <p className="mt-0.5 text-xs leading-tight text-[#92400E]">
+          <p className="mt-0.5 break-words text-xs leading-tight text-[#92400E]">
             Acompanhar giro na vitrine
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#4E7A58]/30 bg-[#E7F2EA] p-3.5 shadow-vitra sm:col-span-2 lg:col-span-1">
+        <div className="min-w-0 rounded-2xl border border-[#4E7A58]/30 bg-[#E7F2EA] p-3.5 shadow-vitra sm:col-span-2 lg:col-span-1">
           <p className="text-xs font-semibold text-[#4E7A58]">Abastecido</p>
           <p
             data-testid="summary-abastecidos-count"
@@ -598,18 +596,18 @@ export function VitrineDashboardView() {
           >
             {resumoVitrine.abastecidos}
           </p>
-          <p className="mt-0.5 text-xs leading-tight text-[#3B6244]">
+          <p className="mt-0.5 break-words text-xs leading-tight text-[#3B6244]">
             Vitrine em dia
           </p>
         </div>
       </div>
 
       {/* Filtros responsivos (Status + Setor) */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+      <div className="flex w-full max-w-full min-w-0 flex-col gap-2.5 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
         <div
           role="tablist"
           aria-label="Filtrar por situação da vitrine"
-          className="grid w-full grid-cols-2 gap-1 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] p-1 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
+          className="grid w-full max-w-full min-w-0 grid-cols-2 gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] p-1.5 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
         >
           {(
             [
@@ -625,7 +623,7 @@ export function VitrineDashboardView() {
               role="tab"
               aria-selected={filtroStatus === tab.id}
               onClick={() => setFiltroStatus(tab.id)}
-              className={`flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors sm:flex-1 lg:flex-initial ${
+              className={`flex min-h-[44px] min-w-0 items-center justify-center rounded-lg px-2.5 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
                 filtroStatus === tab.id
                   ? 'bg-[#4A3228] text-[#FAF4EC]'
                   : 'text-[#6E584C] hover:text-[#2C1E18]'
@@ -639,7 +637,7 @@ export function VitrineDashboardView() {
         <div
           role="tablist"
           aria-label="Filtrar por setor"
-          className="grid w-full grid-cols-2 gap-1 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] p-1 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
+          className="grid w-full max-w-full min-w-0 grid-cols-2 gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] p-1.5 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
         >
           {(
             [
@@ -649,14 +647,16 @@ export function VitrineDashboardView() {
               { id: 'confeitaria', label: 'Confeitaria / Vitrine Fria' },
               { id: 'bebidas', label: 'Geladeira / Bebidas' },
             ] as const
-          ).map((cat) => (
+          ).map((cat, idx) => (
             <button
               key={cat.id}
               type="button"
               role="tab"
               aria-selected={filtroCategoria === cat.id}
               onClick={() => setFiltroCategoria(cat.id)}
-              className={`flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors sm:flex-1 lg:flex-initial ${
+              className={`flex min-h-[44px] min-w-0 items-center justify-center rounded-lg px-2.5 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
+                idx === 0 ? 'col-span-2 sm:col-span-1' : ''
+              } ${
                 filtroCategoria === cat.id
                   ? 'bg-[#C86D51] text-[#FAF4EC]'
                   : 'text-[#6E584C] hover:text-[#2C1E18]'
@@ -674,23 +674,23 @@ export function VitrineDashboardView() {
           role="status"
           aria-live="polite"
           data-testid="vitrine-loading-state"
-          className="flex min-h-[180px] flex-col items-center justify-center gap-3 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-8 text-center shadow-vitra"
+          className="flex min-h-[180px] w-full max-w-full min-w-0 flex-col items-center justify-center gap-3 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-6 text-center shadow-vitra sm:p-8"
         >
           <Loader2 className="h-6 w-6 animate-spin text-[#C86D51]" />
-          <p className="text-sm font-medium text-[#6E584C]">
+          <p className="break-words text-sm font-medium text-[#6E584C]">
             Carregando produtos e saldos da vitrine...
           </p>
         </div>
       ) : itensFiltrados.length === 0 ? (
-        <div className="rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-8 text-center shadow-vitra">
-          <p className="text-sm font-medium text-[#6E584C]">
+        <div className="w-full max-w-full min-w-0 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-6 text-center shadow-vitra sm:p-8">
+          <p className="break-words text-sm font-medium text-[#6E584C]">
             Nenhum produto encontrado com os filtros selecionados.
           </p>
         </div>
       ) : (
         <div
           data-testid="vitrine-cards-grid"
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3"
+          className="grid w-full max-w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3"
         >
           {itensFiltrados.map((item) => (
             <CardProdutoVitrine

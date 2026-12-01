@@ -1,12 +1,30 @@
 import type {
+  CategoriaProdutoVitrine,
   ItemReconciliacaoInventario,
   ItemVitrineView,
+  PapelUsuario,
   ProdutoSkina,
   StatusVitrine,
   TipoAcaoReposicao,
 } from '../types/bakery.ts';
 import type { NivelAlertaDb } from '../types/database.ts';
-import { formatarDataBr, formatarDataHoraBr } from '../utils/dataLocal.ts';
+import {
+  diaLocalDeIso,
+  formatarDataBr,
+  formatarDataHoraBr,
+  formatarHoraBr,
+  formatarRotuloGrupoDataBr,
+} from '../utils/dataLocal.ts';
+
+export const ROTULO_SETOR_VITRINE: Record<CategoriaProdutoVitrine, string> = {
+  forno: 'Panificação / Cesto',
+  salgados: 'Estufa Quente',
+  tapioca_lanches: 'Lanches',
+  confeitaria: 'Confeitaria / Vitrine Fria',
+  frios: 'Frios / Revenda',
+  bebidas: 'Geladeira / Bebidas',
+  subprodutos: 'Outros',
+};
 
 // ============================================================================
 // 1. CLASSIFICAÇÃO DE STATUS E NÍVEL DE ALERTA DA VITRINE
@@ -72,6 +90,93 @@ export function classificarTipoReposicao(
     produto.quantidadeAtual <= 0 || produto.nivelAlertaAberto === 'critico';
 
   return nivelCriticoSemReserva ? 'pedir_compra' : 'retirar_vitrine';
+}
+
+export interface ItemNotificacaoAlertaInput {
+  id?: string;
+  nome: string;
+  categoria: CategoriaProdutoVitrine;
+  origem?: ProdutoSkina['origem'];
+  unidade: ProdutoSkina['unidade'];
+  quantidadeAtual?: number;
+  saldo?: number;
+  estoqueMinimo: number;
+  estoqueIdeal: number;
+  loteReposicaoPadrao?: number;
+  nivelAlertaAberto?: NivelAlertaDb | null;
+  tipoAcaoReposicao?: TipoAcaoReposicao;
+  sugestaoReposicao?: number;
+  setorLabel?: string;
+}
+
+export interface TextoNotificacaoAlerta {
+  titulo: string;
+  corpo: string;
+}
+
+/**
+ * Monta título e corpo acionáveis para notificações de alerta da vitrine
+ * conforme a fila operacional (retirar_vitrine vs pedir_compra), origem e saldo,
+ * sem nenhum valor financeiro.
+ */
+export function montarTextoNotificacaoAlerta(
+  item: ItemNotificacaoAlertaInput,
+  nivel?: NivelAlertaDb | null
+): TextoNotificacaoAlerta {
+  const saldo = Math.max(
+    0,
+    Math.round(item.saldo ?? item.quantidadeAtual ?? 0)
+  );
+  const estoqueMinimo = Math.max(0, Math.round(item.estoqueMinimo));
+  const estoqueIdeal = Math.max(1, Math.round(item.estoqueIdeal));
+
+  const nivelEfetivo: NivelAlertaDb =
+    nivel ?? item.nivelAlertaAberto ?? (saldo === 0 ? 'critico' : 'atencao');
+
+  const origemEfetiva: NonNullable<ProdutoSkina['origem']> =
+    item.origem ??
+    (item.categoria === 'salgados'
+      ? 'terceirizado'
+      : item.categoria === 'bebidas' || item.categoria === 'frios'
+      ? 'revenda'
+      : 'producao_propria');
+
+  const tipoAcaoReposicao: TipoAcaoReposicao =
+    item.tipoAcaoReposicao &&
+    (nivel === undefined || nivel === item.nivelAlertaAberto)
+      ? item.tipoAcaoReposicao
+      : classificarTipoReposicao({
+          origem: origemEfetiva,
+          categoria: item.categoria,
+          quantidadeAtual: saldo,
+          nivelAlertaAberto: nivelEfetivo,
+        });
+
+  const sugestaoReposicao =
+    item.sugestaoReposicao !== undefined
+      ? Math.max(1, Math.round(item.sugestaoReposicao))
+      : estoqueIdeal - saldo > 0
+      ? estoqueIdeal - saldo
+      : Math.max(1, Math.round(item.loteReposicaoPadrao ?? 1));
+
+  const setorLabel =
+    item.setorLabel?.trim() || ROTULO_SETOR_VITRINE[item.categoria];
+
+  if (tipoAcaoReposicao === 'pedir_compra') {
+    const titulo =
+      origemEfetiva === 'revenda'
+        ? `Sem Reserva (Comprar) · ${item.nome}`
+        : `Pedir ao Fornecedor · ${item.nome}`;
+    const corpo = `Restam ${saldo} ${item.unidade} (meta: ${estoqueIdeal} ${item.unidade}) · Pedir +${sugestaoReposicao} ${item.unidade} · ${setorLabel}`;
+    return { titulo, corpo };
+  }
+
+  const urgente = saldo === 0 || nivelEfetivo === 'critico';
+  const titulo = urgente
+    ? `Urgente · Retirar ${item.nome}`
+    : `Retirar para Vitrine · ${item.nome}`;
+  const corpo = `Restam ${saldo} ${item.unidade} (mín: ${estoqueMinimo} ${item.unidade}) · Levar +${sugestaoReposicao} ${item.unidade} · ${setorLabel}`;
+  return { titulo, corpo };
 }
 
 /**
@@ -349,6 +454,7 @@ export interface LinhaConferenciaParaAgrupar {
   id: string;
   usuarioId: string;
   responsavelNome: string;
+  responsavelPapel?: PapelUsuario;
   produtoId: string;
   produtoNome: string;
   unidade: string;
@@ -368,9 +474,35 @@ export interface HistoricoConferenciaVitrine {
   usuarioId: string;
   criadoEm: string;
   responsavelNome: string;
+  responsavelPapel?: PapelUsuario;
   totalItens: number;
   itens: ItemConferenciaAgrupado[];
   resumoItens: string;
+}
+
+export type TomSeloPerfilConferencia = 'gestao' | 'balcao';
+
+export interface ItemConferenciaComVariacao extends ItemConferenciaAgrupado {
+  /** Diferença em relação à contagem imediatamente anterior do mesmo produto (null se for a 1ª do histórico). */
+  variacao: number | null;
+}
+
+export interface RegistroConferenciaExibicao {
+  id: string;
+  usuarioId: string;
+  criadoEm: string;
+  horario: string;
+  responsavelNome: string;
+  responsavelRotulo: string;
+  tomPerfil: TomSeloPerfilConferencia;
+  totalItens: number;
+  itens: ItemConferenciaComVariacao[];
+}
+
+export interface GrupoConferenciaPorDia {
+  dataIso: string;
+  rotuloData: string;
+  registros: RegistroConferenciaExibicao[];
 }
 
 const JANELA_AGRUPAMENTO_LOTE_MS = 5000;
@@ -395,6 +527,7 @@ export function agruparConferenciasPorLote(
     criadoEm: string;
     tsReferencia: number;
     responsavelNome: string;
+    responsavelPapel?: PapelUsuario;
     produtosIds: Set<string>;
     itens: ItemConferenciaAgrupado[];
   }
@@ -429,6 +562,7 @@ export function agruparConferenciasPorLote(
         criadoEm: linha.criadoEm,
         tsReferencia: tsLinha,
         responsavelNome: linha.responsavelNome,
+        responsavelPapel: linha.responsavelPapel,
         produtosIds: new Set([linha.produtoId]),
         itens: [
           {
@@ -455,9 +589,126 @@ export function agruparConferenciasPorLote(
       usuarioId: g.usuarioId,
       criadoEm: g.criadoEm,
       responsavelNome: g.responsavelNome,
+      ...(g.responsavelPapel ? { responsavelPapel: g.responsavelPapel } : {}),
       totalItens: itensOrdenados.length,
       itens: itensOrdenados,
       resumoItens,
     };
   });
+}
+
+export function formatarRotuloPerfilConferencia(nome: string): string {
+  const limpo = nome
+    .replace(/\s*\((?:gest[aã]o|balc[aã]o|produ[cç][aã]o)\)\s*$/i, '')
+    .trim();
+  return limpo || nome.trim() || 'Equipe Skina do Pão';
+}
+
+export function classificarTomPerfilConferencia(
+  responsavelNome: string,
+  responsavelPapel?: PapelUsuario
+): TomSeloPerfilConferencia {
+  if (responsavelPapel === 'balcao') return 'balcao';
+  if (responsavelPapel === 'gestao') return 'gestao';
+
+  const normalizado = normalizarTextoBusca(responsavelNome);
+  if (normalizado.includes('balcao') || normalizado.includes('atendimento')) {
+    return 'balcao';
+  }
+  return 'gestao';
+}
+
+/**
+ * Agrupa o histórico de conferências por data em ordem cronológica decrescente
+ * ("Hoje, DD/MM/AAAA", "Ontem, DD/MM/AAAA" ou "DD/MM/AAAA", sem travessão)
+ * e calcula a variação (Delta) de cada produto em relação à contagem imediatamente anterior.
+ */
+export function agruparHistoricoConferenciasPorDia(
+  conferencias: ReadonlyArray<HistoricoConferenciaVitrine>,
+  referenciaHoje: Date = new Date()
+): GrupoConferenciaPorDia[] {
+  if (conferencias.length === 0) return [];
+
+  const comIndice = conferencias.map((conf, idx) => ({
+    conf,
+    idx,
+    ts: new Date(conf.criadoEm).getTime(),
+  }));
+
+  // Ordena do mais antigo ao mais recente para calcular o Delta real por produto
+  const cronologicaAsc = [...comIndice].sort((a, b) => {
+    const aValido = Number.isFinite(a.ts);
+    const bValido = Number.isFinite(b.ts);
+    if (aValido && bValido && a.ts !== b.ts) {
+      return a.ts - b.ts;
+    }
+    return b.idx - a.idx;
+  });
+
+  const ultimoSaldoPorProduto = new Map<string, number>();
+  const enriquecidosPorId = new Map<string, RegistroConferenciaExibicao>();
+
+  for (const { conf } of cronologicaAsc) {
+    const itensComVariacao: ItemConferenciaComVariacao[] = conf.itens.map(
+      (item) => {
+        const anterior = ultimoSaldoPorProduto.get(item.produtoId);
+        const variacao =
+          anterior === undefined ? null : item.quantidadeDigitada - anterior;
+        ultimoSaldoPorProduto.set(item.produtoId, item.quantidadeDigitada);
+
+        return {
+          ...item,
+          variacao,
+        };
+      }
+    );
+
+    enriquecidosPorId.set(conf.id, {
+      id: conf.id,
+      usuarioId: conf.usuarioId,
+      criadoEm: conf.criadoEm,
+      horario: formatarHoraBr(conf.criadoEm),
+      responsavelNome: conf.responsavelNome,
+      responsavelRotulo: formatarRotuloPerfilConferencia(conf.responsavelNome),
+      tomPerfil: classificarTomPerfilConferencia(
+        conf.responsavelNome,
+        conf.responsavelPapel
+      ),
+      totalItens: itensComVariacao.length,
+      itens: itensComVariacao,
+    });
+  }
+
+  // Reordena do mais recente ao mais antigo para exibição agrupada por dia
+  const cronologicaDesc = [...comIndice].sort((a, b) => {
+    const aValido = Number.isFinite(a.ts);
+    const bValido = Number.isFinite(b.ts);
+    if (aValido && bValido && a.ts !== b.ts) {
+      return b.ts - a.ts;
+    }
+    return a.idx - b.idx;
+  });
+
+  const mapaGrupos = new Map<string, GrupoConferenciaPorDia>();
+  const gruposOrdenados: GrupoConferenciaPorDia[] = [];
+
+  for (const { conf } of cronologicaDesc) {
+    const reg = enriquecidosPorId.get(conf.id);
+    if (!reg) continue;
+
+    const dataIso = diaLocalDeIso(conf.criadoEm);
+    let grupo = mapaGrupos.get(dataIso);
+    if (!grupo) {
+      grupo = {
+        dataIso,
+        rotuloData: formatarRotuloGrupoDataBr(dataIso, referenciaHoje),
+        registros: [],
+      };
+      mapaGrupos.set(dataIso, grupo);
+      gruposOrdenados.push(grupo);
+    }
+    grupo.registros.push(reg);
+  }
+
+  return gruposOrdenados;
 }

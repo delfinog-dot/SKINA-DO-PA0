@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agruparConferenciasPorLote,
+  agruparHistoricoConferenciasPorDia,
   aplicarContagemDigitadaEmLista,
   aplicarReposicaoEmLista,
   buscarProdutosPreditivo,
@@ -10,6 +11,7 @@ import {
   classificarStatusVitrine,
   classificarTipoReposicao,
   gerarTextoListaWhatsApp,
+  montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
   obterAlertasReposicao,
   reconciliarItemInventario,
@@ -300,4 +302,265 @@ test('Classificação de fluxo separa retirar_vitrine e pedir_compra e gera list
   );
   assert.equal(texto.includes('R$'), false);
   assert.equal(/\$\s*\d/.test(texto), false);
+});
+
+test('montarTextoNotificacaoAlerta gera títulos e corpos específicos por fila operacional, origem e saldo sem dados financeiros', () => {
+  // 1) Produção própria em nível de atenção -> Retirar para Vitrine
+  const retirarAtencao = montarTextoNotificacaoAlerta(
+    {
+      id: 'pao-frances',
+      nome: 'Pão Francês',
+      categoria: 'forno',
+      origem: 'producao_propria',
+      unidade: 'un',
+      quantidadeAtual: 12,
+      estoqueMinimo: 35,
+      estoqueIdeal: 125,
+    },
+    'atencao'
+  );
+  assert.equal(retirarAtencao.titulo, 'Retirar para Vitrine · Pão Francês');
+  assert.equal(
+    retirarAtencao.corpo,
+    'Restam 12 un (mín: 35 un) · Levar +113 un · Panificação / Cesto'
+  );
+
+  // 2) Produção própria zerada / nível crítico -> Urgente · Retirar
+  const retirarUrgenteZerado = montarTextoNotificacaoAlerta(
+    {
+      id: 'bolo-cenoura',
+      nome: 'Bolo de Cenoura',
+      categoria: 'confeitaria',
+      origem: 'producao_propria',
+      unidade: 'un',
+      saldo: 0,
+      estoqueMinimo: 3,
+      estoqueIdeal: 10,
+    },
+    'critico'
+  );
+  assert.equal(retirarUrgenteZerado.titulo, 'Urgente · Retirar Bolo de Cenoura');
+  assert.equal(
+    retirarUrgenteZerado.corpo,
+    'Restam 0 un (mín: 3 un) · Levar +10 un · Confeitaria / Vitrine Fria'
+  );
+
+  // 2b) Produção própria com saldo > 0 mas nível crítico explícito -> Urgente · Retirar
+  const retirarUrgenteCritico = montarTextoNotificacaoAlerta(
+    {
+      id: 'pao-queijo',
+      nome: 'Pão de Queijo',
+      categoria: 'forno',
+      origem: 'producao_propria',
+      unidade: 'un',
+      quantidadeAtual: 4,
+      estoqueMinimo: 10,
+      estoqueIdeal: 30,
+    },
+    'critico'
+  );
+  assert.equal(retirarUrgenteCritico.titulo, 'Urgente · Retirar Pão de Queijo');
+  assert.equal(
+    retirarUrgenteCritico.corpo,
+    'Restam 4 un (mín: 10 un) · Levar +26 un · Panificação / Cesto'
+  );
+
+  // 3) Revenda em nível atenção (com reserva interna na geladeira) -> Retirar para Vitrine
+  const revendaComReserva = montarTextoNotificacaoAlerta(
+    {
+      id: 'coca-lata',
+      nome: 'Coca-Cola Lata',
+      categoria: 'bebidas',
+      origem: 'revenda',
+      unidade: 'un',
+      quantidadeAtual: 5,
+      estoqueMinimo: 6,
+      estoqueIdeal: 18,
+    },
+    'atencao'
+  );
+  assert.equal(revendaComReserva.titulo, 'Retirar para Vitrine · Coca-Cola Lata');
+  assert.equal(
+    revendaComReserva.corpo,
+    'Restam 5 un (mín: 6 un) · Levar +13 un · Geladeira / Bebidas'
+  );
+
+  // 4) Revenda sem reserva interna (nível crítico ou zerado) -> Sem Reserva (Comprar)
+  const revendaSemReserva = montarTextoNotificacaoAlerta(
+    {
+      id: 'coca-lata',
+      nome: 'Coca-Cola Lata',
+      categoria: 'bebidas',
+      origem: 'revenda',
+      unidade: 'un',
+      quantidadeAtual: 4,
+      estoqueMinimo: 6,
+      estoqueIdeal: 18,
+    },
+    'critico'
+  );
+  assert.equal(
+    revendaSemReserva.titulo,
+    'Sem Reserva (Comprar) · Coca-Cola Lata'
+  );
+  assert.equal(
+    revendaSemReserva.corpo,
+    'Restam 4 un (meta: 18 un) · Pedir +14 un · Geladeira / Bebidas'
+  );
+
+  // 5) Terceirizado -> Pedir ao Fornecedor
+  const terceirizado = montarTextoNotificacaoAlerta(
+    {
+      id: 'coxinha-frango',
+      nome: 'Coxinha de Frango',
+      categoria: 'salgados',
+      origem: 'terceirizado',
+      unidade: 'un',
+      quantidadeAtual: 3,
+      estoqueMinimo: 8,
+      estoqueIdeal: 25,
+    },
+    'atencao'
+  );
+  assert.equal(
+    terceirizado.titulo,
+    'Pedir ao Fornecedor · Coxinha de Frango'
+  );
+  assert.equal(
+    terceirizado.corpo,
+    'Restam 3 un (meta: 25 un) · Pedir +22 un · Estufa Quente'
+  );
+
+  for (const notif of [
+    retirarAtencao,
+    retirarUrgenteZerado,
+    retirarUrgenteCritico,
+    revendaComReserva,
+    revendaSemReserva,
+    terceirizado,
+  ]) {
+    const combinado = `${notif.titulo} ${notif.corpo}`;
+    assert.equal(combinado.includes('R$'), false);
+    assert.equal(/\$\s*\d/.test(combinado), false);
+  }
+});
+
+test('agruparHistoricoConferenciasPorDia formata cabeçalhos com vírgula sem travessão, horário, perfil e Delta por produto', () => {
+  const referenciaHoje = new Date(2026, 11, 1, 14, 0, 0); // 01/12/2026 local
+
+  const lotes = [
+    {
+      id: 'lote-hoje-2',
+      usuarioId: 'u-gestao',
+      criadoEm: new Date(2026, 11, 1, 13, 3, 0).toISOString(),
+      responsavelNome: 'Empresária (Gestão)',
+      responsavelPapel: 'gestao' as const,
+      totalItens: 2,
+      resumoItens: 'Coca-Cola Lata 395ml: 7 · Coxinha de frango: 15',
+      itens: [
+        {
+          produtoId: 'coca',
+          produtoNome: 'Coca-Cola Lata 395ml',
+          unidade: 'un',
+          quantidadeDigitada: 7,
+        },
+        {
+          produtoId: 'coxinha',
+          produtoNome: 'Coxinha de frango',
+          unidade: 'un',
+          quantidadeDigitada: 15,
+        },
+      ],
+    },
+    {
+      id: 'lote-hoje-1',
+      usuarioId: 'u-balcao',
+      criadoEm: new Date(2026, 11, 1, 9, 45, 0).toISOString(),
+      responsavelNome: 'Equipe Balcão',
+      responsavelPapel: 'balcao' as const,
+      totalItens: 2,
+      resumoItens: 'Coca-Cola Lata 395ml: 7 · Coxinha de frango: 0',
+      itens: [
+        {
+          produtoId: 'coca',
+          produtoNome: 'Coca-Cola Lata 395ml',
+          unidade: 'un',
+          quantidadeDigitada: 7,
+        },
+        {
+          produtoId: 'coxinha',
+          produtoNome: 'Coxinha de frango',
+          unidade: 'un',
+          quantidadeDigitada: 0,
+        },
+      ],
+    },
+    {
+      id: 'lote-ontem',
+      usuarioId: 'u-balcao',
+      criadoEm: new Date(2026, 10, 30, 18, 20, 0).toISOString(),
+      responsavelNome: 'Equipe Balcão',
+      responsavelPapel: 'balcao' as const,
+      totalItens: 1,
+      resumoItens: 'Coxinha de frango: 17',
+      itens: [
+        {
+          produtoId: 'coxinha',
+          produtoNome: 'Coxinha de frango',
+          unidade: 'un',
+          quantidadeDigitada: 17,
+        },
+      ],
+    },
+    {
+      id: 'lote-antigo',
+      usuarioId: 'u-gestao',
+      criadoEm: new Date(2026, 10, 28, 8, 10, 0).toISOString(),
+      responsavelNome: 'Empresária',
+      responsavelPapel: 'gestao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão francês: 19',
+      itens: [
+        {
+          produtoId: 'pao',
+          produtoNome: 'Pão francês',
+          unidade: 'bdj',
+          quantidadeDigitada: 19,
+        },
+      ],
+    },
+  ];
+
+  const grupos = agruparHistoricoConferenciasPorDia(lotes, referenciaHoje);
+
+  assert.equal(grupos.length, 3);
+  assert.equal(grupos[0]?.rotuloData, 'Hoje, 01/12/2026');
+  assert.equal(grupos[1]?.rotuloData, 'Ontem, 30/11/2026');
+  assert.equal(grupos[2]?.rotuloData, '28/11/2026');
+
+  for (const g of grupos) {
+    assert.equal(g.rotuloData.includes('—'), false);
+  }
+
+  // Verifica horários, perfis e variações (Deltas)
+  const regMaisRecente = grupos[0]?.registros[0]!;
+  assert.equal(regMaisRecente.horario, '13:03');
+  assert.equal(regMaisRecente.responsavelRotulo, 'Empresária');
+  assert.equal(regMaisRecente.tomPerfil, 'gestao');
+  // Coca manteve 7 -> variacao 0; Coxinha subiu de 0 para 15 -> variacao +15
+  assert.equal(regMaisRecente.itens[0]?.variacao, 0);
+  assert.equal(regMaisRecente.itens[1]?.variacao, 15);
+
+  const regManhaHoje = grupos[0]?.registros[1]!;
+  assert.equal(regManhaHoje.horario, '09:45');
+  assert.equal(regManhaHoje.responsavelRotulo, 'Equipe Balcão');
+  assert.equal(regManhaHoje.tomPerfil, 'balcao');
+  // Coca apareceu pela 1ª vez -> null; Coxinha caiu de 17 (ontem) para 0 -> -17
+  assert.equal(regManhaHoje.itens[0]?.variacao, null);
+  assert.equal(regManhaHoje.itens[1]?.variacao, -17);
+
+  const regOntem = grupos[1]?.registros[0]!;
+  assert.equal(regOntem.horario, '18:20');
+  // Coxinha apareceu pela 1ª vez no histórico -> null
+  assert.equal(regOntem.itens[0]?.variacao, null);
 });

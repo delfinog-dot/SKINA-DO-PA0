@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   AlertTriangle,
@@ -9,7 +9,10 @@ import {
 } from 'lucide-react';
 import { useBakery } from '../context/BakeryContext.tsx';
 import { ProductIcon } from '../components/ui/ProductIcon.tsx';
-import { classificarStatusVitrine } from '../domain/vitraEngine.ts';
+import {
+  agruparHistoricoConferenciasPorDia,
+  classificarStatusVitrine,
+} from '../domain/vitraEngine.ts';
 import type { RegistroInventarioDiario } from '../types/bakery.ts';
 import { dataLocalIso, formatarDataHoraBr } from '../utils/dataLocal.ts';
 
@@ -82,6 +85,11 @@ export function InventarioDiarioView() {
   const [ultimaContagem, setUltimaContagem] =
     useState<RegistroInventarioDiario | null>(null);
 
+  const gruposConferenciasPorDia = useMemo(
+    () => agruparHistoricoConferenciasPorDia(ultimasConferencias),
+    [ultimasConferencias]
+  );
+
   const handleSalvar = async (e: FormEvent) => {
     e.preventDefault();
     if (salvandoContagemLote || estado.produtos.length === 0) return;
@@ -108,17 +116,17 @@ export function InventarioDiarioView() {
     <section
       aria-labelledby="contagem-heading"
       data-testid="contagem-digitada-view"
-      className="space-y-5"
+      className="w-full max-w-full min-w-0 space-y-5 overflow-x-hidden"
     >
       {/* Cabeçalho direto */}
-      <div className="flex flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-1">
         <h1
           id="contagem-heading"
-          className="font-display text-2xl font-bold tracking-tight text-[#2C1E18]"
+          className="font-display text-xl font-bold tracking-tight break-words text-[#2C1E18] sm:text-2xl"
         >
           Contagem Digitada da Vitrine
         </h1>
-        <p className="text-sm text-[#6E584C]">
+        <p className="break-words text-sm text-[#6E584C]">
           Digite a quantidade física de cada item da vitrine e salve tudo de uma
           vez.
         </p>
@@ -128,10 +136,10 @@ export function InventarioDiarioView() {
         <div
           role="status"
           aria-live="polite"
-          className="flex min-h-[180px] flex-col items-center justify-center gap-3 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-8 text-center shadow-vitra"
+          className="flex min-h-[180px] w-full max-w-full min-w-0 flex-col items-center justify-center gap-3 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-6 text-center shadow-vitra sm:p-8"
         >
           <Loader2 className="h-6 w-6 animate-spin text-[#C86D51]" />
-          <p className="text-sm font-medium text-[#6E584C]">
+          <p className="break-words text-sm font-medium text-[#6E584C]">
             Carregando produtos da vitrine...
           </p>
         </div>
@@ -139,11 +147,11 @@ export function InventarioDiarioView() {
         <form
           onSubmit={(e) => void handleSalvar(e)}
           data-testid="contagem-form"
-          className="space-y-4"
+          className="w-full max-w-full min-w-0 space-y-4"
         >
           {/* Data e Turno */}
-          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 shadow-vitra sm:grid-cols-2">
-            <div>
+          <div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-3 overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 shadow-vitra sm:grid-cols-2">
+            <div className="min-w-0">
               <label
                 htmlFor="cnt-data"
                 className="mb-1 block text-xs font-semibold text-[#4A3228]"
@@ -157,11 +165,11 @@ export function InventarioDiarioView() {
                 disabled={salvandoContagemLote}
                 value={dataReferencia}
                 onChange={(e) => setDataReferencia(e.target.value)}
-                className="h-11 min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 font-mono text-base font-semibold text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
+                className="block h-11 min-h-[44px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 font-mono text-base font-semibold text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="cnt-turno"
                 className="mb-1 block text-xs font-semibold text-[#4A3228]"
@@ -174,7 +182,7 @@ export function InventarioDiarioView() {
                 disabled={salvandoContagemLote}
                 value={turno}
                 onChange={(e) => setTurno(e.target.value as TurnoContagem)}
-                className="h-11 min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-medium text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
+                className="block h-11 min-h-[44px] w-full max-w-full min-w-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-medium text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
               >
                 <option value="abertura">Abertura</option>
                 <option value="troca_turno">Troca de Turno</option>
@@ -184,7 +192,7 @@ export function InventarioDiarioView() {
           </div>
 
           {/* Grade de Inputs Numéricos Diretos (Celular: 1 col | Tablet: 2 cols | Desktop: 3 cols) */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+          <div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
             {estado.produtos.map((produto) => {
               const rawVal =
                 contagens[produto.id] ?? String(produto.quantidadeAtual);
@@ -206,7 +214,7 @@ export function InventarioDiarioView() {
                 <div
                   key={produto.id}
                   data-testid={`contagem-row-${produto.id}`}
-                  className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 shadow-vitra ${
+                  className={`flex w-full max-w-full min-w-0 flex-col justify-between gap-3 overflow-hidden rounded-2xl border p-4 shadow-vitra ${
                     isCritico
                       ? 'border-[#B53A22]/40 bg-[#FCE8E4]/70'
                       : isAtencao
@@ -214,19 +222,19 @@ export function InventarioDiarioView() {
                       : 'border-[#DFD2C2] bg-[#FBF6EF]'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex min-w-0 items-start justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EDE0D1] text-[#4A3228]">
                         <ProductIcon
                           icone={produto.icone}
                           className="h-5 w-5"
                         />
                       </div>
-                      <div className="min-w-0">
-                        <h2 className="font-display text-base font-bold leading-snug text-[#2C1E18]">
+                      <div className="min-w-0 flex-1">
+                        <h2 className="font-display text-base font-bold leading-snug break-words text-[#2C1E18]">
                           {produto.nome}
                         </h2>
-                        <p className="text-xs text-[#6E584C] tabular-nums">
+                        <p className="break-words text-xs text-[#6E584C] tabular-nums">
                           Mín: {produto.estoqueMinimo} {produto.unidade}
                           {isTerceirizado ? ' · Terceirizado' : ''}
                         </p>
@@ -247,7 +255,7 @@ export function InventarioDiarioView() {
                       ) : (
                         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                       )}
-                      <span>
+                      <span className="whitespace-nowrap">
                         {qtdSegura === 0
                           ? 'Zerado'
                           : isCritico
@@ -259,10 +267,10 @@ export function InventarioDiarioView() {
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between gap-3 border-t border-[#DFD2C2]/70 pt-2.5">
+                  <div className="flex min-w-0 items-center justify-between gap-2.5 border-t border-[#DFD2C2]/70 pt-2.5">
                     <label
                       htmlFor={`cnt-input-${produto.id}`}
-                      className="text-xs font-semibold text-[#4A3228]"
+                      className="min-w-0 break-words text-xs font-semibold text-[#4A3228]"
                     >
                       Quantidade ({produto.unidade}):
                     </label>
@@ -295,7 +303,7 @@ export function InventarioDiarioView() {
                           [produto.id]: e.target.value,
                         }))
                       }
-                      className="h-11 min-h-[44px] w-28 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-center font-mono text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 md:text-lg"
+                      className="h-11 min-h-[44px] w-24 shrink-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-center font-mono text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:w-28 md:text-lg"
                     />
                   </div>
                 </div>
@@ -307,7 +315,7 @@ export function InventarioDiarioView() {
             type="submit"
             disabled={salvandoContagemLote || estado.produtos.length === 0}
             data-testid="salvar-contagem-btn"
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#4A3228] px-4 py-3.5 text-center text-sm font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex min-h-[44px] w-full max-w-full min-w-0 items-center justify-center gap-2 rounded-2xl bg-[#4A3228] px-4 py-3.5 text-center text-sm font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {salvandoContagemLote ? (
               <>
@@ -327,11 +335,11 @@ export function InventarioDiarioView() {
       {ultimaContagem && (
         <div
           data-testid="contagem-resumo"
-          className="flex items-start gap-2.5 rounded-2xl border border-[#4E7A58]/40 bg-[#E7F2EA] p-4 text-xs font-semibold text-[#2A4C32] shadow-vitra"
+          className="flex w-full max-w-full min-w-0 items-start gap-2.5 overflow-hidden rounded-2xl border border-[#4E7A58]/40 bg-[#E7F2EA] p-4 text-xs font-semibold text-[#2A4C32] shadow-vitra"
         >
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-          <div className="min-w-0 space-y-1">
-            <p>
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="break-words">
               Contagem registrada em{' '}
               <span className="font-mono">
                 {formatarDataHoraBr(ultimaContagem.registradoEm)}
@@ -343,7 +351,7 @@ export function InventarioDiarioView() {
                 : 'itens sincronizados'}
               .
             </p>
-            <p className="font-normal leading-relaxed text-[#3B6244]">
+            <p className="break-words font-normal leading-relaxed text-[#3B6244]">
               {ultimaContagem.itens
                 .map((item) => `${item.produtoNome}: ${item.contagemFisica}`)
                 .join(' · ')}
@@ -354,39 +362,105 @@ export function InventarioDiarioView() {
 
       <div
         data-testid="ultimas-contagens-section"
-        className="rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 shadow-vitra sm:p-5"
+        className="w-full max-w-full min-w-0 overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 shadow-vitra sm:p-5"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <History className="h-4 w-4 shrink-0 text-[#C86D51]" />
-          <h2 className="font-display text-base font-bold text-[#2C1E18]">
+          <h2 className="font-display text-base font-bold break-words text-[#2C1E18]">
             Últimas Contagens ({ultimasConferencias.length})
           </h2>
         </div>
 
-        {ultimasConferencias.length === 0 ? (
-          <p className="mt-3 text-xs text-[#6E584C]">
+        {gruposConferenciasPorDia.length === 0 ? (
+          <p className="mt-3 break-words text-xs text-[#6E584C]">
             Nenhuma contagem registrada no banco ainda.
           </p>
         ) : (
-          <div className="mt-3 divide-y divide-[#DFD2C2]">
-            {ultimasConferencias.slice(0, 15).map((conf) => (
+          <div className="mt-4 min-w-0 max-w-full space-y-5">
+            {gruposConferenciasPorDia.map((grupo) => (
               <div
-                key={conf.id}
-                data-testid={`historico-conferencia-${conf.id}`}
-                className="space-y-1 py-3 text-xs first:pt-1 last:pb-0"
+                key={grupo.dataIso}
+                data-testid={`grupo-data-${grupo.dataIso}`}
+                className="min-w-0 max-w-full space-y-2.5"
               >
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                  <p className="font-mono font-semibold tabular-nums text-[#2C1E18]">
-                    {formatarDataHoraBr(conf.criadoEm)}
-                  </p>
-                  <span className="font-semibold text-[#4A3228]">
-                    {conf.responsavelNome} · {conf.totalItens}{' '}
-                    {conf.totalItens === 1 ? 'item' : 'itens'}
-                  </span>
+                <h3 className="break-words text-xs font-bold tracking-wide text-[#6E584C]">
+                  {grupo.rotuloData}
+                </h3>
+
+                <div className="min-w-0 max-w-full space-y-3">
+                  {grupo.registros.map((conf) => (
+                    <article
+                      key={conf.id}
+                      data-testid={`historico-conferencia-${conf.id}`}
+                      className="w-full max-w-full min-w-0 space-y-3 rounded-2xl border border-[#E2D5C6] bg-[#F6EFE6]/75 p-3.5 sm:p-4"
+                    >
+                      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2">
+                        <span
+                          data-testid={`historico-hora-${conf.id}`}
+                          className="font-mono text-sm font-bold tabular-nums text-[#2C1E18]"
+                        >
+                          {conf.horario}
+                        </span>
+
+                        <span
+                          data-testid={`historico-perfil-${conf.id}`}
+                          className={`inline-flex max-w-full min-w-0 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold break-words ${
+                            conf.tomPerfil === 'balcao'
+                              ? 'border-[#4E7A58]/30 bg-[#E7F2EA] text-[#2A4C32]'
+                              : 'border-[#D5C3B0] bg-[#EDE0D1] text-[#4A3228]'
+                          }`}
+                        >
+                          {conf.responsavelRotulo} · {conf.totalItens}{' '}
+                          {conf.totalItens === 1 ? 'item' : 'itens'}
+                        </span>
+                      </div>
+
+                      <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+                        {conf.itens.map((item) => {
+                          const zerado = item.quantidadeDigitada === 0;
+                          const temVariacao =
+                            item.variacao !== null && item.variacao !== 0;
+
+                          return (
+                            <span
+                              key={item.produtoId}
+                              data-testid={`chip-conferencia-${conf.id}-${item.produtoId}`}
+                              className={`inline-block max-w-full min-w-0 rounded-full border px-3 py-1 text-xs leading-snug break-words ${
+                                zerado
+                                  ? 'border-[#B53A22]/35 bg-[#FCE8E4] text-[#7F2312]'
+                                  : 'border-[#DFD2C2] bg-[#FBF6EF] text-[#3D281E]'
+                              }`}
+                            >
+                              <span>{item.produtoNome}: </span>
+                              <strong
+                                className={`font-semibold tabular-nums ${
+                                  zerado ? 'text-[#7F2312]' : 'text-[#2C1E18]'
+                                }`}
+                              >
+                                {item.quantidadeDigitada} {item.unidade}
+                              </strong>
+                              {temVariacao && item.variacao !== null && (
+                                <span
+                                  className={`ml-1 font-mono text-[11px] font-semibold tabular-nums ${
+                                    item.variacao > 0
+                                      ? 'text-[#3B6E47]'
+                                      : 'text-[#9A2F1B]'
+                                  }`}
+                                >
+                                  (
+                                  {item.variacao > 0
+                                    ? `+${item.variacao}`
+                                    : item.variacao}
+                                  )
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </article>
+                  ))}
                 </div>
-                <p className="leading-relaxed text-[#6E584C]">
-                  {conf.resumoItens}
-                </p>
               </div>
             ))}
           </div>

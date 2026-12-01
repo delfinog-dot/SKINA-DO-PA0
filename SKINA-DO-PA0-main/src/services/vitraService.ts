@@ -263,7 +263,7 @@ export async function carregarUltimasConferenciasNoBanco(
   const { data: comRelacoes, error: errJoin } = await client
     .from('conferencias_vitrine')
     .select(
-      'id, produto_id, usuario_id, quantidade_digitada, criado_em, usuarios(nome), produtos(nome, unidade_controle)'
+      'id, produto_id, usuario_id, quantidade_digitada, criado_em, usuarios(nome, papel), produtos(nome, unidade_controle)'
     )
     .order('criado_em', { ascending: false })
     .limit(limiteLinhas);
@@ -276,6 +276,7 @@ export async function carregarUltimasConferenciasNoBanco(
         id: c.id,
         usuarioId: c.usuario_id,
         responsavelNome: u?.nome ?? 'Equipe Skina do Pão',
+        responsavelPapel: u?.papel,
         produtoId: c.produto_id,
         produtoNome: p?.nome ?? 'Produto',
         unidade: rotuloCurtoUnidade(p?.unidade_controle ?? 'unidade'),
@@ -308,16 +309,19 @@ export async function carregarUltimasConferenciasNoBanco(
   const produtoIds = Array.from(new Set(brutas.map((b) => b.produto_id)));
 
   const [resUsuarios, resProdutos] = await Promise.all([
-    client.from('usuarios').select('id, nome').in('id', usuarioIds),
+    client.from('usuarios').select('id, nome, papel').in('id', usuarioIds),
     client
       .from('produtos')
       .select('id, nome, unidade_controle')
       .in('id', produtoIds),
   ]);
 
-  const mapaUsuarios = new Map<string, string>();
+  const mapaUsuarios = new Map<
+    string,
+    { nome: string; papel?: PapelUsuarioDb }
+  >();
   for (const u of resUsuarios.data ?? []) {
-    mapaUsuarios.set(u.id, u.nome);
+    mapaUsuarios.set(u.id, { nome: u.nome, papel: u.papel });
   }
 
   const mapaProdutos = new Map<
@@ -333,11 +337,12 @@ export async function carregarUltimasConferenciasNoBanco(
 
   const linhasEnriquecidas = brutas.map((c) => {
     const prod = mapaProdutos.get(c.produto_id);
+    const usu = mapaUsuarios.get(c.usuario_id);
     return {
       id: c.id,
       usuarioId: c.usuario_id,
-      responsavelNome:
-        mapaUsuarios.get(c.usuario_id) ?? 'Equipe Skina do Pão',
+      responsavelNome: usu?.nome ?? 'Equipe Skina do Pão',
+      responsavelPapel: usu?.papel,
       produtoId: c.produto_id,
       produtoNome: prod?.nome ?? 'Produto',
       unidade: rotuloCurtoUnidade(prod?.unidade_controle ?? 'unidade'),

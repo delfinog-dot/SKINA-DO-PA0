@@ -96,19 +96,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#F2E9DF] text-[#2C1E18]">
-      {/* Cabeçalho Cacau/Espresso (#4A3228) com tipografia creme (#FAF4EC) */}
-      <header className="sticky top-0 z-30 border-b border-[#3D281E] bg-[#4A3228] text-[#FAF4EC] shadow-vitra">
-        <div className="mx-auto flex min-h-[56px] max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F2E9DF] text-[#2C1E18]">
+      {/* Cabeçalho Cacau/Espresso (#4A3228) com tipografia creme (#FAF4EC) e Safe Area do iPhone */}
+      <header className="sticky top-0 z-30 w-full max-w-full border-b border-[#3D281E] bg-[#4A3228] pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] text-[#FAF4EC] shadow-vitra">
+        <div className="mx-auto flex min-h-[44px] w-full max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
           {/* Zona 1: Marca Vitra | Skina do Pão */}
-          <div className="flex min-w-0 shrink-0 items-baseline gap-2 whitespace-nowrap">
+          <div className="flex min-w-0 flex-1 items-baseline gap-2 md:flex-initial">
             <span
               data-testid="brand-wordmark"
-              className="font-display text-xl font-bold tracking-tight text-[#FAF4EC]"
+              className="truncate font-display text-xl font-bold tracking-tight text-[#FAF4EC]"
             >
               {NOME_SISTEMA}
             </span>
-            <span className="hidden text-xs font-medium text-[#D9C8B8] sm:inline">
+            <span className="hidden truncate text-xs font-medium text-[#D9C8B8] sm:inline">
               | {NOME_CLIENTE_LOJA}
             </span>
           </div>
@@ -166,7 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => void handleLogout()}
               disabled={saindo}
               data-testid="logout-btn"
-              className="flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#FAF4EC]/20 bg-[#3D281E] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#2F1E16] disabled:opacity-50"
+              className="flex min-h-[44px] min-w-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#FAF4EC]/20 bg-[#3D281E] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#2F1E16] active:bg-[#241610] disabled:opacity-50"
             >
               {saindo ? (
                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
@@ -184,22 +184,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div
           role="alert"
           data-testid="offline-banner"
-          className="border-b border-[#B53A22]/40 bg-[#9A2F1B] px-4 py-2.5 text-[#FAF4EC]"
+          className="w-full max-w-full border-b border-[#B53A22]/40 bg-[#9A2F1B] px-4 py-2.5 text-[#FAF4EC]"
         >
-          <div className="mx-auto flex max-w-6xl items-center justify-center gap-2 text-center text-xs font-semibold sm:text-sm">
+          <div className="mx-auto flex w-full max-w-6xl min-w-0 items-center justify-center gap-2 text-center text-xs font-semibold sm:text-sm">
             <WifiOff className="h-4 w-4 shrink-0" />
-            <span>{MENSAGEM_SEM_CONEXAO}</span>
+            <span className="min-w-0 break-words">{MENSAGEM_SEM_CONEXAO}</span>
           </div>
         </div>
       )}
 
       {/* Conteúdo Principal */}
-      <main className="mx-auto max-w-6xl space-y-4 px-4 pb-24 pt-4 sm:px-6 sm:pt-5 md:pb-8">
+      <main className="mx-auto w-full max-w-6xl overflow-x-hidden space-y-4 px-4 pb-[calc(env(safe-area-inset-bottom)+6rem)] pt-4 sm:px-6 sm:pt-5 md:pb-8">
         {/* Faixa de contexto da loja + indicador real de conexão + controles de alerta */}
-        <div className="flex flex-col gap-3 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] px-4 py-3 shadow-vitra sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex w-full max-w-full min-w-0 flex-col gap-3 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] px-4 py-3 shadow-vitra sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <p className="text-xs font-medium text-[#6E584C]">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <p className="min-w-0 break-words text-xs font-medium text-[#6E584C]">
                 <span className="font-semibold text-[#2C1E18]">
                   {NOME_CLIENTE_LOJA}
                 </span>{' '}
@@ -207,7 +207,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </p>
               <span
                 data-testid="connection-mode-badge"
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+                className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
                   semConexaoSincronizacao
                     ? 'border-[#B53A22]/35 bg-[#FCE8E4] text-[#9A2F1B]'
                     : 'border-[#4E7A58]/35 bg-[#E7F2EA] text-[#2A4C32]'
@@ -226,15 +226,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               </span>
             </div>
-            <p className="text-[11px] text-[#8C7466]">{SUBTITULO_AMBIENTE}</p>
+            <p className="min-w-0 break-words text-[11px] text-[#8C7466]">
+              {SUBTITULO_AMBIENTE}
+            </p>
           </div>
 
-          <div className="flex w-full flex-wrap items-stretch gap-2 sm:w-auto">
+          <div className="flex w-full max-w-full min-w-0 flex-wrap items-stretch gap-2 sm:w-auto">
             <button
               type="button"
               onClick={() => void ativarAlertasCelular()}
               data-testid="enable-mobile-alerts-btn"
-              className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-colors sm:flex-initial ${
+              className={`flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-center text-xs font-semibold leading-tight transition-colors sm:flex-initial sm:whitespace-nowrap ${
                 permissaoNotificacao === 'granted'
                   ? 'border border-[#4E7A58]/30 bg-[#E7F2EA] text-[#325439]'
                   : permissaoNotificacao === 'denied'
@@ -249,7 +251,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ) : (
                 <Bell className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span>
+              <span className="min-w-0 break-words">
                 {permissaoNotificacao === 'granted'
                   ? 'Alertas ativos'
                   : permissaoNotificacao === 'denied'
@@ -267,14 +269,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   ? 'Desativar som de alertas'
                   : 'Ativar som de alertas'
               }
-              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 py-2 text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1] sm:flex-initial"
+              className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 py-2 text-center text-xs font-semibold leading-tight text-[#4A3228] transition-colors hover:bg-[#EDE0D1] sm:flex-initial sm:whitespace-nowrap"
             >
               {estado.somAlertasAtivo ? (
                 <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#C86D51]" />
               ) : (
                 <VolumeX className="h-3.5 w-3.5 shrink-0 text-[#6E584C]" />
               )}
-              <span>
+              <span className="min-w-0 break-words">
                 {estado.somAlertasAtivo ? 'Som ligado' : 'Som mudo'}
               </span>
             </button>
@@ -287,7 +289,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <section
               aria-label="Filas operacionais de reposição da vitrine"
               data-testid="urgent-alerts-banner"
-              className="animate-urgent-pulse rounded-2xl border border-[#B53A22]/45 bg-[#FCE8E4]/90 p-3.5 shadow-vitra sm:p-4"
+              className="animate-urgent-pulse w-full max-w-full min-w-0 overflow-hidden rounded-2xl border border-[#B53A22]/45 bg-[#FCE8E4]/90 p-3.5 shadow-vitra sm:p-4"
             >
               {/* Cabeçalho compacto clicável no mobile (recolhível para não esconder os cards da vitrine) */}
               <button
@@ -298,14 +300,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-expanded={painelAlertasExpandidoMobile}
                 aria-controls="queues-reposicao-panel"
                 data-testid="toggle-mobile-alerts-panel-btn"
-                className="flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-xl text-left transition-colors md:hidden"
+                className="flex min-h-[44px] w-full min-w-0 items-center justify-between gap-2 rounded-xl text-left transition-colors md:hidden"
               >
-                <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <div className="animate-urgent-badge-pulse flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#B53A22] text-[#FAF4EC]">
                     <AlertTriangle className="h-4 w-4" />
                   </div>
-                  <div className="min-w-0">
-                    <p className="font-display text-sm font-bold leading-tight text-[#7F2312]">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display text-sm font-bold leading-tight break-words text-[#7F2312]">
                       Painel de Reposição
                     </p>
                     <p
@@ -335,16 +337,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {/* Cabeçalho completo em desktop (sempre expandido a partir de md:) */}
-              <div className="hidden items-start gap-2.5 md:flex">
+              <div className="hidden min-w-0 items-start gap-2.5 md:flex">
                 <div className="animate-urgent-badge-pulse mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#B53A22] text-[#FAF4EC]">
                   <AlertTriangle className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h2 className="font-display text-base font-bold leading-snug text-[#7F2312]">
+                  <h2 className="font-display text-base font-bold leading-snug break-words text-[#7F2312]">
                     Painel de Reposição da Vitrine ({totalAlertas}{' '}
                     {totalAlertas === 1 ? 'item em alerta' : 'itens em alerta'})
                   </h2>
-                  <p className="mt-0.5 text-xs leading-relaxed text-[#9A2F1B]">
+                  <p className="mt-0.5 break-words text-xs leading-relaxed text-[#9A2F1B]">
                     Separado automaticamente entre retirada imediata (forno /
                     geladeira) e lista de encomenda/compra externa.
                   </p>
@@ -355,24 +357,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 id="queues-reposicao-panel"
                 className={`${
                   painelAlertasExpandidoMobile ? 'mt-3.5 grid' : 'hidden'
-                } grid-cols-1 gap-3.5 sm:gap-4 md:mt-3.5 md:grid md:grid-cols-2`}
+                } w-full max-w-full min-w-0 grid-cols-1 gap-3.5 sm:gap-4 md:mt-3.5 md:grid md:grid-cols-2`}
               >
                 {/* Fila 1: Retirar para Vitrine */}
                 <div
                   data-testid="queue-retirar-vitrine"
-                  className="flex flex-col justify-between rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-3.5 shadow-vitra"
+                  className="flex w-full max-w-full min-w-0 flex-col justify-between rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-3.5 shadow-vitra"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-2 border-b border-[#DFD2C2]/80 pb-2.5">
-                      <div className="flex items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 items-start justify-between gap-2 border-b border-[#DFD2C2]/80 pb-2.5">
+                      <div className="flex min-w-0 items-center gap-2">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#EDE0D1] text-[#3D281E]">
                           <PackagePlus className="h-4 w-4" />
                         </div>
-                        <div>
-                          <h3 className="font-display text-sm font-bold text-[#2C1E18]">
+                        <div className="min-w-0">
+                          <h3 className="font-display text-sm font-bold break-words text-[#2C1E18]">
                             Retirar para Vitrine ({filaRetirarVitrine.length})
                           </h3>
-                          <p className="text-[11px] text-[#6E584C]">
+                          <p className="break-words text-[11px] text-[#6E584C]">
                             Levar da produção/forno ou estoque interno
                           </p>
                         </div>
@@ -406,15 +408,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             <div
                               key={item.id}
                               data-testid={`alert-item-${item.id}`}
-                              className={`flex flex-col gap-2.5 rounded-xl border bg-[#F2E9DF]/65 p-3 transition-all sm:flex-row sm:items-center sm:justify-between ${
+                              className={`flex min-w-0 flex-col gap-2.5 rounded-xl border bg-[#F2E9DF]/65 p-3 transition-all sm:flex-row sm:items-center sm:justify-between ${
                                 recemRecebido
                                   ? 'border-[#B53A22] ring-2 ring-[#B53A22]/35'
                                   : 'border-[#DFD2C2]'
                               }`}
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <p className="text-sm font-bold leading-snug text-[#2C1E18]">
+                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                  <p className="min-w-0 break-words text-sm font-bold leading-snug text-[#2C1E18]">
                                     {item.nome}
                                   </p>
                                   <span className="rounded-md bg-[#FCE8E4] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#B53A22]">
@@ -452,7 +454,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                                   )
                                 }
                                 data-testid={`alert-repor-btn-${item.id}`}
-                                className="flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#3D281E] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#2F1E16] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                                className="flex min-h-[44px] w-full min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#3D281E] px-3.5 py-2 text-center text-xs font-semibold leading-tight text-[#FAF4EC] transition-colors hover:bg-[#2F1E16] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:whitespace-nowrap"
                               >
                                 {emOperacao ? (
                                   <>
@@ -477,19 +479,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {/* Fila 2: Pedir para Repor */}
                 <div
                   data-testid="queue-pedir-compra"
-                  className="flex flex-col justify-between rounded-2xl border border-[#C86D51]/45 bg-[#FBF6EF] p-3.5 shadow-vitra"
+                  className="flex w-full max-w-full min-w-0 flex-col justify-between rounded-2xl border border-[#C86D51]/45 bg-[#FBF6EF] p-3.5 shadow-vitra"
                 >
-                  <div>
-                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#DFD2C2]/80 pb-2.5">
-                      <div className="flex items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 border-b border-[#DFD2C2]/80 pb-2.5">
+                      <div className="flex min-w-0 items-center gap-2">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#C86D51]/15 text-[#9A3F24]">
                           <ShoppingBag className="h-4 w-4" />
                         </div>
-                        <div>
-                          <h3 className="font-display text-sm font-bold text-[#2C1E18]">
+                        <div className="min-w-0">
+                          <h3 className="font-display text-sm font-bold break-words text-[#2C1E18]">
                             Pedir para Repor ({filaPedirCompra.length})
                           </h3>
-                          <p className="text-[11px] text-[#6E584C]">
+                          <p className="break-words text-[11px] text-[#6E584C]">
                             Terceirizados e revendas sem reserva interna
                           </p>
                         </div>
@@ -501,10 +503,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           type="button"
                           onClick={() => void copiarListaReposicaoWhatsApp()}
                           data-testid="copy-whatsapp-list-btn"
-                          className="flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#C86D51] px-3 py-2 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#B35A3E] sm:w-auto"
+                          className="flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-xl bg-[#C86D51] px-3 py-2 text-center text-xs font-semibold leading-tight text-[#FAF4EC] transition-colors hover:bg-[#B35A3E] sm:w-auto sm:whitespace-nowrap"
                         >
                           <Copy className="h-3.5 w-3.5 shrink-0" />
-                          <span>Copiar lista para WhatsApp</span>
+                          <span className="min-w-0 break-words">
+                            Copiar lista para WhatsApp
+                          </span>
                         </button>
                       )}
                     </div>
@@ -537,15 +541,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             <div
                               key={item.id}
                               data-testid={`alert-item-${item.id}`}
-                              className={`flex flex-col gap-2.5 rounded-xl border bg-[#F2E9DF]/65 p-3 transition-all sm:flex-row sm:items-center sm:justify-between ${
+                              className={`flex min-w-0 flex-col gap-2.5 rounded-xl border bg-[#F2E9DF]/65 p-3 transition-all sm:flex-row sm:items-center sm:justify-between ${
                                 recemRecebido
                                   ? 'border-[#C86D51] ring-2 ring-[#C86D51]/40'
                                   : 'border-[#DFD2C2]'
                               }`}
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <p className="text-sm font-bold leading-snug text-[#2C1E18]">
+                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                  <p className="min-w-0 break-words text-sm font-bold leading-snug text-[#2C1E18]">
                                     {item.nome}
                                   </p>
                                   <span className="rounded-md bg-[#C86D51]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#9A3F24]">
@@ -583,7 +587,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                                   )
                                 }
                                 data-testid={`alert-repor-btn-${item.id}`}
-                                className="flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#3D281E] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#2F1E16] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                                className="flex min-h-[44px] w-full min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#3D281E] px-3.5 py-2 text-center text-xs font-semibold leading-tight text-[#FAF4EC] transition-colors hover:bg-[#2F1E16] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:whitespace-nowrap"
                               >
                                 {emOperacao ? (
                                   <>
@@ -593,7 +597,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                                 ) : (
                                   <>
                                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                    <span>Confirmar Chegada / Repor</span>
+                                    <span className="min-w-0 break-words">
+                                      Confirmar Chegada / Repor
+                                    </span>
                                   </>
                                 )}
                               </button>
@@ -611,11 +617,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => selecionarAba('vitrine')}
               data-testid="compact-urgent-alerts-bar"
-              className="animate-urgent-pulse flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border border-[#B53A22]/45 bg-[#FCE8E4] px-3.5 py-2.5 text-left text-xs font-semibold text-[#7F2312] shadow-vitra transition-colors hover:bg-[#F9D8D1]"
+              className="animate-urgent-pulse flex min-h-[44px] w-full max-w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-2xl border border-[#B53A22]/45 bg-[#FCE8E4] px-3.5 py-2.5 text-left text-xs font-semibold text-[#7F2312] shadow-vitra transition-colors hover:bg-[#F9D8D1]"
             >
-              <span className="flex min-w-0 items-center gap-2">
+              <span className="flex min-w-0 flex-1 items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-[#B53A22]" />
-                <span className="truncate">
+                <span className="min-w-0 truncate">
                   {totalAlertas}{' '}
                   {totalAlertas === 1
                     ? 'item em alerta na vitrine'
@@ -639,7 +645,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             role="status"
             aria-live="polite"
             data-testid="app-toast"
-            className={`animate-toast-slide-in flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-semibold shadow-vitra ${
+            className={`animate-toast-slide-in flex w-full max-w-full min-w-0 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-semibold shadow-vitra ${
               toast.tipo === 'sucesso'
                 ? 'border-[#4E7A58]/35 bg-[#E7F2EA] text-[#2A4C32]'
                 : toast.tipo === 'alerta'
@@ -647,13 +653,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 : 'border-[#B53A22]/35 bg-[#FCE8E4] text-[#9A2F1B]'
             }`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               {toast.tipo === 'sucesso' ? (
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
               ) : (
                 <AlertTriangle className="h-4 w-4 shrink-0" />
               )}
-              <span>{toast.texto}</span>
+              <span className="min-w-0 break-words">{toast.texto}</span>
             </div>
             <button
               type="button"
@@ -722,9 +728,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <nav
         aria-label="Navegação móvel"
         data-testid="mobile-bottom-nav"
-        className="fixed bottom-0 inset-x-0 z-40 border-t border-[#3D281E] bg-[#4A3228] pb-[env(safe-area-inset-bottom)] text-[#FAF4EC] shadow-vitra md:hidden"
+        className="fixed bottom-0 inset-x-0 z-40 w-full max-w-full border-t border-[#3D281E] bg-[#4A3228] pb-[env(safe-area-inset-bottom)] text-[#FAF4EC] shadow-vitra md:hidden"
       >
-        <div className="mx-auto flex h-16 w-full max-w-lg items-center justify-between gap-2 px-3">
+        <div className="mx-auto flex h-16 w-full max-w-lg items-center justify-between gap-2 px-4">
           {abasPermitidas.map((aba) => {
             const cfg = ABAS_CONFIG[aba];
             const Icone = cfg.Icone;
