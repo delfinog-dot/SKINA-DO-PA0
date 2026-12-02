@@ -39,6 +39,58 @@ export function inicioSemanaLocalIso(dataYmd: string): string {
   return deslocarDiasLocalIso(dataYmd, -6);
 }
 
+/** Início da janela mensal recente (últimos 30 dias incluindo a data de referência). */
+export function inicioUltimoMesLocalIso(dataYmd: string): string {
+  return deslocarDiasLocalIso(dataYmd, -29);
+}
+
+/**
+ * Valida e normaliza uma string YYYY-MM-DD escolhida pelo usuário.
+ * Caso seja inválida ou vazia, utiliza a data local de referência.
+ */
+export function normalizarDataReferenciaIso(
+  dataReferencia?: string | null,
+  referenciaHoje: Date = new Date()
+): string {
+  const limpo = (dataReferencia ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(limpo)) {
+    const [ano, mes, dia] = limpo.split('-').map(Number);
+    const dtValidacao = new Date(ano, mes - 1, dia, 12, 0, 0, 0);
+    if (
+      !Number.isNaN(dtValidacao.getTime()) &&
+      dtValidacao.getFullYear() === ano &&
+      dtValidacao.getMonth() === mes - 1 &&
+      dtValidacao.getDate() === dia
+    ) {
+      return limpo;
+    }
+  }
+  return dataLocalIso(referenciaHoje);
+}
+
+/**
+ * Compõe um timestamp ISO (UTC) preservando exatamente o dia local escolhido (YYYY-MM-DD)
+ * combinado com o horário local da gravação (HH:mm:ss.sss), evitando substituir a data
+ * escolhida pela data de hoje ou deslocar o dia por fuso horário.
+ */
+export function comporTimestampDataContagemLocal(
+  dataReferencia?: string | null,
+  instanteRegistro: Date = new Date()
+): string {
+  const dataYmd = normalizarDataReferenciaIso(dataReferencia, instanteRegistro);
+  const [ano, mes, dia] = dataYmd.split('-').map(Number);
+  const dtLocal = new Date(
+    ano,
+    mes - 1,
+    dia,
+    instanteRegistro.getHours(),
+    instanteRegistro.getMinutes(),
+    instanteRegistro.getSeconds(),
+    instanteRegistro.getMilliseconds()
+  );
+  return dtLocal.toISOString();
+}
+
 /** Formata YYYY-MM-DD como DD/MM/AAAA. */
 export function formatarDataBr(dataYmd: string): string {
   const limpo = diaLocalDeIso(dataYmd);
@@ -144,4 +196,27 @@ export function formatarRotuloGrupoDataBr(
     return `Ontem, ${dataBr}`;
   }
   return dataBr;
+}
+
+/**
+ * Formata a confirmação da contagem respeitando exatamente a Data da contagem escolhida:
+ * - Se for hoje: "Hoje, DD/MM/AAAA às HH:mm" (ou "Hoje, DD/MM/AAAA")
+ * - Se for outra data: "DD/MM/AAAA às HH:mm" (ou "DD/MM/AAAA")
+ */
+export function formatarDataContagemConfirmacaoBr(
+  dataReferencia: string,
+  registradoEm?: string,
+  referenciaHoje: Date = new Date()
+): string {
+  const diaYmd = normalizarDataReferenciaIso(dataReferencia, referenciaHoje);
+  const hojeYmd = dataLocalIso(referenciaHoje);
+  const dataBr = formatarDataBr(diaYmd);
+  const rotuloDia = diaYmd === hojeYmd ? `Hoje, ${dataBr}` : dataBr;
+
+  if (!registradoEm) {
+    return rotuloDia;
+  }
+
+  const hora = formatarHoraBr(registradoEm);
+  return hora !== '--:--' ? `${rotuloDia} às ${hora}` : rotuloDia;
 }

@@ -12,9 +12,17 @@ import { ProductIcon } from '../components/ui/ProductIcon.tsx';
 import {
   agruparHistoricoConferenciasPorDia,
   classificarStatusVitrine,
+  contarConferenciasPorPeriodo,
+  escolherFiltroPeriodoParaData,
+  filtrarConferenciasPorPeriodo,
+  type FiltroPeriodoConferencias,
 } from '../domain/vitraEngine.ts';
 import type { RegistroInventarioDiario } from '../types/bakery.ts';
-import { dataLocalIso, formatarDataHoraBr } from '../utils/dataLocal.ts';
+import {
+  dataLocalIso,
+  formatarDataContagemConfirmacaoBr,
+  normalizarDataReferenciaIso,
+} from '../utils/dataLocal.ts';
 
 type TurnoContagem = 'abertura' | 'troca_turno' | 'fechamento';
 
@@ -22,6 +30,23 @@ const LABEL_TURNO: Record<TurnoContagem, string> = {
   abertura: 'Abertura',
   troca_turno: 'Troca de Turno',
   fechamento: 'Fechamento',
+};
+
+const OPCOES_FILTRO_PERIODO: ReadonlyArray<{
+  id: FiltroPeriodoConferencias;
+  rotulo: string;
+}> = [
+  { id: 'hoje', rotulo: 'Hoje' },
+  { id: '7dias', rotulo: 'Últimos 7 dias' },
+  { id: 'mes', rotulo: 'Último mês' },
+  { id: 'todas', rotulo: 'Todas' },
+];
+
+const ROTULO_FILTRO_PERIODO: Record<FiltroPeriodoConferencias, string> = {
+  hoje: 'Hoje',
+  '7dias': 'Últimos 7 dias',
+  mes: 'Último mês',
+  todas: 'Todas',
 };
 
 export function InventarioDiarioView() {
@@ -84,15 +109,34 @@ export function InventarioDiarioView() {
 
   const [ultimaContagem, setUltimaContagem] =
     useState<RegistroInventarioDiario | null>(null);
+  const [filtroPeriodo, setFiltroPeriodo] =
+    useState<FiltroPeriodoConferencias>('todas');
+
+  const contagensPorPeriodo = useMemo(
+    () => contarConferenciasPorPeriodo(ultimasConferencias),
+    [ultimasConferencias]
+  );
+
+  const conferenciasFiltradas = useMemo(
+    () => filtrarConferenciasPorPeriodo(ultimasConferencias, filtroPeriodo),
+    [ultimasConferencias, filtroPeriodo]
+  );
 
   const gruposConferenciasPorDia = useMemo(
-    () => agruparHistoricoConferenciasPorDia(ultimasConferencias),
-    [ultimasConferencias]
+    () =>
+      agruparHistoricoConferenciasPorDia(
+        conferenciasFiltradas,
+        new Date(),
+        ultimasConferencias
+      ),
+    [conferenciasFiltradas, ultimasConferencias]
   );
 
   const handleSalvar = async (e: FormEvent) => {
     e.preventDefault();
     if (salvandoContagemLote || estado.produtos.length === 0) return;
+
+    const dataEscolhidaIso = normalizarDataReferenciaIso(dataReferencia);
 
     const contagensNumericas: Record<string, number> = {};
     for (const p of estado.produtos) {
@@ -102,13 +146,16 @@ export function InventarioDiarioView() {
     }
 
     const res = await salvarContagemVitrine({
-      dataReferencia,
+      dataReferencia: dataEscolhidaIso,
       turno,
       contagensPorProduto: contagensNumericas,
     });
 
     if (res.ok && res.dados) {
       setUltimaContagem(res.dados);
+      setFiltroPeriodo((atual) =>
+        escolherFiltroPeriodoParaData(atual, res.dados!.dataReferencia)
+      );
     }
   };
 
@@ -337,9 +384,15 @@ export function InventarioDiarioView() {
           <div className="min-w-0 flex-1 space-y-1">
             <p className="break-words tabular-nums">
               Contagem registrada em{' '}
-              <span>{formatarDataHoraBr(ultimaContagem.registradoEm)}</span> ·{' '}
-              {ultimaContagem.responsavel} · {LABEL_TURNO[ultimaContagem.turno]}{' '}
-              · {ultimaContagem.itens.length}{' '}
+              <span data-testid="contagem-resumo-data">
+                {formatarDataContagemConfirmacaoBr(
+                  ultimaContagem.dataReferencia,
+                  ultimaContagem.registradoEm
+                )}
+              </span>{' '}
+              · {ultimaContagem.responsavel} ·{' '}
+              {LABEL_TURNO[ultimaContagem.turno]} ·{' '}
+              {ultimaContagem.itens.length}{' '}
               {ultimaContagem.itens.length === 1
                 ? 'item sincronizado'
                 : 'itens sincronizados'}
@@ -358,16 +411,69 @@ export function InventarioDiarioView() {
         data-testid="ultimas-contagens-section"
         className="w-full max-w-full min-w-0 overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 shadow-vitra sm:p-5"
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <History className="h-4 w-4 shrink-0 text-[#C86D51]" />
-          <h2 className="text-base font-bold break-words tabular-nums text-[#2C1E18]">
-            Últimas Contagens ({ultimasConferencias.length})
-          </h2>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <History className="h-4 w-4 shrink-0 text-[#C86D51]" />
+            <h2 className="text-base font-bold break-words tabular-nums text-[#2C1E18]">
+              Últimas Contagens ({conferenciasFiltradas.length})
+            </h2>
+          </div>
+
+          <span
+            data-testid="ultimas-contagens-periodo-resumo"
+            className="text-xs font-medium tabular-nums text-[#6E584C]"
+          >
+            {ROTULO_FILTRO_PERIODO[filtroPeriodo]} ·{' '}
+            {conferenciasFiltradas.length}{' '}
+            {conferenciasFiltradas.length === 1
+              ? 'conferência'
+              : 'conferências'}
+          </span>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Filtrar histórico de contagens por período"
+          data-testid="filtros-periodo-contagens"
+          className="mt-3 flex w-full max-w-full min-w-0 flex-wrap gap-2"
+        >
+          {OPCOES_FILTRO_PERIODO.map((opcao) => {
+            const ativo = filtroPeriodo === opcao.id;
+            const qtdPeriodo = contagensPorPeriodo[opcao.id];
+            return (
+              <button
+                key={opcao.id}
+                type="button"
+                role="tab"
+                aria-selected={ativo}
+                data-testid={`filtro-periodo-${opcao.id}`}
+                onClick={() => setFiltroPeriodo(opcao.id)}
+                className={`inline-flex min-h-[44px] min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold tabular-nums transition-colors ${
+                  ativo
+                    ? 'border-[#3D281E] bg-[#4A3228] text-[#FAF4EC] shadow-vitra'
+                    : 'border-[#DFD2C2] bg-[#F5ECE2] text-[#4A3228] hover:bg-[#EDE0D1] hover:text-[#2C1E18]'
+                }`}
+              >
+                <span className="break-words">{opcao.rotulo}</span>
+                <span
+                  className={`inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                    ativo
+                      ? 'bg-[#C86D51] text-[#FAF4EC]'
+                      : 'bg-[#DFD2C2]/75 text-[#4A3228]'
+                  }`}
+                >
+                  {qtdPeriodo}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {gruposConferenciasPorDia.length === 0 ? (
           <p className="mt-3 break-words text-xs text-[#6E584C]">
-            Nenhuma contagem registrada no banco ainda.
+            {ultimasConferencias.length === 0
+              ? 'Nenhuma contagem registrada no banco ainda.'
+              : `Nenhuma contagem encontrada em "${ROTULO_FILTRO_PERIODO[filtroPeriodo]}".`}
           </p>
         ) : (
           <div className="mt-4 min-w-0 max-w-full space-y-5">

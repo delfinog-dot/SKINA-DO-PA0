@@ -60,7 +60,12 @@ import {
   removerProdutoDeLista,
   validarParametrosEstoqueProduto,
 } from '../domain/vitraEngine.ts';
-import { dataLocalIso } from '../utils/dataLocal.ts';
+import {
+  comporTimestampDataContagemLocal,
+  dataLocalIso,
+  formatarDataBr,
+  normalizarDataReferenciaIso,
+} from '../utils/dataLocal.ts';
 import {
   dispararNotificacaoNativa,
   obterStatusNotificacao,
@@ -523,7 +528,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       try {
         const [listaCombinada, historicoConferencias] = await Promise.all([
           carregarVitrineCompleta(),
-          carregarUltimasConferenciasNoBanco(40),
+          carregarUltimasConferenciasNoBanco(120),
         ]);
         if (seq < ultimaSeqAplicadaRef.current) {
           return;
@@ -1622,6 +1627,13 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       }
 
       const atual = estadoRef.current;
+      const dataContagemIso = normalizarDataReferenciaIso(
+        params.dataReferencia
+      );
+      const criadoEmContagemIso = comporTimestampDataContagemLocal(
+        dataContagemIso,
+        new Date()
+      );
       const itensReconciliados = atual.produtos.map((p) => {
         const fisico =
           params.contagensPorProduto[p.id] !== undefined
@@ -1648,6 +1660,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
               quantidadeDigitada: rec.contagemFisica,
               saldoAnterior: prod.quantidadeAtual,
               estoqueMinimo: prod.estoqueMinimo,
+              dataReferencia: dataContagemIso,
+              criadoEm: criadoEmContagemIso,
             });
           })
         );
@@ -1659,11 +1673,11 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         setFalhaRedePendente(false);
         const criadoEmBanco =
           resultadosLote.find((r) => r?.conferencia?.criado_em)?.conferencia
-            .criado_em ?? new Date().toISOString();
+            .criado_em ?? criadoEmContagemIso;
 
         const registro: RegistroInventarioDiario = {
           id: `cnt-${Date.now()}`,
-          dataReferencia: params.dataReferencia,
+          dataReferencia: dataContagemIso,
           turno: params.turno,
           responsavel: perfilAtivo.nome,
           itens: itensReconciliados,
@@ -1671,12 +1685,53 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           registradoEm: criadoEmBanco,
         };
 
+        const primeiroIdConferencia =
+          resultadosLote.find((r) => r?.conferencia?.id)?.conferencia.id ??
+          registro.id;
+        const itensConferenciaOrdenados = [...itensReconciliados]
+          .map((rec) => ({
+            produtoId: rec.produtoId,
+            produtoNome: rec.produtoNome,
+            unidade: rec.unidade,
+            quantidadeDigitada: rec.contagemFisica,
+          }))
+          .sort((a, b) => a.produtoNome.localeCompare(b.produtoNome, 'pt-BR'));
+
+        const conferenciaImediata: HistoricoConferenciaVitrine = {
+          id: primeiroIdConferencia,
+          usuarioId: perfilAtivo.id,
+          criadoEm: criadoEmBanco,
+          dataReferencia: dataContagemIso,
+          responsavelNome: perfilAtivo.nome,
+          responsavelPapel: perfilAtivo.papel,
+          totalItens: itensConferenciaOrdenados.length,
+          itens: itensConferenciaOrdenados,
+          resumoItens: itensConferenciaOrdenados
+            .map((item) => `${item.produtoNome}: ${item.quantidadeDigitada}`)
+            .join(' · '),
+        };
+
+        setUltimasConferencias((prev) => {
+          const idsNovos = new Set(
+            resultadosLote
+              .map((r) => r?.conferencia?.id)
+              .filter((id): id is string => Boolean(id))
+          );
+          const semDuplicados = prev.filter((c) => !idsNovos.has(c.id));
+          return [conferenciaImediata, ...semDuplicados].sort(
+            (a, b) =>
+              new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+          );
+        });
+
         for (const rec of itensReconciliados) {
           saldosTempoRealRecentesRef.current.set(
             rec.produtoId,
             rec.contagemFisica
           );
         }
+
+        const agoraAtualizacaoIso = new Date().toISOString();
 
         setEstado((prev) => ({
           ...prev,
@@ -1693,7 +1748,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
                   ? 'critico'
                   : 'atencao'
                 : null,
-              atualizadoEm: criadoEmBanco,
+              atualizadoEm: agoraAtualizacaoIso,
             };
           }),
           inventarios: [registro, ...prev.inventarios].slice(0, 30),
@@ -1701,9 +1756,18 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
 
         agendarSincronizacaoTempoReal();
 
+        const rotuloDataSalva =
+          dataContagemIso === dataLocalIso()
+            ? `Hoje, ${formatarDataBr(dataContagemIso)}`
+            : formatarDataBr(dataContagemIso);
+
         notificar(
           'sucesso',
-          `Contagem da vitrine sincronizada (${itensReconciliados.length} itens salvos).`
+          `Contagem sincronizada (${rotuloDataSalva} · ${
+            itensReconciliados.length
+          } ${
+            itensReconciliados.length === 1 ? 'item salvo' : 'itens salvos'
+          }).`
         );
 
         return { ok: true, dados: registro };

@@ -12,6 +12,7 @@ import {
   validarParametrosEstoqueProduto,
   type HistoricoConferenciaVitrine,
 } from '../domain/vitraEngine.ts';
+import { comporTimestampDataContagemLocal } from '../utils/dataLocal.ts';
 import type {
   AlertaReposicaoRow,
   CategoriaProdutoDb,
@@ -38,6 +39,8 @@ export interface RegistrarContagemDigitadaParams {
   quantidadeDigitada: number;
   saldoAnterior: number;
   estoqueMinimo: number;
+  dataReferencia?: string;
+  criadoEm?: string;
 }
 
 export interface RegistrarReposicaoParams {
@@ -278,10 +281,10 @@ function rotuloCurtoUnidade(unidade: UnidadeControleDb): string {
  * agrupando automaticamente linhas salvas no mesmo lote (mesmo usuario_id com até 5s de diferença).
  */
 export async function carregarUltimasConferenciasNoBanco(
-  limite: number = 40
+  limite: number = 120
 ): Promise<HistoricoConferenciaVitrine[]> {
   const client = exigirSupabaseConfigurado();
-  const limiteLinhas = Math.max(40, Math.min(240, limite * 5));
+  const limiteLinhas = Math.max(120, Math.min(1000, limite * 8));
 
   const { data: comRelacoes, error: errJoin } = await client
     .from('conferencias_vitrine')
@@ -387,6 +390,8 @@ export async function registrarContagemDigitadaNoBanco({
   quantidadeDigitada,
   saldoAnterior,
   estoqueMinimo,
+  dataReferencia,
+  criadoEm,
 }: RegistrarContagemDigitadaParams): Promise<{
   conferencia: ConferenciaVitrineRow;
 }> {
@@ -396,6 +401,11 @@ export async function registrarContagemDigitadaNoBanco({
   const anteriorSeguro = Math.max(0, Math.round(saldoAnterior));
   const diferenca = qtdSegura - anteriorSeguro;
   const agoraIso = new Date().toISOString();
+  const criadoEmConferencia =
+    criadoEm ??
+    (dataReferencia
+      ? comporTimestampDataContagemLocal(dataReferencia)
+      : agoraIso);
 
   const { data: conferencia, error: errConf } = await client
     .from('conferencias_vitrine')
@@ -405,6 +415,7 @@ export async function registrarContagemDigitadaNoBanco({
       quantidade_digitada: qtdSegura,
       saldo_anterior: anteriorSeguro,
       diferenca,
+      criado_em: criadoEmConferencia,
     })
     .select('*')
     .single();

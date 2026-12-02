@@ -9,11 +9,15 @@ import type {
 } from '../types/bakery.ts';
 import type { NivelAlertaDb } from '../types/database.ts';
 import {
+  dataLocalIso,
   diaLocalDeIso,
   formatarDataBr,
   formatarDataHoraBr,
   formatarHoraBr,
   formatarRotuloGrupoDataBr,
+  inicioSemanaLocalIso,
+  inicioUltimoMesLocalIso,
+  normalizarDataReferenciaIso,
 } from '../utils/dataLocal.ts';
 
 export const ROTULO_SETOR_VITRINE: Record<CategoriaProdutoVitrine, string> = {
@@ -597,6 +601,7 @@ export interface LinhaConferenciaParaAgrupar {
   unidade: string;
   quantidadeDigitada: number;
   criadoEm: string;
+  dataReferencia?: string;
 }
 
 export interface ItemConferenciaAgrupado {
@@ -610,12 +615,20 @@ export interface HistoricoConferenciaVitrine {
   id: string;
   usuarioId: string;
   criadoEm: string;
+  dataReferencia?: string;
   responsavelNome: string;
   responsavelPapel?: PapelUsuario;
   totalItens: number;
   itens: ItemConferenciaAgrupado[];
   resumoItens: string;
 }
+
+export type FiltroPeriodoConferencias = 'hoje' | '7dias' | 'mes' | 'todas';
+
+export type ContagemPorPeriodoConferencias = Record<
+  FiltroPeriodoConferencias,
+  number
+>;
 
 export type TomSeloPerfilConferencia = 'gestao' | 'balcao';
 
@@ -662,6 +675,7 @@ export function agruparConferenciasPorLote(
     id: string;
     usuarioId: string;
     criadoEm: string;
+    dataReferencia: string;
     tsReferencia: number;
     responsavelNome: string;
     responsavelPapel?: PapelUsuario;
@@ -673,11 +687,15 @@ export function agruparConferenciasPorLote(
 
   for (const linha of ordenadas) {
     const tsLinha = new Date(linha.criadoEm).getTime();
+    const dataLinha = linha.dataReferencia
+      ? diaLocalDeIso(linha.dataReferencia)
+      : diaLocalDeIso(linha.criadoEm);
     const ultimoGrupo = grupos[grupos.length - 1];
 
     const pertenceAoMesmoLote =
       Boolean(ultimoGrupo) &&
       ultimoGrupo.usuarioId === linha.usuarioId &&
+      ultimoGrupo.dataReferencia === dataLinha &&
       Number.isFinite(tsLinha) &&
       Number.isFinite(ultimoGrupo.tsReferencia) &&
       Math.abs(ultimoGrupo.tsReferencia - tsLinha) <=
@@ -697,6 +715,7 @@ export function agruparConferenciasPorLote(
         id: linha.id,
         usuarioId: linha.usuarioId,
         criadoEm: linha.criadoEm,
+        dataReferencia: dataLinha,
         tsReferencia: tsLinha,
         responsavelNome: linha.responsavelNome,
         responsavelPapel: linha.responsavelPapel,
@@ -725,6 +744,7 @@ export function agruparConferenciasPorLote(
       id: g.id,
       usuarioId: g.usuarioId,
       criadoEm: g.criadoEm,
+      dataReferencia: g.dataReferencia,
       responsavelNome: g.responsavelNome,
       ...(g.responsavelPapel ? { responsavelPapel: g.responsavelPapel } : {}),
       totalItens: itensOrdenados.length,
@@ -755,6 +775,117 @@ export function classificarTomPerfilConferencia(
   return 'gestao';
 }
 
+export function obterDataIsoConferencia(
+  conf: Pick<HistoricoConferenciaVitrine, 'criadoEm' | 'dataReferencia'>
+): string {
+  if (conf.dataReferencia && /^\d{4}-\d{2}-\d{2}$/.test(conf.dataReferencia)) {
+    return conf.dataReferencia;
+  }
+  return diaLocalDeIso(conf.criadoEm);
+}
+
+/**
+ * Verifica se uma data YYYY-MM-DD pertence ao filtro de período selecionado.
+ * - 'hoje': exatamente a data local de hoje
+ * - '7dias': últimos 7 dias incluindo hoje [hoje - 6 dias, hoje]
+ * - 'mes': últimos 30 dias incluindo hoje [hoje - 29 dias, hoje]
+ * - 'todas': qualquer data
+ */
+export function dataPertenceAoPeriodoConferencia(
+  dataIso: string,
+  periodo: FiltroPeriodoConferencias,
+  referenciaHoje: Date = new Date()
+): boolean {
+  if (periodo === 'todas') return true;
+
+  const diaYmd = diaLocalDeIso(dataIso);
+  const hojeYmd = dataLocalIso(referenciaHoje);
+
+  if (periodo === 'hoje') {
+    return diaYmd === hojeYmd;
+  }
+
+  if (periodo === '7dias') {
+    const inicio7d = inicioSemanaLocalIso(hojeYmd);
+    return diaYmd >= inicio7d && diaYmd <= hojeYmd;
+  }
+
+  const inicioMes = inicioUltimoMesLocalIso(hojeYmd);
+  return diaYmd >= inicioMes && diaYmd <= hojeYmd;
+}
+
+/**
+ * Filtra conferências pelo período selecionado ('hoje' | '7dias' | 'mes' | 'todas').
+ */
+export function filtrarConferenciasPorPeriodo(
+  conferencias: ReadonlyArray<HistoricoConferenciaVitrine>,
+  periodo: FiltroPeriodoConferencias,
+  referenciaHoje: Date = new Date()
+): HistoricoConferenciaVitrine[] {
+  if (periodo === 'todas') return [...conferencias];
+  return conferencias.filter((conf) =>
+    dataPertenceAoPeriodoConferencia(
+      obterDataIsoConferencia(conf),
+      periodo,
+      referenciaHoje
+    )
+  );
+}
+
+/**
+ * Calcula a quantidade de conferências disponíveis para cada filtro rápido de período.
+ */
+export function contarConferenciasPorPeriodo(
+  conferencias: ReadonlyArray<HistoricoConferenciaVitrine>,
+  referenciaHoje: Date = new Date()
+): ContagemPorPeriodoConferencias {
+  let hoje = 0;
+  let seteDias = 0;
+  let mes = 0;
+
+  for (const conf of conferencias) {
+    const dataIso = obterDataIsoConferencia(conf);
+    if (dataPertenceAoPeriodoConferencia(dataIso, 'hoje', referenciaHoje)) {
+      hoje += 1;
+    }
+    if (dataPertenceAoPeriodoConferencia(dataIso, '7dias', referenciaHoje)) {
+      seteDias += 1;
+    }
+    if (dataPertenceAoPeriodoConferencia(dataIso, 'mes', referenciaHoje)) {
+      mes += 1;
+    }
+  }
+
+  return {
+    hoje,
+    '7dias': seteDias,
+    mes,
+    todas: conferencias.length,
+  };
+}
+
+/**
+ * Garante que, ao salvar uma contagem com data retroativa (ex.: 30/11/2026),
+ * o filtro de período exiba imediatamente a data salva caso o filtro atual não a cubra.
+ */
+export function escolherFiltroPeriodoParaData(
+  filtroAtual: FiltroPeriodoConferencias,
+  dataReferencia: string,
+  referenciaHoje: Date = new Date()
+): FiltroPeriodoConferencias {
+  const diaYmd = normalizarDataReferenciaIso(dataReferencia, referenciaHoje);
+  if (dataPertenceAoPeriodoConferencia(diaYmd, filtroAtual, referenciaHoje)) {
+    return filtroAtual;
+  }
+  if (dataPertenceAoPeriodoConferencia(diaYmd, '7dias', referenciaHoje)) {
+    return '7dias';
+  }
+  if (dataPertenceAoPeriodoConferencia(diaYmd, 'mes', referenciaHoje)) {
+    return 'mes';
+  }
+  return 'todas';
+}
+
 /**
  * Agrupa o histórico de conferências por data em ordem cronológica decrescente
  * ("Hoje, DD/MM/AAAA", "Ontem, DD/MM/AAAA" ou "DD/MM/AAAA", sem travessão)
@@ -762,18 +893,29 @@ export function classificarTomPerfilConferencia(
  */
 export function agruparHistoricoConferenciasPorDia(
   conferencias: ReadonlyArray<HistoricoConferenciaVitrine>,
-  referenciaHoje: Date = new Date()
+  referenciaHoje: Date = new Date(),
+  historicoCompletoParaDelta?: ReadonlyArray<HistoricoConferenciaVitrine>
 ): GrupoConferenciaPorDia[] {
   if (conferencias.length === 0) return [];
 
-  const comIndice = conferencias.map((conf, idx) => ({
+  const baseDelta =
+    historicoCompletoParaDelta && historicoCompletoParaDelta.length > 0
+      ? historicoCompletoParaDelta
+      : conferencias;
+
+  const baseComIndice = baseDelta.map((conf, idx) => ({
     conf,
     idx,
     ts: new Date(conf.criadoEm).getTime(),
   }));
 
   // Ordena do mais antigo ao mais recente para calcular o Delta real por produto
-  const cronologicaAsc = [...comIndice].sort((a, b) => {
+  const cronologicaAsc = [...baseComIndice].sort((a, b) => {
+    const dataA = obterDataIsoConferencia(a.conf);
+    const dataB = obterDataIsoConferencia(b.conf);
+    if (dataA !== dataB) {
+      return dataA.localeCompare(dataB);
+    }
     const aValido = Number.isFinite(a.ts);
     const bValido = Number.isFinite(b.ts);
     if (aValido && bValido && a.ts !== b.ts) {
@@ -816,8 +958,19 @@ export function agruparHistoricoConferenciasPorDia(
     });
   }
 
+  const visiveisComIndice = conferencias.map((conf, idx) => ({
+    conf,
+    idx,
+    ts: new Date(conf.criadoEm).getTime(),
+  }));
+
   // Reordena do mais recente ao mais antigo para exibição agrupada por dia
-  const cronologicaDesc = [...comIndice].sort((a, b) => {
+  const cronologicaDesc = [...visiveisComIndice].sort((a, b) => {
+    const dataA = obterDataIsoConferencia(a.conf);
+    const dataB = obterDataIsoConferencia(b.conf);
+    if (dataA !== dataB) {
+      return dataB.localeCompare(dataA);
+    }
     const aValido = Number.isFinite(a.ts);
     const bValido = Number.isFinite(b.ts);
     if (aValido && bValido && a.ts !== b.ts) {
@@ -833,7 +986,7 @@ export function agruparHistoricoConferenciasPorDia(
     const reg = enriquecidosPorId.get(conf.id);
     if (!reg) continue;
 
-    const dataIso = diaLocalDeIso(conf.criadoEm);
+    const dataIso = obterDataIsoConferencia(conf);
     let grupo = mapaGrupos.get(dataIso);
     if (!grupo) {
       grupo = {

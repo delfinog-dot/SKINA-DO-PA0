@@ -12,7 +12,10 @@ import {
   calcularQuantidadeSugeridaReposicao,
   classificarStatusVitrine,
   classificarTipoReposicao,
+  contarConferenciasPorPeriodo,
   descreverSugestaoAlertaReposicao,
+  escolherFiltroPeriodoParaData,
+  filtrarConferenciasPorPeriodo,
   gerarTextoListaWhatsApp,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
@@ -23,7 +26,13 @@ import {
   validarParametrosEstoqueProduto,
 } from './vitraEngine.ts';
 import { criarEstadoInicial } from '../data/seedData.ts';
-import { formatarDataHoraBr } from '../utils/dataLocal.ts';
+import {
+  comporTimestampDataContagemLocal,
+  diaLocalDeIso,
+  formatarDataContagemConfirmacaoBr,
+  formatarDataHoraBr,
+  formatarRotuloGrupoDataBr,
+} from '../utils/dataLocal.ts';
 
 test('Classificação de status da vitrine distingue critico, atencao e abastecido corretamente', () => {
   // Mínimo 10, Ideal 30 -> faixaAtencao = 10 + ceil(20 * 0.35) = 17
@@ -751,5 +760,261 @@ test('podeGerenciarCatalogoVitrine restringe edição/remoção ao perfil gestao
   assert.equal(
     montarVisaoVitrine(aposRemocao).some((v) => v.id === 'pao-frances'),
     true
+  );
+});
+
+test('Data da contagem escolhida (ex.: 30/11/2026) é preservada no timestamp, confirmação e agrupamento sem trocar pela data de hoje', () => {
+  // Simula hoje = 02/12/2026 às 23:45 (horário noturno propenso a deslocamento UTC)
+  const instanteHojeNoite = new Date(2026, 11, 2, 23, 45, 12);
+
+  // 1) Usuário escolhe 30/11/2026 no input Data da contagem
+  const isoRetroativo = comporTimestampDataContagemLocal(
+    '2026-11-30',
+    instanteHojeNoite
+  );
+  assert.equal(diaLocalDeIso(isoRetroativo), '2026-11-30');
+  assert.equal(
+    formatarDataContagemConfirmacaoBr(
+      '2026-11-30',
+      isoRetroativo,
+      instanteHojeNoite
+    ),
+    '30/11/2026 às 23:45'
+  );
+  assert.equal(
+    formatarRotuloGrupoDataBr('2026-11-30', instanteHojeNoite),
+    '30/11/2026'
+  );
+
+  // 2) Usuário escolhe a própria data de hoje (02/12/2026)
+  const isoHoje = comporTimestampDataContagemLocal(
+    '2026-12-02',
+    instanteHojeNoite
+  );
+  assert.equal(diaLocalDeIso(isoHoje), '2026-12-02');
+  assert.equal(
+    formatarDataContagemConfirmacaoBr('2026-12-02', isoHoje, instanteHojeNoite),
+    'Hoje, 02/12/2026 às 23:45'
+  );
+
+  // 3) Lote salvo com 30/11/2026 agrupa em 30/11/2026 e não em Hoje, 02/12/2026
+  const lotes = agruparConferenciasPorLote([
+    {
+      id: 'conf-30-nov-1',
+      usuarioId: 'u-gestao',
+      responsavelNome: 'Gestão Skina do Pão',
+      responsavelPapel: 'gestao',
+      produtoId: 'pao-frances',
+      produtoNome: 'Pão Francês',
+      unidade: 'un',
+      quantidadeDigitada: 42,
+      criadoEm: isoRetroativo,
+      dataReferencia: '2026-11-30',
+    },
+    {
+      id: 'conf-30-nov-2',
+      usuarioId: 'u-gestao',
+      responsavelNome: 'Gestão Skina do Pão',
+      responsavelPapel: 'gestao',
+      produtoId: 'coxinha-frango',
+      produtoNome: 'Coxinha de Frango',
+      unidade: 'un',
+      quantidadeDigitada: 14,
+      criadoEm: isoRetroativo,
+      dataReferencia: '2026-11-30',
+    },
+  ]);
+
+  assert.equal(lotes.length, 1);
+  assert.equal(lotes[0]?.dataReferencia, '2026-11-30');
+
+  const grupos = agruparHistoricoConferenciasPorDia(lotes, instanteHojeNoite);
+  assert.equal(grupos.length, 1);
+  assert.equal(grupos[0]?.dataIso, '2026-11-30');
+  assert.equal(grupos[0]?.rotuloData, '30/11/2026');
+  assert.equal(grupos[0]?.registros[0]?.horario, '23:45');
+});
+
+test('Filtros de período (Hoje, Últimos 7 dias, Último mês e Todas) filtram contagens, contam lotes e preservam Delta', () => {
+  const referenciaHoje = new Date(2026, 11, 2, 14, 0, 0); // 02/12/2026
+
+  const historico = [
+    {
+      id: 'c-hoje',
+      usuarioId: 'u-balcao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-12-02',
+        new Date(2026, 11, 2, 10, 30, 0)
+      ),
+      dataReferencia: '2026-12-02',
+      responsavelNome: 'Atendimento Balcão',
+      responsavelPapel: 'balcao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão Francês: 25',
+      itens: [
+        {
+          produtoId: 'pao-frances',
+          produtoNome: 'Pão Francês',
+          unidade: 'un',
+          quantidadeDigitada: 25,
+        },
+      ],
+    },
+    {
+      id: 'c-7dias-30nov',
+      usuarioId: 'u-gestao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-11-30',
+        new Date(2026, 10, 30, 18, 0, 0)
+      ),
+      dataReferencia: '2026-11-30',
+      responsavelNome: 'Gestão Skina do Pão',
+      responsavelPapel: 'gestao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão Francês: 40',
+      itens: [
+        {
+          produtoId: 'pao-frances',
+          produtoNome: 'Pão Francês',
+          unidade: 'un',
+          quantidadeDigitada: 40,
+        },
+      ],
+    },
+    {
+      id: 'c-7dias-limite',
+      usuarioId: 'u-balcao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-11-26',
+        new Date(2026, 10, 26, 8, 15, 0)
+      ),
+      dataReferencia: '2026-11-26',
+      responsavelNome: 'Atendimento Balcão',
+      responsavelPapel: 'balcao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão Francês: 30',
+      itens: [
+        {
+          produtoId: 'pao-frances',
+          produtoNome: 'Pão Francês',
+          unidade: 'un',
+          quantidadeDigitada: 30,
+        },
+      ],
+    },
+    {
+      id: 'c-mes-10nov',
+      usuarioId: 'u-gestao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-11-10',
+        new Date(2026, 10, 10, 9, 0, 0)
+      ),
+      dataReferencia: '2026-11-10',
+      responsavelNome: 'Gestão Skina do Pão',
+      responsavelPapel: 'gestao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão Francês: 50',
+      itens: [
+        {
+          produtoId: 'pao-frances',
+          produtoNome: 'Pão Francês',
+          unidade: 'un',
+          quantidadeDigitada: 50,
+        },
+      ],
+    },
+    {
+      id: 'c-antiga-outubro',
+      usuarioId: 'u-gestao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-10-15',
+        new Date(2026, 9, 15, 7, 30, 0)
+      ),
+      dataReferencia: '2026-10-15',
+      responsavelNome: 'Gestão Skina do Pão',
+      responsavelPapel: 'gestao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão Francês: 60',
+      itens: [
+        {
+          produtoId: 'pao-frances',
+          produtoNome: 'Pão Francês',
+          unidade: 'un',
+          quantidadeDigitada: 60,
+        },
+      ],
+    },
+  ];
+
+  const contadores = contarConferenciasPorPeriodo(historico, referenciaHoje);
+  assert.deepEqual(contadores, {
+    hoje: 1,
+    '7dias': 3,
+    mes: 4,
+    todas: 5,
+  });
+
+  assert.deepEqual(
+    filtrarConferenciasPorPeriodo(historico, 'hoje', referenciaHoje).map(
+      (c) => c.id
+    ),
+    ['c-hoje']
+  );
+  assert.deepEqual(
+    filtrarConferenciasPorPeriodo(historico, '7dias', referenciaHoje).map(
+      (c) => c.id
+    ),
+    ['c-hoje', 'c-7dias-30nov', 'c-7dias-limite']
+  );
+  assert.deepEqual(
+    filtrarConferenciasPorPeriodo(historico, 'mes', referenciaHoje).map(
+      (c) => c.id
+    ),
+    ['c-hoje', 'c-7dias-30nov', 'c-7dias-limite', 'c-mes-10nov']
+  );
+  assert.deepEqual(
+    filtrarConferenciasPorPeriodo(historico, 'todas', referenciaHoje).map(
+      (c) => c.id
+    ),
+    [
+      'c-hoje',
+      'c-7dias-30nov',
+      'c-7dias-limite',
+      'c-mes-10nov',
+      'c-antiga-outubro',
+    ]
+  );
+
+  // Mesmo filtrando por "Hoje", o Delta compara com a contagem anterior (40 -> 25 = -15)
+  const filtradasHoje = filtrarConferenciasPorPeriodo(
+    historico,
+    'hoje',
+    referenciaHoje
+  );
+  const gruposHoje = agruparHistoricoConferenciasPorDia(
+    filtradasHoje,
+    referenciaHoje,
+    historico
+  );
+  assert.equal(gruposHoje.length, 1);
+  assert.equal(gruposHoje[0]?.rotuloData, 'Hoje, 02/12/2026');
+  assert.equal(gruposHoje[0]?.registros[0]?.itens[0]?.variacao, -15);
+
+  // Ajuste automático de período quando o usuário salva contagem retroativa estando em "Hoje"
+  assert.equal(
+    escolherFiltroPeriodoParaData('hoje', '2026-12-02', referenciaHoje),
+    'hoje'
+  );
+  assert.equal(
+    escolherFiltroPeriodoParaData('hoje', '2026-11-30', referenciaHoje),
+    '7dias'
+  );
+  assert.equal(
+    escolherFiltroPeriodoParaData('7dias', '2026-11-10', referenciaHoje),
+    'mes'
+  );
+  assert.equal(
+    escolherFiltroPeriodoParaData('mes', '2026-10-15', referenciaHoje),
+    'todas'
   );
 });
