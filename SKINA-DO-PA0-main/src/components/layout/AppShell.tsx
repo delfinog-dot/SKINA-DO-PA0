@@ -139,10 +139,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       : 'Ativar notificações no celular';
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F2E9DF] text-[#2C1E18]">
+    <div className="min-h-screen min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#F2E9DF] text-[#2C1E18]">
       {/* Cabeçalho Cacau/Espresso (#4A3228) com Safe Area do iPhone e controles compactos */}
       <div className="sticky top-0 z-30 w-full max-w-full">
-        <header className="w-full max-w-full border-b border-[#3D281E] bg-[#4A3228] pb-2.5 pt-[calc(env(safe-area-inset-top)+0.75rem)] text-[#FAF4EC] shadow-vitra">
+        <header className="w-full max-w-full border-b border-[#3D281E] bg-[#4A3228] pb-2.5 pl-[max(0px,env(safe-area-inset-left))] pr-[max(0px,env(safe-area-inset-right))] pt-[calc(env(safe-area-inset-top)+0.75rem)] text-[#FAF4EC] shadow-vitra">
         <div className="mx-auto flex min-h-[44px] w-full max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
           {/* Zona 1: Marca Vitra + ponto sutil de atividade quando online */}
           <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-initial">
@@ -304,7 +304,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Conteúdo Principal */}
-      <main className="mx-auto w-full max-w-6xl overflow-x-hidden space-y-4 px-4 pb-[calc(env(safe-area-inset-bottom)+6rem)] pt-4 sm:px-6 sm:pt-5 md:pb-8">
+      <main className="mx-auto w-full max-w-6xl overflow-x-hidden space-y-4 px-4 pb-[calc(env(safe-area-inset-bottom)+6.25rem)] pt-4 sm:px-6 sm:pt-5 md:pb-8">
         {/* Painel de Reposição enxuto em 2 filas com listas divide-y e até 1 badge por item */}
         {totalAlertas > 0 &&
           (abaAtiva === 'vitrine' ? (
@@ -374,7 +374,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 id="queues-reposicao-panel"
                 className={`${
                   painelAlertasExpandidoMobile ? 'mt-3 grid' : 'hidden'
-                } w-full max-w-full min-w-0 grid-cols-1 gap-3 md:mt-3 md:grid md:grid-cols-2`}
+                } max-h-[75dvh] w-full max-w-full min-w-0 grid-cols-1 gap-3 overflow-y-auto overscroll-contain md:mt-3 md:grid md:max-h-none md:grid-cols-2 md:overflow-visible`}
               >
                 {/* Fila 1: Retirar para Vitrine */}
                 <div
@@ -642,9 +642,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={limparToast}
               aria-label="Fechar aviso"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg hover:bg-black/5"
+              className="-mr-2 flex min-h-[44px] min-w-[44px] shrink-0 touch-manipulation items-center justify-center rounded-lg hover:bg-black/5"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         )}
@@ -658,17 +658,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-notif-titulo"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2C1E18]/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] items-center justify-center overflow-hidden bg-[#2C1E18]/50 p-4 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-xs"
         >
-          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-5 shadow-vitra-lg">
+          <div className="max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto overscroll-contain rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-vitra-lg">
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCE8E4] text-[#B53A22]">
                   <Lock className="h-5 w-5" />
                 </div>
                 <h2
                   id="modal-notif-titulo"
-                  className="text-base font-bold text-[#2C1E18]"
+                  className="min-w-0 break-words text-base font-bold text-[#2C1E18]"
                 >
                   Notificações bloqueadas
                 </h2>
@@ -677,7 +677,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={fecharModalNotificacaoBloqueada}
                 aria-label="Fechar janela"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6E584C] hover:bg-[#EDE0D1]"
+                className="flex min-h-[44px] min-w-[44px] shrink-0 touch-manipulation items-center justify-center rounded-xl text-[#6E584C] hover:bg-[#EDE0D1]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -705,7 +705,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <nav
         aria-label="Navegação móvel"
         data-testid="mobile-bottom-nav"
-        className="fixed bottom-0 inset-x-0 z-40 w-full max-w-full border-t border-[#3D281E] bg-[#4A3228] pb-[env(safe-area-inset-bottom)] text-[#FAF4EC] shadow-vitra md:hidden"
+        className="fixed bottom-0 inset-x-0 z-40 w-full max-w-full border-t border-[#3D281E] bg-[#4A3228] pb-[max(0.25rem,env(safe-area-inset-bottom))] pl-[max(0px,env(safe-area-inset-left))] pr-[max(0px,env(safe-area-inset-right))] text-[#FAF4EC] shadow-vitra md:hidden"
       >
         <div className="mx-auto flex h-16 w-full max-w-lg items-center justify-between gap-2 px-4">
           {abasPermitidas.map((aba) => {

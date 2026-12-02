@@ -28,11 +28,18 @@
     box-sizing: border-box;
   }
 
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
   html,
   body,
   #root {
     width: 100%;
     max-width: 100%;
+    min-height: 100%;
+    min-height: 100dvh;
     overflow-x: hidden;
   }
 
@@ -59,6 +66,43 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Evita auto-zoom no iOS Safari / Android Chrome ao tocar em campos de formulário */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+
+  /* Normaliza largura e altura intrínseca de <input type="date"> no iOS WebKit */
+  input[type="date"] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    line-height: 1.25;
+  }
+
+  input[type="date"]::-webkit-date-and-time-value {
+    text-align: left;
+    min-height: 1.25em;
+    margin: 0;
+  }
+
+  input[type="date"]::-webkit-datetime-edit {
+    padding: 0;
+    min-width: 0;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    margin: 0;
+    padding: 0.25rem;
+    cursor: pointer;
   }
 }
 

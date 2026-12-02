@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   History,
   Loader2,
@@ -194,7 +195,7 @@ export function InventarioDiarioView() {
         >
           {/* Data e Turno */}
           <div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-3 overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 shadow-vitra sm:grid-cols-2">
-            <div className="min-w-0">
+            <div className="w-full max-w-full min-w-0">
               <label
                 htmlFor="cnt-data"
                 className="mb-1 block text-xs font-semibold text-[#4A3228]"
@@ -208,29 +209,35 @@ export function InventarioDiarioView() {
                 disabled={salvandoContagemLote}
                 value={dataReferencia}
                 onChange={(e) => setDataReferencia(e.target.value)}
-                className="block h-11 min-h-[44px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-semibold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
+                className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3.5 text-base font-semibold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
               />
             </div>
 
-            <div className="min-w-0">
+            <div className="w-full max-w-full min-w-0">
               <label
                 htmlFor="cnt-turno"
                 className="mb-1 block text-xs font-semibold text-[#4A3228]"
               >
                 Momento da contagem
               </label>
-              <select
-                id="cnt-turno"
-                data-testid="cnt-turno-select"
-                disabled={salvandoContagemLote}
-                value={turno}
-                onChange={(e) => setTurno(e.target.value as TurnoContagem)}
-                className="block h-11 min-h-[44px] w-full max-w-full min-w-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-medium text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
-              >
-                <option value="abertura">Abertura</option>
-                <option value="troca_turno">Troca de Turno</option>
-                <option value="fechamento">Fechamento</option>
-              </select>
+              <div className="relative w-full max-w-full min-w-0">
+                <select
+                  id="cnt-turno"
+                  data-testid="cnt-turno-select"
+                  disabled={salvandoContagemLote}
+                  value={turno}
+                  onChange={(e) => setTurno(e.target.value as TurnoContagem)}
+                  className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] pl-3.5 pr-10 text-base font-medium text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
+                >
+                  <option value="abertura">Abertura</option>
+                  <option value="troca_turno">Troca de Turno</option>
+                  <option value="fechamento">Fechamento</option>
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6E584C]"
+                />
+              </div>
             </div>
           </div>
 
@@ -346,7 +353,7 @@ export function InventarioDiarioView() {
                           [produto.id]: e.target.value,
                         }))
                       }
-                      className="h-11 min-h-[44px] w-24 shrink-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-center text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:w-28 md:text-lg"
+                      className="h-12 min-h-[48px] w-24 shrink-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-center text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:w-28 md:text-lg"
                     />
                   </div>
                 </div>
@@ -448,7 +455,7 @@ export function InventarioDiarioView() {
                 aria-selected={ativo}
                 data-testid={`filtro-periodo-${opcao.id}`}
                 onClick={() => setFiltroPeriodo(opcao.id)}
-                className={`inline-flex min-h-[44px] min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold tabular-nums transition-colors ${
+                className={`inline-flex min-h-[44px] min-w-0 flex-1 basis-[calc(50%-0.25rem)] touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold tabular-nums transition-colors sm:flex-initial sm:basis-auto sm:px-3 ${
                   ativo
                     ? 'border-[#3D281E] bg-[#4A3228] text-[#FAF4EC] shadow-vitra'
                     : 'border-[#DFD2C2] bg-[#F5ECE2] text-[#4A3228] hover:bg-[#EDE0D1] hover:text-[#2C1E18]'

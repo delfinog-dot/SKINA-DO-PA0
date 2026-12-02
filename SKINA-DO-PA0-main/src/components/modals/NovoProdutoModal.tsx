@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Loader2, PackagePlus, Pencil, Trash2, X } from 'lucide-react';
+import { ChevronDown, Loader2, PackagePlus, Pencil, Trash2, X } from 'lucide-react';
 import type { NovoProdutoManualParams } from '../../context/BakeryContext.tsx';
 import type {
   CategoriaProdutoVitrine,
@@ -148,15 +148,30 @@ export function NovoProdutoModal({
     }
   };
 
+  const handleCampoFocusCapture = (
+    e: React.FocusEvent<HTMLFormElement>
+  ) => {
+    const alvo = e.target;
+    if (
+      alvo instanceof HTMLInputElement ||
+      alvo instanceof HTMLSelectElement ||
+      alvo instanceof HTMLTextAreaElement
+    ) {
+      window.setTimeout(() => {
+        alvo.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }, 120);
+    }
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="novo-produto-titulo"
       data-testid="novo-produto-modal"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#2C1E18]/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-full items-end justify-center overflow-hidden bg-[#2C1E18]/55 p-0 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-xs sm:items-center sm:p-4"
     >
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 shadow-vitra-lg sm:rounded-2xl sm:p-6">
+      <div className="max-h-[90dvh] w-full max-w-xl overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-vitra-lg sm:rounded-2xl sm:p-6">
         <div className="flex items-start justify-between gap-3 border-b border-[#DFD2C2] pb-3.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#4A3228] text-[#FAF4EC]">
@@ -187,13 +202,17 @@ export function NovoProdutoModal({
                 ? 'Fechar edição de produto'
                 : 'Fechar cadastro de produto'
             }
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#6E584C] hover:bg-[#EDE0D1]"
+            className="flex min-h-[44px] min-w-[44px] shrink-0 touch-manipulation items-center justify-center rounded-xl text-[#6E584C] hover:bg-[#EDE0D1]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          onFocusCapture={handleCampoFocusCapture}
+          className="mt-4 min-w-0 space-y-4"
+        >
           {erro && (
             <div
               role="alert"
@@ -204,8 +223,8 @@ export function NovoProdutoModal({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="sm:col-span-2">
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="min-w-0 sm:col-span-2">
               <label
                 htmlFor="np-nome"
                 className="mb-1 block text-xs font-semibold text-[#4A3228]"
@@ -221,88 +240,108 @@ export function NovoProdutoModal({
                 value={nome}
                 onChange={(e) => setNome(e.target.value)}
                 placeholder="Ex.: Empada de Frango"
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3.5 text-sm font-medium text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
+                className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3.5 text-base font-medium text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="np-categoria"
                 className="mb-1 block text-xs font-semibold text-[#4A3228]"
               >
                 Setor
               </label>
-              <select
-                id="np-categoria"
-                data-testid="novo-produto-categoria-select"
-                disabled={salvando}
-                value={categoria}
-                onChange={(e) => {
-                  const val = e.target.value as CategoriaProdutoVitrine;
-                  setCategoria(val);
-                  if (val === 'salgados') {
-                    setOrigemProduto('terceirizado');
-                    setUnidade('un');
-                  } else if (val === 'bebidas') {
-                    setOrigemProduto('revenda');
-                    setUnidade('un');
-                  } else {
-                    setOrigemProduto('producao_propria');
-                    setUnidade('un');
-                  }
-                }}
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-sm font-medium text-[#2C1E18]"
-              >
-                <option value="forno">Panificação & Forno</option>
-                <option value="salgados">Salgados (Terceirizado)</option>
-                <option value="confeitaria">Confeitaria & Bolos</option>
-                <option value="bebidas">Bebidas</option>
-                <option value="subprodutos">Outros</option>
-              </select>
+              <div className="relative w-full max-w-full min-w-0">
+                <select
+                  id="np-categoria"
+                  data-testid="novo-produto-categoria-select"
+                  disabled={salvando}
+                  value={categoria}
+                  onChange={(e) => {
+                    const val = e.target.value as CategoriaProdutoVitrine;
+                    setCategoria(val);
+                    if (val === 'salgados') {
+                      setOrigemProduto('terceirizado');
+                      setUnidade('un');
+                    } else if (val === 'bebidas') {
+                      setOrigemProduto('revenda');
+                      setUnidade('un');
+                    } else {
+                      setOrigemProduto('producao_propria');
+                      setUnidade('un');
+                    }
+                  }}
+                  className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] pl-3.5 pr-10 text-base font-medium text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
+                >
+                  <option value="forno">Panificação & Forno</option>
+                  <option value="salgados">Salgados (Terceirizado)</option>
+                  <option value="confeitaria">Confeitaria & Bolos</option>
+                  <option value="bebidas">Bebidas</option>
+                  <option value="subprodutos">Outros</option>
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6E584C]"
+                />
+              </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="np-origem"
                 className="mb-1 block text-xs font-semibold text-[#4A3228]"
               >
                 Origem
               </label>
-              <select
-                id="np-origem"
-                disabled={salvando || categoria === 'salgados'}
-                value={categoria === 'salgados' ? 'terceirizado' : origemProduto}
-                onChange={(e) =>
-                  setOrigemProduto(e.target.value as OrigemProdutoDb)
-                }
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-sm font-medium text-[#2C1E18] disabled:opacity-65"
-              >
-                <option value="producao_propria">Produção Própria</option>
-                <option value="terceirizado">Terceirizado</option>
-                <option value="revenda">Revenda</option>
-              </select>
+              <div className="relative w-full max-w-full min-w-0">
+                <select
+                  id="np-origem"
+                  disabled={salvando || categoria === 'salgados'}
+                  value={
+                    categoria === 'salgados' ? 'terceirizado' : origemProduto
+                  }
+                  onChange={(e) =>
+                    setOrigemProduto(e.target.value as OrigemProdutoDb)
+                  }
+                  className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] pl-3.5 pr-10 text-base font-medium text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-65"
+                >
+                  <option value="producao_propria">Produção Própria</option>
+                  <option value="terceirizado">Terceirizado</option>
+                  <option value="revenda">Revenda</option>
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6E584C]"
+                />
+              </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="np-unidade"
                 className="mb-1 block text-xs font-semibold text-[#4A3228]"
               >
                 Unidade
               </label>
-              <select
-                id="np-unidade"
-                disabled={salvando}
-                value={unidade}
-                onChange={(e) => setUnidade(e.target.value as UnidadeVitrine)}
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-sm font-medium text-[#2C1E18]"
-              >
-                <option value="un">Unidade (un)</option>
-                <option value="bdj">Bandeja (bdj)</option>
-              </select>
+              <div className="relative w-full max-w-full min-w-0">
+                <select
+                  id="np-unidade"
+                  disabled={salvando}
+                  value={unidade}
+                  onChange={(e) => setUnidade(e.target.value as UnidadeVitrine)}
+                  className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] pl-3.5 pr-10 text-base font-medium text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
+                >
+                  <option value="un">Unidade (un)</option>
+                  <option value="bdj">Bandeja (bdj)</option>
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6E584C]"
+                />
+              </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="np-codigo-pdv"
                 className="mb-1 block text-xs font-semibold text-[#4A3228]"
@@ -317,16 +356,16 @@ export function NovoProdutoModal({
                 value={codigoPdv}
                 onChange={(e) => setCodigoPdv(e.target.value)}
                 placeholder="Ex.: 405"
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3.5 text-sm font-semibold tabular-nums text-[#2C1E18]"
+                className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3.5 text-base font-semibold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div>
+          <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="min-w-0">
               <label
                 htmlFor="np-saldo"
-                className="mb-1 block text-xs font-semibold text-[#4A3228]"
+                className="mb-1 block truncate text-xs font-semibold text-[#4A3228]"
               >
                 Saldo atual
               </label>
@@ -335,19 +374,20 @@ export function NovoProdutoModal({
                 data-testid="novo-produto-saldo-input"
                 type="number"
                 inputMode="numeric"
+                pattern="[0-9]*"
                 min="0"
                 required
                 disabled={salvando}
                 value={saldoInicial}
                 onChange={(e) => setSaldoInicial(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18]"
+                className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="np-minimo"
-                className="mb-1 block text-xs font-semibold text-[#4A3228]"
+                className="mb-1 block truncate text-xs font-semibold text-[#4A3228]"
               >
                 Mínimo (alerta)
               </label>
@@ -356,19 +396,20 @@ export function NovoProdutoModal({
                 data-testid="novo-produto-minimo-input"
                 type="number"
                 inputMode="numeric"
+                pattern="[0-9]*"
                 min="0"
                 required
                 disabled={salvando}
                 value={estoqueMinimo}
                 onChange={(e) => setEstoqueMinimo(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18]"
+                className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="np-ideal"
-                className="mb-1 block text-xs font-semibold text-[#4A3228]"
+                className="mb-1 block truncate text-xs font-semibold text-[#4A3228]"
               >
                 Meta ideal
               </label>
@@ -377,32 +418,34 @@ export function NovoProdutoModal({
                 data-testid="novo-produto-ideal-input"
                 type="number"
                 inputMode="numeric"
+                pattern="[0-9]*"
                 min="1"
                 required
                 disabled={salvando}
                 value={estoqueIdeal}
                 onChange={(e) => setEstoqueIdeal(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18]"
+                className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="np-cap"
-                className="mb-1 block text-xs font-semibold text-[#4A3228]"
+                className="mb-1 block truncate text-xs font-semibold text-[#4A3228]"
               >
-                Capacidade bandeja
+                Cap. bandeja
               </label>
               <input
                 id="np-cap"
                 type="number"
                 inputMode="numeric"
+                pattern="[0-9]*"
                 min="1"
                 required
                 disabled={salvando}
                 value={capacidadeBandeja}
                 onChange={(e) => setCapacidadeBandeja(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18]"
+                className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
               />
             </div>
           </div>
@@ -439,7 +482,7 @@ export function NovoProdutoModal({
                 type="submit"
                 disabled={salvando}
                 data-testid="novo-produto-submit-btn"
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#4A3228] px-5 text-xs font-semibold text-[#FAF4EC] hover:bg-[#3D281E] disabled:opacity-55 sm:w-auto"
+                className="flex min-h-[48px] w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#4A3228] px-5 text-xs font-semibold text-[#FAF4EC] hover:bg-[#3D281E] disabled:opacity-55 sm:min-h-[44px] sm:w-auto"
               >
                 {salvando ? (
                   <Loader2 className="h-4 w-4 shrink-0 animate-spin" />

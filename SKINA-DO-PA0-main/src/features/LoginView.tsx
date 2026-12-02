@@ -105,7 +105,7 @@ export function LoginView() {
   return (
     <div
       data-testid="login-view"
-      className="flex min-h-screen flex-col items-center justify-center overflow-x-hidden bg-[#F2E9DF] px-4 py-8 text-[#2C1E18] sm:px-6"
+      className="flex min-h-screen min-h-[100dvh] w-full max-w-full flex-col items-center justify-center overflow-x-hidden bg-[#F2E9DF] px-4 pb-[calc(env(safe-area-inset-bottom)+2rem)] pt-[calc(env(safe-area-inset-top)+2rem)] text-[#2C1E18] sm:px-6"
     >
       {!online && (
         <div
@@ -204,7 +204,7 @@ export function LoginView() {
                     if (erro) setErro(null);
                   }}
                   required
-                  className="min-h-[48px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-4 text-sm font-medium text-[#2C1E18] placeholder:text-[#9A8577] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:text-base"
+                  className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-4 text-base font-medium text-[#2C1E18] placeholder:text-[#9A8577] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
               </div>
 
@@ -230,7 +230,7 @@ export function LoginView() {
                       if (erro) setErro(null);
                     }}
                     required
-                    className="min-h-[48px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] pl-4 pr-12 text-sm font-medium text-[#2C1E18] placeholder:text-[#9A8577] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:text-base"
+                    className="block h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] pl-4 pr-12 text-base font-medium text-[#2C1E18] placeholder:text-[#9A8577] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                   />
                   <button
                     type="button"
