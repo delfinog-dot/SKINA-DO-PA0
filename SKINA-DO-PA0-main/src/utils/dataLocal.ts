@@ -68,6 +68,16 @@ export function normalizarDataReferenciaIso(
   return dataLocalIso(referenciaHoje);
 }
 
+/** Indica se a data YYYY-MM-DD escolhida é posterior ao dia local de hoje. */
+export function dataEhFutura(
+  dataYmd: string,
+  referenciaHoje: Date = new Date()
+): boolean {
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(dataYmd) && dataYmd > dataLocalIso(referenciaHoje)
+  );
+}
+
 /**
  * Compõe um timestamp ISO (UTC) preservando exatamente o dia local escolhido (YYYY-MM-DD)
  * combinado com o horário local da gravação (HH:mm:ss.sss), evitando substituir a data

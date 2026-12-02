@@ -52,7 +52,12 @@ function limparTimerAutoReload(): void {
 
 function usuarioInteragindoComFormulario(): boolean {
   if (typeof document === 'undefined') return false;
-  if (document.querySelector('[role="dialog"]')) {
+  // Modal aberto ou contagem em lote em preenchimento: nunca recarregar sozinho
+  // (evita perder números digitados); o operador usa o botão Atualizar.
+  if (
+    document.querySelector('[role="dialog"]') ||
+    document.querySelector('[data-testid="contagem-form"]')
+  ) {
     return true;
   }
   const el = document.activeElement;
@@ -133,10 +138,6 @@ export async function verificarAtualizacaoServiceWorker(): Promise<void> {
   try {
     const resposta = await fetch(swScriptUrlAtual, {
       cache: 'no-store',
-      headers: {
-        cache: 'no-store',
-        'cache-control': 'no-cache, no-store, must-revalidate',
-      },
     });
 
     if (resposta.status === 200) {

@@ -410,5 +410,16 @@ BEGIN
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.alertas_reposicao;
   END IF;
+
+  -- O front assina postgres_changes em conferencias_vitrine (hist\u00f3rico em tempo real)
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'conferencias_vitrine'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.conferencias_vitrine;
+  END IF;
 END
 $$;

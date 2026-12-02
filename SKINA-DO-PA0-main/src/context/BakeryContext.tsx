@@ -62,6 +62,7 @@ import {
 } from '../domain/vitraEngine.ts';
 import {
   comporTimestampDataContagemLocal,
+  dataEhFutura,
   dataLocalIso,
   formatarDataBr,
   normalizarDataReferenciaIso,
@@ -878,6 +879,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    saldosTempoRealRecentesRef.current.clear();
+    alertasLocaisRecentesRef.current.clear();
+    alertasRemotosRecentesRef.current.clear();
+    setToast(null);
+    setAlertaTempoRealDestaqueId(null);
+    setProdutosEmOperacao({});
     setPerfilAtivo(null);
     setAbaAtiva('vitrine');
     setUltimasConferencias([]);
@@ -1627,6 +1634,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       }
 
       const atual = estadoRef.current;
+      if (dataEhFutura(params.dataReferencia)) {
+        const msgFutura =
+          'A data da contagem não pode ser posterior a hoje. Escolha hoje ou uma data anterior.';
+        notificar('erro', msgFutura);
+        return { ok: false, erro: msgFutura };
+      }
       const dataContagemIso = normalizarDataReferenciaIso(
         params.dataReferencia
       );

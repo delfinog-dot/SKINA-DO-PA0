@@ -206,6 +206,7 @@ export function InventarioDiarioView() {
                 id="cnt-data"
                 type="date"
                 required
+                max={dataLocalIso()}
                 disabled={salvandoContagemLote}
                 value={dataReferencia}
                 onChange={(e) => setDataReferencia(e.target.value)}

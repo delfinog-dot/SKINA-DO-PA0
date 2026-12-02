@@ -27,6 +27,7 @@ import {
 } from './vitraEngine.ts';
 import { criarEstadoInicial } from '../data/seedData.ts';
 import {
+  dataEhFutura,
   comporTimestampDataContagemLocal,
   diaLocalDeIso,
   formatarDataContagemConfirmacaoBr,
@@ -1017,4 +1018,13 @@ test('Filtros de período (Hoje, Últimos 7 dias, Último mês e Todas) filtram 
     escolherFiltroPeriodoParaData('mes', '2026-10-15', referenciaHoje),
     'todas'
   );
+});
+
+test('dataEhFutura bloqueia datas de contagem posteriores a hoje e aceita hoje e passado', () => {
+  const ref = new Date(2026, 11, 2, 23, 30, 0);
+  assert.equal(dataEhFutura('2026-12-03', ref), true);
+  assert.equal(dataEhFutura('2027-01-01', ref), true);
+  assert.equal(dataEhFutura('2026-12-02', ref), false);
+  assert.equal(dataEhFutura('2026-11-30', ref), false);
+  assert.equal(dataEhFutura('', ref), false);
 });
