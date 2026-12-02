@@ -1,5 +1,5 @@
 import { BakeryProvider, useBakery } from './context/BakeryContext.tsx';
-import { AppShell } from './components/layout/AppShell.tsx';
+import { AppShell, PwaUpdateBanner } from './components/layout/AppShell.tsx';
 import { LoginView } from './features/LoginView.tsx';
 import { VitrineDashboardView } from './features/VitrineDashboardView.tsx';
 import { InventarioDiarioView } from './features/InventarioDiarioView.tsx';
@@ -8,7 +8,14 @@ function BakeryRouter() {
   const { perfilAtivo, abaAtiva } = useBakery();
 
   if (!perfilAtivo) {
-    return <LoginView />;
+    return (
+      <>
+        <div className="sticky top-0 z-30 w-full max-w-full">
+          <PwaUpdateBanner comSafeAreaTopo />
+        </div>
+        <LoginView />
+      </>
+    );
   }
 
   return (

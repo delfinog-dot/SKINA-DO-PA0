@@ -13,6 +13,7 @@ import {
   Lock,
   LogOut,
   PackagePlus,
+  RefreshCw,
   ShoppingBag,
   Store,
   Volume2,
@@ -27,6 +28,46 @@ import {
 import type { AbaSistema } from '../../context/BakeryContext.tsx';
 import { NOME_CLIENTE_LOJA, NOME_SISTEMA } from '../../data/seedData.ts';
 import { descreverSugestaoAlertaReposicao } from '../../domain/vitraEngine.ts';
+import { usePwaUpdate } from '../../pwa/pwaUpdate.ts';
+
+export function PwaUpdateBanner({ comSafeAreaTopo = false }: { comSafeAreaTopo?: boolean }) {
+  const { novaVersaoDisponivel, atualizando, atualizarAgora } = usePwaUpdate();
+
+  if (!novaVersaoDisponivel) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="pwa-update-banner"
+      className={`w-full max-w-full border-b border-[#3D281E] bg-[#2C1E18] px-4 pb-2 text-[#FAF4EC] ${
+        comSafeAreaTopo
+          ? 'pt-[calc(env(safe-area-inset-top)+0.5rem)]'
+          : 'pt-2'
+      }`}
+    >
+      <div className="mx-auto flex w-full max-w-6xl min-w-0 items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2 text-xs font-semibold sm:text-sm">
+          <RefreshCw
+            className={`h-4 w-4 shrink-0 text-[#E39A81] ${
+              atualizando ? 'animate-spin' : ''
+            }`}
+          />
+          <span className="min-w-0 break-words">Nova versão disponível</span>
+        </div>
+        <button
+          type="button"
+          onClick={atualizarAgora}
+          disabled={atualizando}
+          data-testid="pwa-update-btn"
+          className="inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center rounded-xl bg-[#C86D51] px-4 py-2 text-xs font-bold text-[#FAF4EC] transition-colors hover:bg-[#B35A3E] active:bg-[#9A4B32] disabled:opacity-70"
+        >
+          Atualizar
+        </button>
+      </div>
+    </div>
+  );
+}
 
 const ABAS_CONFIG: Record<
   AbaSistema,
@@ -100,7 +141,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F2E9DF] text-[#2C1E18]">
       {/* Cabeçalho Cacau/Espresso (#4A3228) com Safe Area do iPhone e controles compactos */}
-      <header className="sticky top-0 z-30 w-full max-w-full border-b border-[#3D281E] bg-[#4A3228] pb-2.5 pt-[calc(env(safe-area-inset-top)+0.75rem)] text-[#FAF4EC] shadow-vitra">
+      <div className="sticky top-0 z-30 w-full max-w-full">
+        <header className="w-full max-w-full border-b border-[#3D281E] bg-[#4A3228] pb-2.5 pt-[calc(env(safe-area-inset-top)+0.75rem)] text-[#FAF4EC] shadow-vitra">
         <div className="mx-auto flex min-h-[44px] w-full max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
           {/* Zona 1: Marca Vitra + ponto sutil de atividade quando online */}
           <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-initial">
@@ -242,8 +284,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span className="whitespace-nowrap">Sair</span>
             </button>
           </div>
-        </div>
-      </header>
+          </div>
+        </header>
+        <PwaUpdateBanner />
+      </div>
 
       {/* Banner exibido exclusivamente quando ficar offline */}
       {semConexaoSincronizacao && (
