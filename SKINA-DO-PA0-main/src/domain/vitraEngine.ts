@@ -7,8 +7,14 @@ import type {
   RegistroInventarioDiario,
   StatusVitrine,
   TipoAcaoReposicao,
+  UnidadeVitrine,
 } from '../types/bakery.ts';
-import type { NivelAlertaDb } from '../types/database.ts';
+import type {
+  CategoriaProdutoDb,
+  NivelAlertaDb,
+  OrigemProdutoDb,
+  UnidadeControleDb,
+} from '../types/database.ts';
 import {
   dataLocalIso,
   diaLocalDeIso,
@@ -334,6 +340,144 @@ export interface ValidacaoParametrosEstoque {
 export const MENSAGEM_MINIMO_MENOR_QUE_META =
   'O estoque mínimo deve ser menor que a meta ideal';
 
+export const MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA =
+  'A capacidade da bandeja deve ser um número inteiro maior ou igual a 1.';
+
+export type SetorProdutoVitrine = CategoriaProdutoVitrine | CategoriaProdutoDb;
+
+export const ROTULO_ORIGEM_PRODUTO: Record<OrigemProdutoDb, string> = {
+  producao_propria: 'Produção Própria',
+  terceirizado: 'Terceirizado',
+  revenda: 'Revenda',
+};
+
+/**
+ * Sincroniza automaticamente a origem operacional a partir do setor escolhido:
+ * - Salgados -> 'terceirizado'
+ * - Bebidas / Frios -> 'revenda'
+ * - Pães/Padaria, Doces/Bolos e demais setores -> 'producao_propria'
+ */
+export function obterOrigemPadraoPorSetor(
+  setor: SetorProdutoVitrine
+): OrigemProdutoDb {
+  if (setor === 'salgados' || setor === 'salgados_terceirizados') {
+    return 'terceirizado';
+  }
+  if (setor === 'bebidas' || setor === 'frios') {
+    return 'revenda';
+  }
+  return 'producao_propria';
+}
+
+/**
+ * Regra explícita de domínio: Bandeja (bdj) e Cap. bandeja são exclusivos
+ * para produtos do setor de Pães / Padaria ('forno' | 'panificacao') com
+ * origem em Produção Própria ('producao_propria').
+ */
+export function permiteBandejaProducaoPaes(
+  setor?: SetorProdutoVitrine | null,
+  origem?: OrigemProdutoDb | null
+): boolean {
+  return (
+    (setor === 'forno' || setor === 'panificacao') &&
+    origem === 'producao_propria'
+  );
+}
+
+/**
+ * Retorna as opções de unidade liberadas para o produto conforme setor e origem:
+ * - Produção de pães: ['un', 'bdj']
+ * - Demais setores/origens: ['un']
+ */
+export function obterUnidadesPermitidasProduto(
+  setor?: SetorProdutoVitrine | null,
+  origem?: OrigemProdutoDb | null
+): readonly UnidadeVitrine[] {
+  return permiteBandejaProducaoPaes(setor, origem) ? ['un', 'bdj'] : ['un'];
+}
+
+export interface ConfiguracaoBandejaNormalizada {
+  valido: boolean;
+  erro?: string;
+  permiteBandeja: boolean;
+  unidade: UnidadeVitrine;
+  unidadeControleDb: UnidadeControleDb;
+  capacidadeBandeja: number | null;
+}
+
+/**
+ * Normaliza e valida Unidade e Cap. bandeja para cadastro/edição:
+ * - Se permiteBandejaProducaoPaes(setor, origem) === false:
+ *   converte unidade para 'un' ('unidade') e limpa capacidadeBandeja para null;
+ * - Se permiteBandejaProducaoPaes(setor, origem) === true:
+ *   permite 'un' ou 'bdj' e aceita capacidadeBandeja opcional (null/vazio ou inteiro >= 1).
+ */
+export function normalizarConfiguracaoBandejaProduto(params: {
+  setor: SetorProdutoVitrine;
+  origem: OrigemProdutoDb;
+  unidade?: UnidadeVitrine | UnidadeControleDb | null;
+  capacidadeBandeja?: number | string | null;
+}): ConfiguracaoBandejaNormalizada {
+  const permiteBandeja = permiteBandejaProducaoPaes(
+    params.setor,
+    params.origem
+  );
+
+  if (!permiteBandeja) {
+    return {
+      valido: true,
+      permiteBandeja: false,
+      unidade: 'un',
+      unidadeControleDb: 'unidade',
+      capacidadeBandeja: null,
+    };
+  }
+
+  const querBandeja =
+    params.unidade === 'bdj' || params.unidade === 'bandeja';
+  const unidade: UnidadeVitrine = querBandeja ? 'bdj' : 'un';
+  const unidadeControleDb: UnidadeControleDb = querBandeja
+    ? 'bandeja'
+    : 'unidade';
+
+  const bruto = params.capacidadeBandeja;
+  if (
+    bruto === null ||
+    bruto === undefined ||
+    (typeof bruto === 'string' && bruto.trim() === '')
+  ) {
+    return {
+      valido: true,
+      permiteBandeja: true,
+      unidade,
+      unidadeControleDb,
+      capacidadeBandeja: null,
+    };
+  }
+
+  const numero =
+    typeof bruto === 'string' ? Number(bruto.trim()) : Number(bruto);
+
+  if (!Number.isFinite(numero) || !Number.isInteger(numero) || numero < 1) {
+    return {
+      valido: false,
+      erro: MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+      permiteBandeja: true,
+      unidade,
+      unidadeControleDb,
+      capacidadeBandeja: null,
+    };
+  }
+
+  return {
+    valido: true,
+    permiteBandeja: true,
+    unidade,
+    unidadeControleDb,
+    capacidadeBandeja: numero,
+  };
+}
+
 /**
  * Valida os parâmetros de estoque do produto:
  * estoque_minimo >= 0 e estoque_minimo < estoque_ideal.
@@ -387,7 +531,7 @@ export function montarVisaoVitrine(produtos: ProdutoSkina[]): ItemVitrineView[] 
         p.estoqueIdeal > 0
           ? Math.min(100, Math.round((p.quantidadeAtual / p.estoqueIdeal) * 100))
           : 100;
-      const cap = Math.max(1, p.equivalencia.capacidadeBandeja);
+      const cap = Math.max(1, p.equivalencia.capacidadeBandeja ?? 1);
       const bandejasDisponiveis = Number((p.quantidadeAtual / cap).toFixed(1));
 
       return {
@@ -569,7 +713,7 @@ export function reconciliarItemInventario(
   produto: ProdutoSkina,
   contagemFisicaUnidades: number
 ): ItemReconciliacaoInventario {
-  const cap = Math.max(1, produto.equivalencia.capacidadeBandeja);
+  const cap = Math.max(1, produto.equivalencia.capacidadeBandeja ?? 1);
   const saldoEsperado = Math.max(0, produto.quantidadeAtual);
   const fisico = Math.max(0, Math.round(contagemFisicaUnidades));
   const divergenciaUnidades = fisico - saldoEsperado;

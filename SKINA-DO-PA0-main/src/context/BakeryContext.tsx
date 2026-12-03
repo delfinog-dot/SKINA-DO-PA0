@@ -53,9 +53,13 @@ import {
   calcularQuantidadeSugeridaReposicao,
   classificarStatusVitrine,
   gerarTextoListaWhatsApp,
+  MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
+  normalizarConfiguracaoBandejaProduto,
   obterAlertasReposicao,
+  obterOrigemPadraoPorSetor,
+  permiteBandejaProducaoPaes,
   reconciliarItemInventario,
   removerProdutoDeLista,
   validarParametrosEstoqueProduto,
@@ -103,7 +107,7 @@ export interface NovoProdutoManualParams {
   saldoInicial: number;
   estoqueMinimo: number;
   estoqueIdeal: number;
-  capacidadeBandeja: number;
+  capacidadeBandeja: number | null;
   origemProduto: OrigemProdutoDb;
 }
 
@@ -285,12 +289,23 @@ function escolherIconePorProduto(
 function mapearCombinadoBancoParaProdutoUi(
   item: ItemVitrineBancoCombinado
 ): ProdutoSkina {
-  const unidade = mapearUnidadeDbParaUi(item.produto.unidade_controle);
-  const capacidade = Math.max(1, item.produto.capacidade_bandeja);
   const origemFinal: ProdutoSkina['origem'] =
     item.produto.categoria === 'salgados_terceirizados'
       ? 'terceirizado'
       : item.produto.origem;
+  const permiteBandeja = permiteBandejaProducaoPaes(
+    item.produto.categoria,
+    origemFinal
+  );
+  const unidade = permiteBandeja
+    ? mapearUnidadeDbParaUi(item.produto.unidade_controle)
+    : 'un';
+  const capacidade =
+    permiteBandeja &&
+    item.produto.capacidade_bandeja !== null &&
+    item.produto.capacidade_bandeja >= 1
+      ? item.produto.capacidade_bandeja
+      : null;
   const alertaAbertoAtivo =
     item.alertaAberto?.status === 'aberto' ? item.alertaAberto : null;
 
@@ -313,7 +328,7 @@ function mapearCombinadoBancoParaProdutoUi(
     quantidadeAtual: item.estoque.saldo_atual,
     estoqueMinimo: item.estoque.estoque_minimo,
     estoqueIdeal: item.estoque.estoque_ideal,
-    loteReposicaoPadrao: capacidade,
+    loteReposicaoPadrao: Math.max(1, capacidade ?? 1),
     solicitacaoReposicaoAberta: alertaAbertoAtivo !== null,
     nivelAlertaAberto: alertaAbertoAtivo?.nivel ?? null,
     atualizadoEm: item.estoque.atualizado_em,
@@ -1134,7 +1149,20 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       const origemFinal: OrigemProdutoDb =
         params.categoria === 'salgados'
           ? 'terceirizado'
-          : params.origemProduto;
+          : params.origemProduto || obterOrigemPadraoPorSetor(params.categoria);
+
+      const configBandeja = normalizarConfiguracaoBandejaProduto({
+        setor: params.categoria,
+        origem: origemFinal,
+        unidade: mapearUnidadeUiParaDb(params.unidade),
+        capacidadeBandeja: params.capacidadeBandeja,
+      });
+      if (!configBandeja.valido) {
+        return {
+          ok: false,
+          erro: configBandeja.erro ?? MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+        };
+      }
 
       try {
         const criado = await cadastrarProdutoVitrineNoBanco({
@@ -1144,8 +1172,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           nome: nomeLimpo,
           categoria: mapearCategoriaUiParaDb(params.categoria),
           origem: origemFinal,
-          unidadeControle: mapearUnidadeUiParaDb(params.unidade),
-          capacidadeBandeja: params.capacidadeBandeja,
+          unidadeControle: configBandeja.unidadeControleDb,
+          capacidadeBandeja: configBandeja.capacidadeBandeja,
           saldoAtual: params.saldoInicial,
           estoqueMinimo: params.estoqueMinimo,
           estoqueIdeal: params.estoqueIdeal,
@@ -1257,7 +1285,20 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       const origemFinal: OrigemProdutoDb =
         params.categoria === 'salgados'
           ? 'terceirizado'
-          : params.origemProduto;
+          : params.origemProduto || obterOrigemPadraoPorSetor(params.categoria);
+
+      const configBandeja = normalizarConfiguracaoBandejaProduto({
+        setor: params.categoria,
+        origem: origemFinal,
+        unidade: mapearUnidadeUiParaDb(params.unidade),
+        capacidadeBandeja: params.capacidadeBandeja,
+      });
+      if (!configBandeja.valido) {
+        return {
+          ok: false,
+          erro: configBandeja.erro ?? MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+        };
+      }
 
       marcarProdutoOcupado(produtoId, true);
       try {
@@ -1269,8 +1310,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           nome: nomeLimpo,
           categoria: mapearCategoriaUiParaDb(params.categoria),
           origem: origemFinal,
-          unidadeControle: mapearUnidadeUiParaDb(params.unidade),
-          capacidadeBandeja: params.capacidadeBandeja,
+          unidadeControle: configBandeja.unidadeControleDb,
+          capacidadeBandeja: configBandeja.capacidadeBandeja,
           saldoAtual: params.saldoInicial,
           estoqueMinimo: params.estoqueMinimo,
           estoqueIdeal: params.estoqueIdeal,

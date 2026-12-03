@@ -43,8 +43,8 @@ export type IconeProduto =
 
 export interface EquivalenciaProduto {
   unidadeVenda: UnidadeVitrine;
-  /** Quantidade de unidades que cabem em 1 tela/bandeja da vitrine */
-  capacidadeBandeja: number;
+  /** Quantidade de unidades que cabem em 1 bandeja cheia (aplicável apenas à produção de pães) */
+  capacidadeBandeja: number | null;
   validadeDias?: number;
 }
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
   MENSAGEM_MINIMO_MENOR_QUE_META,
   ROTULO_PEDIDO_MANUAL_BALCAO,
   agruparConferenciasPorLote,
@@ -22,7 +23,11 @@ import {
   gerarTextoListaWhatsApp,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
+  normalizarConfiguracaoBandejaProduto,
   obterAlertasReposicao,
+  obterOrigemPadraoPorSetor,
+  obterUnidadesPermitidasProduto,
+  permiteBandejaProducaoPaes,
   podeGerenciarCatalogoVitrine,
   reconciliarItemInventario,
   removerProdutoDeLista,
@@ -1394,4 +1399,134 @@ test('Agrupamento por fluxo de turno (Abertura, Troca de Turno, Fechamento) e pr
   assert.equal(fechamento?.totalItensConferidos, 1);
   assert.equal(fechamento?.itens[0]?.quantidadeDigitada, 8);
   assert.equal(fechamento?.itens[0]?.variacao, -10);
+});
+
+test('permiteBandejaProducaoPaes e normalizarConfiguracaoBandejaProduto restringem Bandeja (bdj) e Cap. bandeja exclusivamente à produção própria de pães', () => {
+  // 1) Sincronização automática de origem pelo setor
+  assert.equal(obterOrigemPadraoPorSetor('forno'), 'producao_propria');
+  assert.equal(obterOrigemPadraoPorSetor('panificacao'), 'producao_propria');
+  assert.equal(obterOrigemPadraoPorSetor('salgados'), 'terceirizado');
+  assert.equal(
+    obterOrigemPadraoPorSetor('salgados_terceirizados'),
+    'terceirizado'
+  );
+  assert.equal(obterOrigemPadraoPorSetor('confeitaria'), 'producao_propria');
+  assert.equal(obterOrigemPadraoPorSetor('bebidas'), 'revenda');
+  assert.equal(obterOrigemPadraoPorSetor('frios'), 'revenda');
+  assert.equal(obterOrigemPadraoPorSetor('subprodutos'), 'producao_propria');
+
+  // 2) Regra explícita permiteBandejaProducaoPaes: true APENAS p/ forno/panificacao + producao_propria
+  assert.equal(permiteBandejaProducaoPaes('forno', 'producao_propria'), true);
+  assert.equal(
+    permiteBandejaProducaoPaes('panificacao', 'producao_propria'),
+    true
+  );
+  assert.equal(permiteBandejaProducaoPaes('forno', 'terceirizado'), false);
+  assert.equal(permiteBandejaProducaoPaes('forno', 'revenda'), false);
+  assert.equal(permiteBandejaProducaoPaes('salgados', 'terceirizado'), false);
+  assert.equal(
+    permiteBandejaProducaoPaes('salgados', 'producao_propria'),
+    false
+  );
+  assert.equal(
+    permiteBandejaProducaoPaes('confeitaria', 'producao_propria'),
+    false
+  );
+  assert.equal(
+    permiteBandejaProducaoPaes('bolos_confeitaria', 'producao_propria'),
+    false
+  );
+  assert.equal(permiteBandejaProducaoPaes('bebidas', 'revenda'), false);
+  assert.equal(permiteBandejaProducaoPaes('frios', 'revenda'), false);
+  assert.equal(
+    permiteBandejaProducaoPaes('subprodutos', 'producao_propria'),
+    false
+  );
+  assert.equal(permiteBandejaProducaoPaes('outros', 'producao_propria'), false);
+  assert.equal(permiteBandejaProducaoPaes(null, null), false);
+
+  // 3) Unidades permitidas no seletor
+  assert.deepEqual(
+    obterUnidadesPermitidasProduto('forno', 'producao_propria'),
+    ['un', 'bdj']
+  );
+  assert.deepEqual(
+    obterUnidadesPermitidasProduto('salgados', 'terceirizado'),
+    ['un']
+  );
+  assert.deepEqual(
+    obterUnidadesPermitidasProduto('confeitaria', 'producao_propria'),
+    ['un']
+  );
+  assert.deepEqual(obterUnidadesPermitidasProduto('bebidas', 'revenda'), [
+    'un',
+  ]);
+
+  // 4) Produção de pães aceita Bandeja (bdj) + Cap. bandeja inteiro >= 1 ou opcional vazio (null)
+  const paoComBandeja = normalizarConfiguracaoBandejaProduto({
+    setor: 'forno',
+    origem: 'producao_propria',
+    unidade: 'bdj',
+    capacidadeBandeja: '25',
+  });
+  assert.deepEqual(paoComBandeja, {
+    valido: true,
+    permiteBandeja: true,
+    unidade: 'bdj',
+    unidadeControleDb: 'bandeja',
+    capacidadeBandeja: 25,
+  });
+
+  const paoSemCapOpcional = normalizarConfiguracaoBandejaProduto({
+    setor: 'panificacao',
+    origem: 'producao_propria',
+    unidade: 'un',
+    capacidadeBandeja: '',
+  });
+  assert.deepEqual(paoSemCapOpcional, {
+    valido: true,
+    permiteBandeja: true,
+    unidade: 'un',
+    unidadeControleDb: 'unidade',
+    capacidadeBandeja: null,
+  });
+
+  // Validação de Cap. bandeja inválida (0, negativo ou decimal) para pães
+  for (const invalido of [0, -3, '0', '2.5', 'abc']) {
+    const resInvalido = normalizarConfiguracaoBandejaProduto({
+      setor: 'forno',
+      origem: 'producao_propria',
+      unidade: 'bdj',
+      capacidadeBandeja: invalido,
+    });
+    assert.equal(resInvalido.valido, false);
+    assert.equal(resInvalido.erro, MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA);
+  }
+
+  // 5) Salgados terceirizados, doces/bolos, bebidas e demais categorias bloqueiam/limpam bdj e capacidade_bandeja -> null
+  for (const caso of [
+    { setor: 'salgados' as const, origem: 'terceirizado' as const },
+    {
+      setor: 'salgados_terceirizados' as const,
+      origem: 'terceirizado' as const,
+    },
+    { setor: 'confeitaria' as const, origem: 'producao_propria' as const },
+    { setor: 'bebidas' as const, origem: 'revenda' as const },
+    { setor: 'subprodutos' as const, origem: 'producao_propria' as const },
+    { setor: 'forno' as const, origem: 'terceirizado' as const },
+  ]) {
+    const limpo = normalizarConfiguracaoBandejaProduto({
+      setor: caso.setor,
+      origem: caso.origem,
+      unidade: 'bdj',
+      capacidadeBandeja: 20,
+    });
+    assert.deepEqual(limpo, {
+      valido: true,
+      permiteBandeja: false,
+      unidade: 'un',
+      unidadeControleDb: 'unidade',
+      capacidadeBandeja: null,
+    });
+  }
 });

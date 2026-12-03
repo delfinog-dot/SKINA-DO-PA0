@@ -58,7 +58,7 @@ export type Database = {
           categoria: CategoriaProdutoDb;
           origem: OrigemProdutoDb;
           unidade_controle: UnidadeControleDb;
-          capacidade_bandeja: number;
+          capacidade_bandeja: number | null;
           ativo: boolean;
           criado_em: string;
         };
@@ -69,7 +69,7 @@ export type Database = {
           categoria: CategoriaProdutoDb;
           origem: OrigemProdutoDb;
           unidade_controle?: UnidadeControleDb;
-          capacidade_bandeja?: number;
+          capacidade_bandeja?: number | null;
           ativo?: boolean;
           criado_em?: string;
         };
@@ -80,7 +80,7 @@ export type Database = {
           categoria?: CategoriaProdutoDb;
           origem?: OrigemProdutoDb;
           unidade_controle?: UnidadeControleDb;
-          capacidade_bandeja?: number;
+          capacidade_bandeja?: number | null;
           ativo?: boolean;
           criado_em?: string;
         };

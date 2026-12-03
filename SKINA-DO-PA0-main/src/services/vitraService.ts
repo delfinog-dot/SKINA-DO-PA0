@@ -9,6 +9,8 @@ import {
 } from '../lib/supabase.ts';
 import {
   agruparConferenciasPorLote,
+  MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+  normalizarConfiguracaoBandejaProduto,
   validarParametrosEstoqueProduto,
   type HistoricoConferenciaVitrine,
 } from '../domain/vitraEngine.ts';
@@ -79,7 +81,7 @@ export interface CadastrarProdutoVitrineParams {
   categoria: CategoriaProdutoDb;
   origem: OrigemProdutoDb;
   unidadeControle: UnidadeControleDb;
-  capacidadeBandeja: number;
+  capacidadeBandeja?: number | null;
   saldoAtual: number;
   estoqueMinimo: number;
   estoqueIdeal: number;
@@ -94,7 +96,7 @@ export interface AtualizarProdutoVitrineParams {
   categoria: CategoriaProdutoDb;
   origem: OrigemProdutoDb;
   unidadeControle: UnidadeControleDb;
-  capacidadeBandeja: number;
+  capacidadeBandeja?: number | null;
   saldoAtual: number;
   estoqueMinimo: number;
   estoqueIdeal: number;
@@ -230,7 +232,7 @@ export async function carregarVitrineCompleta(): Promise<
         produto_id: produto.id,
         saldo_atual: 0,
         estoque_minimo: 0,
-        estoque_ideal: Math.max(1, produto.capacidade_bandeja),
+        estoque_ideal: Math.max(1, produto.capacidade_bandeja ?? 1),
         atualizado_em: agoraIso,
       };
       const alertaAberto = mapaAlertaAberto.get(produto.id) ?? null;
@@ -713,6 +715,17 @@ export async function solicitarReposicaoNoBanco({
   return { alerta: criado, jaExistia: false, nivelElevado: false };
 }
 
+function ehErroRestricaoNotNullCapacidadeBandeja(
+  erro?: { code?: string; message?: string } | null
+): boolean {
+  if (!erro) return false;
+  const msg = (erro.message ?? '').toLowerCase();
+  if (erro.code === '23502' && msg.includes('capacidade_bandeja')) {
+    return true;
+  }
+  return msg.includes('capacidade_bandeja') && msg.includes('not-null');
+}
+
 /**
  * e) Cadastra novo produto na vitrine (restrito ao papel 'gestao'),
  * inicializa estoque_vitrine e cria alerta caso saldo_atual <= estoque_minimo.
@@ -723,6 +736,18 @@ export async function cadastrarProdutoVitrineNoBanco(
   if (params.papelUsuario !== 'gestao') {
     throw new Error(
       'Apenas usuários com papel de gestão podem cadastrar novos produtos na vitrine.'
+    );
+  }
+
+  const configBandeja = normalizarConfiguracaoBandejaProduto({
+    setor: params.categoria,
+    origem: params.origem,
+    unidade: params.unidadeControle,
+    capacidadeBandeja: params.capacidadeBandeja,
+  });
+  if (!configBandeja.valido) {
+    throw new Error(
+      configBandeja.erro ?? MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA
     );
   }
 
@@ -745,21 +770,43 @@ export async function cadastrarProdutoVitrineNoBanco(
   const saldoInicial = Math.max(0, Math.round(params.saldoAtual));
   const minimo = Math.max(0, Math.round(params.estoqueMinimo));
   const ideal = Math.max(minimo + 1, Math.round(params.estoqueIdeal));
-  const capacidadeBandeja = Math.max(1, Math.round(params.capacidadeBandeja));
 
-  const { data: produto, error: errProd } = await client
+  let { data: produto, error: errProd } = await client
     .from('produtos')
     .insert({
       codigo_referencia: codigoFinal,
       nome: nomeLimpo,
       categoria: params.categoria,
       origem: params.origem,
-      unidade_controle: params.unidadeControle,
-      capacidade_bandeja: capacidadeBandeja,
+      unidade_controle: configBandeja.unidadeControleDb,
+      capacidade_bandeja: configBandeja.capacidadeBandeja,
       ativo: true,
     })
     .select('*')
     .single();
+
+  if (
+    errProd &&
+    configBandeja.capacidadeBandeja === null &&
+    ehErroRestricaoNotNullCapacidadeBandeja(errProd)
+  ) {
+    const tentativaCompativel = await client
+      .from('produtos')
+      .insert({
+        codigo_referencia: codigoFinal,
+        nome: nomeLimpo,
+        categoria: params.categoria,
+        origem: params.origem,
+        unidade_controle: configBandeja.unidadeControleDb,
+        ativo: true,
+      })
+      .select('*')
+      .single();
+    produto = tentativaCompativel.data
+      ? { ...tentativaCompativel.data, capacidade_bandeja: null }
+      : null;
+    errProd = tentativaCompativel.error;
+  }
 
   if (errProd || !produto) {
     throw new Error(
@@ -849,26 +896,61 @@ export async function atualizarProdutoVitrineNoBanco(
     );
   }
 
-  const capacidadeBandeja = Math.max(1, Math.round(params.capacidadeBandeja));
+  const configBandeja = normalizarConfiguracaoBandejaProduto({
+    setor: params.categoria,
+    origem: params.origem,
+    unidade: params.unidadeControle,
+    capacidadeBandeja: params.capacidadeBandeja,
+  });
+  if (!configBandeja.valido) {
+    throw new Error(
+      configBandeja.erro ?? MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA
+    );
+  }
+
   const codigoFinal =
     codTrim || `VIT-${Date.now().toString(36).toUpperCase()}`;
   const agoraIso = new Date().toISOString();
 
   const client = exigirSupabaseConfigurado();
 
-  const { data: produto, error: errProd } = await client
+  let { data: produto, error: errProd } = await client
     .from('produtos')
     .update({
       codigo_referencia: codigoFinal,
       nome: nomeLimpo,
       categoria: params.categoria,
       origem: params.origem,
-      unidade_controle: params.unidadeControle,
-      capacidade_bandeja: capacidadeBandeja,
+      unidade_controle: configBandeja.unidadeControleDb,
+      capacidade_bandeja: configBandeja.capacidadeBandeja,
     })
     .eq('id', params.produtoId)
     .select('*')
     .maybeSingle();
+
+  if (
+    errProd &&
+    configBandeja.capacidadeBandeja === null &&
+    ehErroRestricaoNotNullCapacidadeBandeja(errProd)
+  ) {
+    const tentativaCompativel = await client
+      .from('produtos')
+      .update({
+        codigo_referencia: codigoFinal,
+        nome: nomeLimpo,
+        categoria: params.categoria,
+        origem: params.origem,
+        unidade_controle: configBandeja.unidadeControleDb,
+        capacidade_bandeja: 1,
+      })
+      .eq('id', params.produtoId)
+      .select('*')
+      .maybeSingle();
+    produto = tentativaCompativel.data
+      ? { ...tentativaCompativel.data, capacidade_bandeja: null }
+      : null;
+    errProd = tentativaCompativel.error;
+  }
 
   if (errProd) {
     throw new Error(`Falha ao atualizar produto: ${errProd.message}`);
