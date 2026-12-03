@@ -12,6 +12,7 @@ import {
   agruparConferenciasPorLote,
   agruparHistoricoConferenciasPorDia,
   aplicarContagemDigitadaEmLista,
+  aplicarMarcadorTurnoEmTimestamp,
   aplicarReposicaoEmLista,
   buscarProdutosPreditivo,
   calcularNivelAlertaReposicao,
@@ -24,6 +25,7 @@ import {
   descreverSugestaoAlertaReposicao,
   escolherFiltroPeriodoParaData,
   extrairQuantidadeReposicaoInput,
+  extrairTurnoDeTimestampConferencia,
   filtrarConferenciasPorPeriodo,
   formatarRotuloDiaConsolidadoBr,
   gerarTextoListaWhatsApp,
@@ -1719,4 +1721,154 @@ test('Auditoria A2/M1/M2: bloqueia quantidades acima de 9999, alinha catálogo o
     obterAlertasReposicao(aposRepor).some((a) => a.id === 'coxinha-frango'),
     false
   );
+});
+
+test('Fluxos por turno (Abertura, Troca de Turno e Fechamento) preservam agrupamento ao alternar entre Gestão e Balcão', () => {
+  const referenciaHoje = new Date(2026, 11, 3, 15, 0, 0); // 03/12/2026 à tarde
+
+  // Simula gravações feitas no mesmo horário da tarde (14:40 e 14:42) por perfis diferentes:
+  // 1) Gestão grava Abertura às 14:40:10 e Troca de Turno às 14:40:13 (apenas 3s depois)
+  const tsAberturaGestao = aplicarMarcadorTurnoEmTimestamp(
+    comporTimestampDataContagemLocal(
+      '2026-12-03',
+      new Date(2026, 11, 3, 14, 40, 10)
+    ),
+    'abertura'
+  );
+  const tsTrocaGestao = aplicarMarcadorTurnoEmTimestamp(
+    comporTimestampDataContagemLocal(
+      '2026-12-03',
+      new Date(2026, 11, 3, 14, 40, 13)
+    ),
+    'troca_turno'
+  );
+  // 2) Balcão grava Fechamento às 14:42:05
+  const tsFechamentoBalcao = aplicarMarcadorTurnoEmTimestamp(
+    comporTimestampDataContagemLocal(
+      '2026-12-03',
+      new Date(2026, 11, 3, 14, 42, 5)
+    ),
+    'fechamento'
+  );
+
+  assert.equal(extrairTurnoDeTimestampConferencia(tsAberturaGestao), 'abertura');
+  assert.equal(
+    extrairTurnoDeTimestampConferencia(tsTrocaGestao),
+    'troca_turno'
+  );
+  assert.equal(
+    extrairTurnoDeTimestampConferencia(tsFechamentoBalcao),
+    'fechamento'
+  );
+
+  // Simula recarga limpa de public.conferencias_vitrine após logout/login em outra conta (sem estado em memória)
+  const linhasBrutasDoBanco = [
+    {
+      id: 'db-fech-1',
+      usuarioId: 'u-balcao',
+      responsavelNome: 'Atendimento Balcão',
+      responsavelPapel: 'balcao' as const,
+      produtoId: 'pao-frances',
+      produtoNome: 'Pão Francês',
+      unidade: 'bdj',
+      quantidadeDigitada: 4,
+      criadoEm: tsFechamentoBalcao,
+    },
+    {
+      id: 'db-troca-1',
+      usuarioId: 'u-gestao',
+      responsavelNome: 'Gestão Skina do Pão',
+      responsavelPapel: 'gestao' as const,
+      produtoId: 'pao-frances',
+      produtoNome: 'Pão Francês',
+      unidade: 'bdj',
+      quantidadeDigitada: 14,
+      criadoEm: tsTrocaGestao,
+    },
+    {
+      id: 'db-abert-1',
+      usuarioId: 'u-gestao',
+      responsavelNome: 'Gestão Skina do Pão',
+      responsavelPapel: 'gestao' as const,
+      produtoId: 'pao-frances',
+      produtoNome: 'Pão Francês',
+      unidade: 'bdj',
+      quantidadeDigitada: 28,
+      criadoEm: tsAberturaGestao,
+    },
+  ];
+
+  // Mesmo com diferença de 3s no mesmo usuário (u-gestao), Abertura e Troca de Turno não colidem
+  const lotesRecarregados = agruparConferenciasPorLote(linhasBrutasDoBanco, 150);
+  assert.equal(lotesRecarregados.length, 3);
+
+  // Consolida sem precisar de inventários em memória da sessão anterior
+  const dias = consolidarHistoricoPorDiaETurnos(
+    vincularTurnosConhecidosConferencias(lotesRecarregados, []),
+    referenciaHoje
+  );
+  assert.equal(dias.length, 1);
+
+  const hoje = dias[0]!;
+  assert.equal(hoje.totalCheckpoints, 3);
+  assert.deepEqual(
+    hoje.responsaveis.map((r) => r.rotulo),
+    ['Atendimento Balcão', 'Gestão Skina do Pão']
+  );
+
+  const [abertura, trocaTurno, fechamento] = hoje.turnos;
+  // Nenhum dos 3 turnos salvos aparece como "0 itens conferidos · Sem registro"
+  assert.equal(abertura?.possuiRegistros, true);
+  assert.equal(abertura?.totalItensConferidos, 1);
+  assert.equal(abertura?.ultimoHorario, '14:40');
+  assert.equal(abertura?.itens[0]?.quantidadeDigitada, 28);
+  assert.equal(abertura?.responsaveis[0]?.rotulo, 'Gestão Skina do Pão');
+
+  assert.equal(trocaTurno?.possuiRegistros, true);
+  assert.equal(trocaTurno?.totalItensConferidos, 1);
+  assert.equal(trocaTurno?.ultimoHorario, '14:40');
+  assert.equal(trocaTurno?.itens[0]?.quantidadeDigitada, 14);
+  assert.equal(trocaTurno?.itens[0]?.variacao, -14);
+
+  assert.equal(fechamento?.possuiRegistros, true);
+  assert.equal(fechamento?.totalItensConferidos, 1);
+  assert.equal(fechamento?.ultimoHorario, '14:42');
+  assert.equal(fechamento?.itens[0]?.quantidadeDigitada, 4);
+  assert.equal(fechamento?.itens[0]?.variacao, -10);
+  assert.equal(fechamento?.responsaveis[0]?.rotulo, 'Atendimento Balcão');
+
+  // Registros legados sem marcador no timestamp também recuperam o turno via conferenciaIds persistidos
+  const tsLegadoSemMarcador = new Date(2026, 11, 2, 15, 10, 0, 0).toISOString();
+  const vinculadoPorIdCache = vincularTurnosConhecidosConferencias(
+    [
+      {
+        id: 'legado-conf-99',
+        usuarioId: 'u-gestao',
+        criadoEm: tsLegadoSemMarcador,
+        dataReferencia: '2026-12-02',
+        responsavelNome: 'Gestão Skina do Pão',
+        responsavelPapel: 'gestao',
+        totalItens: 1,
+        resumoItens: 'Pão Francês: 20',
+        itens: [
+          {
+            produtoId: 'pao-frances',
+            produtoNome: 'Pão Francês',
+            unidade: 'bdj',
+            quantidadeDigitada: 20,
+          },
+        ],
+      },
+    ],
+    [
+      {
+        id: 'lote-antigo',
+        conferenciaIds: ['legado-conf-99'],
+        dataReferencia: '2026-12-02',
+        turno: 'abertura',
+        registradoEm: tsLegadoSemMarcador,
+      },
+    ]
+  );
+  assert.equal(vinculadoPorIdCache[0]?.turno, 'abertura');
 });

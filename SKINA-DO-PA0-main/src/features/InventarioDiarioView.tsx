@@ -58,6 +58,7 @@ const ROTULO_FILTRO_PERIODO: Record<FiltroPeriodoConferencias, string> = {
 export function InventarioDiarioView() {
   const {
     estado,
+    perfilAtivo,
     ultimasConferencias,
     carregandoVitrine,
     salvandoContagemLote,
@@ -123,6 +124,15 @@ export function InventarioDiarioView() {
   const [turnosAbertos, setTurnosAbertos] = useState<Record<string, boolean>>(
     {}
   );
+  const [erroValidacaoContagem, setErroValidacaoContagem] = useState<
+    string | null
+  >(null);
+
+  // Limpa banners transitórios ao alternar entre perfis (ex.: Gestão <-> Balcão)
+  useEffect(() => {
+    setUltimaContagem(null);
+    setErroValidacaoContagem(null);
+  }, [perfilAtivo?.id]);
 
   const conferenciasComTurno = useMemo(
     () =>
@@ -170,10 +180,6 @@ export function InventarioDiarioView() {
       [chave]: !prev[chave],
     }));
   };
-
-  const [erroValidacaoContagem, setErroValidacaoContagem] = useState<
-    string | null
-  >(null);
 
   const produtosComErroLimite = useMemo(() => {
     const invalidos: string[] = [];
@@ -597,7 +603,18 @@ export function InventarioDiarioView() {
           })}
         </div>
 
-        {diasConsolidados.length === 0 ? (
+        {carregandoVitrine && ultimasConferencias.length === 0 ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-3 flex min-w-0 items-center gap-2 text-xs font-medium text-[#6E584C]"
+          >
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#C86D51]" />
+            <span className="break-words">
+              Sincronizando histórico de contagens...
+            </span>
+          </div>
+        ) : diasConsolidados.length === 0 ? (
           <p className="mt-3 break-words text-xs text-[#6E584C]">
             {ultimasConferencias.length === 0
               ? 'Nenhuma contagem registrada no banco ainda.'

@@ -1084,6 +1084,55 @@ export const ROTULO_TURNO_CONFERENCIA: Record<TurnoConferenciaVitrine, string> =
     fechamento: 'Fechamento',
   };
 
+/**
+ * Marcadores determinísticos em milissegundos no TIMESTAMPTZ de public.conferencias_vitrine
+ * para preservar o fluxo de turno escolhido (Abertura, Troca de Turno, Fechamento) entre
+ * diferentes contas (gestao/balcao), recarregamentos e dispositivos sem alterar as 6 tabelas.
+ */
+export const MARCADOR_MS_TURNO_CONFERENCIA: Record<
+  TurnoConferenciaVitrine,
+  number
+> = {
+  abertura: 101,
+  troca_turno: 202,
+  fechamento: 303,
+};
+
+export function aplicarMarcadorTurnoEmTimestamp(
+  isoTimestamp: string,
+  turno: TurnoConferenciaVitrine
+): string {
+  const dt = new Date(isoTimestamp);
+  if (Number.isNaN(dt.getTime())) {
+    return isoTimestamp;
+  }
+  dt.setUTCMilliseconds(MARCADOR_MS_TURNO_CONFERENCIA[turno]);
+  return dt.toISOString();
+}
+
+export function extrairTurnoDeTimestampConferencia(
+  isoTimestamp: string
+): TurnoConferenciaVitrine | undefined {
+  const dt = new Date(isoTimestamp);
+  if (Number.isNaN(dt.getTime())) {
+    return undefined;
+  }
+  const ms = dt.getUTCMilliseconds();
+  if (ms === MARCADOR_MS_TURNO_CONFERENCIA.abertura) return 'abertura';
+  if (ms === MARCADOR_MS_TURNO_CONFERENCIA.troca_turno) return 'troca_turno';
+  if (ms === MARCADOR_MS_TURNO_CONFERENCIA.fechamento) return 'fechamento';
+  return undefined;
+}
+
+export interface ReferenciaTurnoConferencia
+  extends Pick<
+    RegistroInventarioDiario,
+    'dataReferencia' | 'turno' | 'registradoEm'
+  > {
+  id?: string;
+  conferenciaIds?: string[];
+}
+
 export interface LinhaConferenciaParaAgrupar {
   id: string;
   usuarioId: string;
@@ -1239,6 +1288,8 @@ export function agruparConferenciasPorLote(
     const dataLinha = linha.dataReferencia
       ? diaLocalDeIso(linha.dataReferencia)
       : diaLocalDeIso(linha.criadoEm);
+    const turnoLinha =
+      linha.turno ?? extrairTurnoDeTimestampConferencia(linha.criadoEm);
     const ultimoGrupo = grupos[grupos.length - 1];
 
     const pertenceAoMesmoLote =
@@ -1246,8 +1297,8 @@ export function agruparConferenciasPorLote(
       ultimoGrupo.usuarioId === linha.usuarioId &&
       ultimoGrupo.dataReferencia === dataLinha &&
       (!ultimoGrupo.turno ||
-        !linha.turno ||
-        ultimoGrupo.turno === linha.turno) &&
+        !turnoLinha ||
+        ultimoGrupo.turno === turnoLinha) &&
       Number.isFinite(tsLinha) &&
       Number.isFinite(ultimoGrupo.tsReferencia) &&
       Math.abs(ultimoGrupo.tsReferencia - tsLinha) <=
@@ -1255,8 +1306,8 @@ export function agruparConferenciasPorLote(
       !ultimoGrupo.produtosIds.has(linha.produtoId);
 
     if (pertenceAoMesmoLote && ultimoGrupo) {
-      if (!ultimoGrupo.turno && linha.turno) {
-        ultimoGrupo.turno = linha.turno;
+      if (!ultimoGrupo.turno && turnoLinha) {
+        ultimoGrupo.turno = turnoLinha;
       }
       ultimoGrupo.produtosIds.add(linha.produtoId);
       ultimoGrupo.itens.push({
@@ -1271,7 +1322,7 @@ export function agruparConferenciasPorLote(
         usuarioId: linha.usuarioId,
         criadoEm: linha.criadoEm,
         dataReferencia: dataLinha,
-        turno: linha.turno,
+        turno: turnoLinha,
         tsReferencia: tsLinha,
         responsavelNome: linha.responsavelNome,
         responsavelPapel: linha.responsavelPapel,
@@ -1599,8 +1650,10 @@ export function formatarRotuloDiaConsolidadoBr(
 
 /**
  * Determina o fluxo operacional do turno da contagem:
- * prioriza o turno explícito caso informado, ou infere pela hora local de criadoEm
- * (Abertura: < 12h | Troca de Turno: 12h–17:59 | Fechamento: >= 18h).
+ * 1) prioriza o turno explícito do lote;
+ * 2) decodifica o marcador de turno persistido em criadoEm (TIMESTAMPTZ);
+ * 3) infere pela hora local de criadoEm para registros legados sem marcador
+ *    (Abertura: < 12h | Troca de Turno: 12h–17:59 | Fechamento: >= 18h).
  */
 export function classificarTurnoConferencia(
   conf: Pick<HistoricoConferenciaVitrine, 'criadoEm' | 'turno'>
@@ -1611,6 +1664,11 @@ export function classificarTurnoConferencia(
     conf.turno === 'fechamento'
   ) {
     return conf.turno;
+  }
+
+  const turnoTimestamp = extrairTurnoDeTimestampConferencia(conf.criadoEm);
+  if (turnoTimestamp) {
+    return turnoTimestamp;
   }
 
   const dt = new Date(conf.criadoEm);
@@ -1625,22 +1683,41 @@ export function classificarTurnoConferencia(
 }
 
 /**
- * Vincula o turno selecionado na sessão atual (estado.inventarios) aos lotes de
- * conferência sincronizados do Supabase dentro da janela de gravação (até 5s).
+ * Vincula o turno conhecido (marcador no timestamp, IDs salvos no dispositivo ou inventários
+ * da sessão) aos lotes de conferência sincronizados do Supabase, preservando o turno mesmo
+ * após alternar entre perfis (gestao/balcao).
  */
 export function vincularTurnosConhecidosConferencias(
   conferencias: ReadonlyArray<HistoricoConferenciaVitrine>,
-  inventariosRecentes: ReadonlyArray<
-    Pick<RegistroInventarioDiario, 'dataReferencia' | 'turno' | 'registradoEm'>
-  >
+  inventariosRecentes: ReadonlyArray<ReferenciaTurnoConferencia> = []
 ): HistoricoConferenciaVitrine[] {
-  if (conferencias.length === 0 || inventariosRecentes.length === 0) {
-    return [...conferencias];
+  if (conferencias.length === 0) {
+    return [];
   }
 
   return conferencias.map((conf) => {
     if (conf.turno) return conf;
 
+    const turnoTimestamp = extrairTurnoDeTimestampConferencia(conf.criadoEm);
+    if (turnoTimestamp) {
+      return { ...conf, turno: turnoTimestamp };
+    }
+
+    if (inventariosRecentes.length === 0) {
+      return conf;
+    }
+
+    // 1) Correspondência exata por ID da conferência no lote
+    for (const inv of inventariosRecentes) {
+      if (
+        (inv.id && inv.id === conf.id) ||
+        (inv.conferenciaIds && inv.conferenciaIds.includes(conf.id))
+      ) {
+        return { ...conf, turno: inv.turno };
+      }
+    }
+
+    // 2) Correspondência por proximidade temporal na mesma data de referência
     const dataConf = obterDataIsoConferencia(conf);
     const tsConf = new Date(conf.criadoEm).getTime();
     if (!Number.isFinite(tsConf)) return conf;

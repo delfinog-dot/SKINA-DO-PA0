@@ -49,6 +49,7 @@ import type {
 } from '../services/vitraService.ts';
 import {
   aplicarContagemDigitadaEmLista,
+  aplicarMarcadorTurnoEmTimestamp,
   aplicarReposicaoEmLista,
   calcularQuantidadeSugeridaReposicao,
   classificarStatusVitrine,
@@ -68,6 +69,8 @@ import {
   validarParametrosEstoqueProduto,
   validarQuantidadeContagemVitrine,
   validarQuantidadeReposicaoVitrine,
+  vincularTurnosConhecidosConferencias,
+  type ReferenciaTurnoConferencia,
 } from '../domain/vitraEngine.ts';
 import {
   comporTimestampDataContagemLocal,
@@ -85,6 +88,7 @@ import {
 import type { StatusPermissaoNotificacao } from '../utils/alertsAudio.ts';
 
 const STORAGE_AUDIO_KEY = 'vitra_skina_som_alertas_v5';
+const STORAGE_TURNOS_CONFERENCIAS_KEY = 'vitra_skina_turnos_conferencias_v1';
 export const MENSAGEM_SEM_CONEXAO =
   'Sem conexão com a internet — as alterações não foram sincronizadas';
 
@@ -407,6 +411,44 @@ function carregarPreferenciaSom(): boolean {
   }
 }
 
+function carregarReferenciasTurnoSalvas(): ReferenciaTurnoConferencia[] {
+  try {
+    const bruto = localStorage.getItem(STORAGE_TURNOS_CONFERENCIAS_KEY);
+    if (!bruto) return [];
+    const parsed: unknown = JSON.parse(bruto);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is ReferenciaTurnoConferencia =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as ReferenciaTurnoConferencia).dataReferencia ===
+            'string' &&
+          typeof (item as ReferenciaTurnoConferencia).registradoEm ===
+            'string' &&
+          ((item as ReferenciaTurnoConferencia).turno === 'abertura' ||
+            (item as ReferenciaTurnoConferencia).turno === 'troca_turno' ||
+            (item as ReferenciaTurnoConferencia).turno === 'fechamento')
+      )
+      .slice(0, 200);
+  } catch {
+    return [];
+  }
+}
+
+function persistirReferenciasTurnoSalvas(
+  lista: ReadonlyArray<ReferenciaTurnoConferencia>
+): void {
+  try {
+    localStorage.setItem(
+      STORAGE_TURNOS_CONFERENCIAS_KEY,
+      JSON.stringify(lista.slice(0, 200))
+    );
+  } catch {
+    // ignora falha de quota em modo privado
+  }
+}
+
 export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const [estado, setEstado] = useState<EstadoVitra>(() => ({
     produtos: [],
@@ -450,6 +492,28 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const syncSeqRef = useRef<number>(0);
   const ultimaSeqAplicadaRef = useRef<number>(0);
   const syncDebounceTimerRef = useRef<number | null>(null);
+  const authUserIdSincronizadoRef = useRef<string | null>(null);
+  const referenciasTurnoRef = useRef<ReferenciaTurnoConferencia[]>(
+    carregarReferenciasTurnoSalvas()
+  );
+
+  const registrarReferenciaTurnoConhecida = useCallback(
+    (novaRef: ReferenciaTurnoConferencia) => {
+      const semDuplicados = referenciasTurnoRef.current.filter(
+        (atual) =>
+          !(
+            (novaRef.id && atual.id === novaRef.id) ||
+            (atual.dataReferencia === novaRef.dataReferencia &&
+              atual.registradoEm === novaRef.registradoEm &&
+              atual.turno === novaRef.turno)
+          )
+      );
+      const atualizadas = [novaRef, ...semDuplicados].slice(0, 200);
+      referenciasTurnoRef.current = atualizadas;
+      persistirReferenciasTurnoSalvas(atualizadas);
+    },
+    []
+  );
   const alertasLocaisRecentesRef = useRef<Map<string, number>>(new Map());
   const alertasRemotosRecentesRef = useRef<Map<string, number>>(new Map());
   const saldosTempoRealRecentesRef = useRef<Map<string, number>>(new Map());
@@ -614,7 +678,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       try {
         const [listaCombinada, historicoConferencias] = await Promise.all([
           carregarVitrineCompleta(),
-          carregarUltimasConferenciasNoBanco(120),
+          carregarUltimasConferenciasNoBanco(150),
         ]);
         if (seq < ultimaSeqAplicadaRef.current) {
           return;
@@ -630,11 +694,15 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         for (const p of produtosMapeados) {
           saldosTempoRealRecentesRef.current.set(p.id, p.quantidadeAtual);
         }
+        const historicoComTurnos = vincularTurnosConhecidosConferencias(
+          historicoConferencias,
+          [...referenciasTurnoRef.current, ...estadoRef.current.inventarios]
+        );
         setEstado((prev) => ({
           ...prev,
           produtos: produtosMapeados,
         }));
-        setUltimasConferencias(historicoConferencias);
+        setUltimasConferencias(historicoComTurnos);
         setFalhaRedePendente(false);
       } catch (err) {
         if (ehErroDeRede(err)) {
@@ -727,9 +795,14 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       if (cancelado) return;
 
       if (usuarioDb && usuarioDb.ativo) {
-        setPerfilAtivo(mapearUsuarioDbParaPerfil(usuarioDb, email));
+        const perfil = mapearUsuarioDbParaPerfil(usuarioDb, email);
+        authUserIdSincronizadoRef.current = authUserId;
+        perfilRef.current = perfil;
+        setPerfilAtivo(perfil);
         await sincronizarVitrineDoBanco(true);
       } else {
+        authUserIdSincronizadoRef.current = null;
+        perfilRef.current = null;
         await client.auth.signOut();
         setPerfilAtivo(null);
       }
@@ -764,6 +837,15 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       data: { subscription },
     } = client.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
+        if (syncDebounceTimerRef.current !== null) {
+          window.clearTimeout(syncDebounceTimerRef.current);
+          syncDebounceTimerRef.current = null;
+        }
+        const seqInvalida = ++syncSeqRef.current;
+        ultimaSeqAplicadaRef.current = seqInvalida;
+        authUserIdSincronizadoRef.current = null;
+        perfilRef.current = null;
+        setCarregandoVitrine(false);
         setPerfilAtivo(null);
         setAbaAtiva('vitrine');
         setUltimasConferencias([]);
@@ -777,19 +859,46 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (
-        (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') &&
+        (event === 'SIGNED_IN' ||
+          event === 'TOKEN_REFRESHED' ||
+          event === 'USER_UPDATED') &&
         session?.user &&
-        !perfilRef.current
+        authUserIdSincronizadoRef.current !== session.user.id
       ) {
+        authUserIdSincronizadoRef.current = session.user.id;
+        setCarregandoVitrine(true);
+        setUltimasConferencias([]);
+        setEstado((prev) => ({
+          ...prev,
+          produtos: [],
+          movimentacoes: [],
+          inventarios: [],
+        }));
+
         void obterPerfilAutenticado(session.user.id)
           .then((usuarioDb) => {
-            if (cancelado || !usuarioDb || !usuarioDb.ativo) return;
-            setPerfilAtivo(
-              mapearUsuarioDbParaPerfil(usuarioDb, session.user.email)
+            if (cancelado) return;
+            if (!usuarioDb || !usuarioDb.ativo) {
+              authUserIdSincronizadoRef.current = null;
+              perfilRef.current = null;
+              setCarregandoVitrine(false);
+              setPerfilAtivo(null);
+              return;
+            }
+            const novoPerfil = mapearUsuarioDbParaPerfil(
+              usuarioDb,
+              session.user.email
             );
+            perfilRef.current = novoPerfil;
+            setPerfilAtivo(novoPerfil);
             void sincronizarVitrineDoBanco(true);
           })
-          .catch(() => undefined);
+          .catch(() => {
+            if (!cancelado) {
+              authUserIdSincronizadoRef.current = null;
+              setCarregandoVitrine(false);
+            }
+          });
       }
     });
 
@@ -974,6 +1083,19 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           }));
           return;
         }
+        if (
+          payload.acao === 'contagem' &&
+          payload.turno &&
+          payload.dataReferencia &&
+          payload.registradoEm
+        ) {
+          registrarReferenciaTurnoConhecida({
+            dataReferencia: payload.dataReferencia,
+            turno: payload.turno,
+            registradoEm: payload.registradoEm,
+          });
+          return;
+        }
         if (payload.acao === 'reposicao' && payload.produtoId) {
           setAlertaTempoRealDestaqueId((prev) =>
             prev === payload.produtoId ? null : prev
@@ -1043,11 +1165,34 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     notificarAlertaProduto,
     foiAlertaGeradoLocalmente,
     podeDispararNotificacaoRemota,
+    registrarReferenciaTurnoConhecida,
   ]);
 
   const definirSessaoAutenticada = useCallback(
     async (usuarioDb: UsuarioRow, email?: string) => {
+      if (syncDebounceTimerRef.current !== null) {
+        window.clearTimeout(syncDebounceTimerRef.current);
+        syncDebounceTimerRef.current = null;
+      }
+      const seqBase = ++syncSeqRef.current;
+      ultimaSeqAplicadaRef.current = seqBase;
+
       const perfil = mapearUsuarioDbParaPerfil(usuarioDb, email);
+      authUserIdSincronizadoRef.current = usuarioDb.auth_user_id;
+      perfilRef.current = perfil;
+      saldosTempoRealRecentesRef.current.clear();
+      alertasLocaisRecentesRef.current.clear();
+      alertasRemotosRecentesRef.current.clear();
+      produtosOcupadosSyncRef.current.clear();
+      setProdutosEmOperacao({});
+      setUltimasConferencias([]);
+      setEstado((prev) => ({
+        ...prev,
+        produtos: [],
+        movimentacoes: [],
+        inventarios: [],
+      }));
+      setCarregandoVitrine(true);
       setPerfilAtivo(perfil);
       setAbaAtiva('vitrine');
       await sincronizarVitrineDoBanco(true);
@@ -1057,11 +1202,20 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    if (syncDebounceTimerRef.current !== null) {
+      window.clearTimeout(syncDebounceTimerRef.current);
+      syncDebounceTimerRef.current = null;
+    }
+    const seqInvalida = ++syncSeqRef.current;
+    ultimaSeqAplicadaRef.current = seqInvalida;
+    authUserIdSincronizadoRef.current = null;
+    perfilRef.current = null;
     saldosTempoRealRecentesRef.current.clear();
     alertasLocaisRecentesRef.current.clear();
     alertasRemotosRecentesRef.current.clear();
     produtosOcupadosSyncRef.current.clear();
     categoriasLocaisPorProdutoRef.current.clear();
+    setCarregandoVitrine(false);
     setToast(null);
     setAlertaTempoRealDestaqueId(null);
     setProdutosEmOperacao({});
@@ -1089,8 +1243,11 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       if (!perfilAtivo) return;
       if (!abasParaPapel(perfilAtivo.papel).includes(aba)) return;
       setAbaAtiva(aba);
+      if (aba === 'contagem' && supabaseConfigurado) {
+        void sincronizarVitrineDoBanco(false);
+      }
     },
-    [perfilAtivo]
+    [perfilAtivo, sincronizarVitrineDoBanco]
   );
 
   // === Alertas móveis + som ===
@@ -1935,9 +2092,9 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       const dataContagemIso = normalizarDataReferenciaIso(
         params.dataReferencia
       );
-      const criadoEmContagemIso = comporTimestampDataContagemLocal(
-        dataContagemIso,
-        new Date()
+      const criadoEmContagemIso = aplicarMarcadorTurnoEmTimestamp(
+        comporTimestampDataContagemLocal(dataContagemIso, new Date()),
+        params.turno
       );
       const itensReconciliados = atual.produtos.map((p) => {
         const fisico =
@@ -1971,14 +2128,14 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           })
         );
 
-        void notificarMudancaVitrineBroadcast({
-          acao: 'contagem',
-        });
-
         setFalhaRedePendente(false);
         const criadoEmBanco =
           resultadosLote.find((r) => r?.conferencia?.criado_em)?.conferencia
             .criado_em ?? criadoEmContagemIso;
+
+        const idsConferenciasSalvas = resultadosLote
+          .map((r) => r?.conferencia?.id)
+          .filter((id): id is string => Boolean(id));
 
         const registro: RegistroInventarioDiario = {
           id: `cnt-${Date.now()}`,
@@ -1991,8 +2148,23 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         };
 
         const primeiroIdConferencia =
-          resultadosLote.find((r) => r?.conferencia?.id)?.conferencia.id ??
-          registro.id;
+          idsConferenciasSalvas[0] ?? registro.id;
+
+        registrarReferenciaTurnoConhecida({
+          id: primeiroIdConferencia,
+          conferenciaIds: idsConferenciasSalvas,
+          dataReferencia: dataContagemIso,
+          turno: params.turno,
+          registradoEm: criadoEmBanco,
+        });
+
+        void notificarMudancaVitrineBroadcast({
+          acao: 'contagem',
+          dataReferencia: dataContagemIso,
+          turno: params.turno,
+          registradoEm: criadoEmBanco,
+        });
+
         const itensConferenciaOrdenados = [...itensReconciliados]
           .map((rec) => ({
             produtoId: rec.produtoId,
@@ -2007,6 +2179,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           usuarioId: perfilAtivo.id,
           criadoEm: criadoEmBanco,
           dataReferencia: dataContagemIso,
+          turno: params.turno,
           responsavelNome: perfilAtivo.nome,
           responsavelPapel: perfilAtivo.papel,
           totalItens: itensConferenciaOrdenados.length,
@@ -2017,11 +2190,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         };
 
         setUltimasConferencias((prev) => {
-          const idsNovos = new Set(
-            resultadosLote
-              .map((r) => r?.conferencia?.id)
-              .filter((id): id is string => Boolean(id))
-          );
+          const idsNovos = new Set(idsConferenciasSalvas);
           const semDuplicados = prev.filter((c) => !idsNovos.has(c.id));
           return [conferenciaImediata, ...semDuplicados].sort(
             (a, b) =>
@@ -2096,6 +2265,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       perfilAtivo,
       verificarConexaoAntesDeGravar,
       registrarAlertaLocalRecente,
+      registrarReferenciaTurnoConhecida,
       agendarSincronizacaoTempoReal,
       notificar,
       sincronizarVitrineDoBanco,

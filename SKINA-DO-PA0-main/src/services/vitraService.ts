@@ -18,6 +18,7 @@ import {
   validarQuantidadeContagemVitrine,
   validarQuantidadeReposicaoVitrine,
   type HistoricoConferenciaVitrine,
+  type TurnoConferenciaVitrine,
 } from '../domain/vitraEngine.ts';
 import { comporTimestampDataContagemLocal } from '../utils/dataLocal.ts';
 import type {
@@ -77,6 +78,9 @@ export interface BroadcastVitrinePayload {
   produtoId?: string;
   abertoPor?: string;
   nivel?: NivelAlertaDb;
+  turno?: TurnoConferenciaVitrine;
+  dataReferencia?: string;
+  registradoEm?: string;
 }
 
 export interface CadastrarProdutoVitrineParams {
@@ -289,10 +293,10 @@ function rotuloCurtoUnidade(unidade: UnidadeControleDb): string {
  * agrupando automaticamente linhas salvas no mesmo lote (mesmo usuario_id com até 5s de diferença).
  */
 export async function carregarUltimasConferenciasNoBanco(
-  limite: number = 120
+  limite: number = 150
 ): Promise<HistoricoConferenciaVitrine[]> {
   const client = exigirSupabaseConfigurado();
-  const limiteLinhas = Math.max(120, Math.min(1000, limite * 8));
+  const limiteLinhas = Math.max(240, Math.min(1000, limite * 8));
 
   const { data: comRelacoes, error: errJoin } = await client
     .from('conferencias_vitrine')
@@ -1299,12 +1303,7 @@ export function assinarVitrineTempoReal(
             },
           },
         })
-        .on<{
-          acao: AcaoBroadcastVitrine;
-          produtoNome?: string;
-          produtoId?: string;
-          abertoPor?: string;
-        }>(
+        .on<BroadcastVitrinePayload>(
           'broadcast',
           { event: EVENTO_BROADCAST_VITRINE },
           (mensagem) => {
