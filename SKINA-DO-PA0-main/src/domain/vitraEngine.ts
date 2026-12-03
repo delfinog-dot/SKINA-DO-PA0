@@ -4,6 +4,7 @@ import type {
   ItemVitrineView,
   PapelUsuario,
   ProdutoSkina,
+  RegistroInventarioDiario,
   StatusVitrine,
   TipoAcaoReposicao,
 } from '../types/bakery.ts';
@@ -591,6 +592,21 @@ export function reconciliarItemInventario(
 // 3. AGRUPAMENTO DE CONFERÊNCIAS SALVAS EM LOTE (JANELA DE ATÉ 5 SEGUNDOS)
 // ============================================================================
 
+export type TurnoConferenciaVitrine = 'abertura' | 'troca_turno' | 'fechamento';
+
+export const ORDEM_TURNOS_CONFERENCIA: readonly TurnoConferenciaVitrine[] = [
+  'abertura',
+  'troca_turno',
+  'fechamento',
+] as const;
+
+export const ROTULO_TURNO_CONFERENCIA: Record<TurnoConferenciaVitrine, string> =
+  {
+    abertura: 'Abertura',
+    troca_turno: 'Troca de Turno',
+    fechamento: 'Fechamento',
+  };
+
 export interface LinhaConferenciaParaAgrupar {
   id: string;
   usuarioId: string;
@@ -602,6 +618,7 @@ export interface LinhaConferenciaParaAgrupar {
   quantidadeDigitada: number;
   criadoEm: string;
   dataReferencia?: string;
+  turno?: TurnoConferenciaVitrine;
 }
 
 export interface ItemConferenciaAgrupado {
@@ -616,6 +633,7 @@ export interface HistoricoConferenciaVitrine {
   usuarioId: string;
   criadoEm: string;
   dataReferencia?: string;
+  turno?: TurnoConferenciaVitrine;
   responsavelNome: string;
   responsavelPapel?: PapelUsuario;
   totalItens: number;
@@ -642,6 +660,7 @@ export interface RegistroConferenciaExibicao {
   usuarioId: string;
   criadoEm: string;
   horario: string;
+  turno?: TurnoConferenciaVitrine;
   responsavelNome: string;
   responsavelRotulo: string;
   tomPerfil: TomSeloPerfilConferencia;
@@ -653,6 +672,58 @@ export interface GrupoConferenciaPorDia {
   dataIso: string;
   rotuloData: string;
   registros: RegistroConferenciaExibicao[];
+}
+
+export interface ResponsavelDiaConferencia {
+  rotulo: string;
+  tomPerfil: TomSeloPerfilConferencia;
+}
+
+export interface ItemResumoDiaConferencia {
+  produtoId: string;
+  produtoNome: string;
+  unidade: string;
+  /** Saldo mais recente registrado na vitrine para o produto neste dia. */
+  saldoFinal: number;
+  /** Variação líquida do dia (Delta) em relação ao encerramento do dia anterior (null se não houver dia anterior). */
+  variacaoDia: number | null;
+  /** Soma das reduções observadas nas contagens deste produto ao longo do dia (zero dados financeiros). */
+  saidaObservada: number;
+  /** Destaque visual discreto em vermelho quando o saldo final estiver zerado (0). */
+  zerado: boolean;
+}
+
+export interface ItemTurnoConferencia {
+  produtoId: string;
+  produtoNome: string;
+  unidade: string;
+  quantidadeDigitada: number;
+  /** Variação (Delta) do produto neste fluxo em relação ao saldo anterior ao turno (ou 1ª contagem do turno). */
+  variacao: number | null;
+  zerado: boolean;
+}
+
+export interface ResumoTurnoDiaConferencia {
+  turno: TurnoConferenciaVitrine;
+  rotuloTurno: string;
+  possuiRegistros: boolean;
+  totalCheckpoints: number;
+  totalItensConferidos: number;
+  ultimoHorario: string | null;
+  responsaveis: ResponsavelDiaConferencia[];
+  itens: ItemTurnoConferencia[];
+  registros: RegistroConferenciaExibicao[];
+}
+
+export interface DiaConferenciaConsolidado {
+  dataIso: string;
+  rotuloData: string;
+  totalCheckpoints: number;
+  ultimoHorario: string;
+  responsaveis: ResponsavelDiaConferencia[];
+  resumoResponsaveis: string;
+  resumoProdutos: ItemResumoDiaConferencia[];
+  turnos: ResumoTurnoDiaConferencia[];
 }
 
 const JANELA_AGRUPAMENTO_LOTE_MS = 5000;
@@ -676,6 +747,7 @@ export function agruparConferenciasPorLote(
     usuarioId: string;
     criadoEm: string;
     dataReferencia: string;
+    turno?: TurnoConferenciaVitrine;
     tsReferencia: number;
     responsavelNome: string;
     responsavelPapel?: PapelUsuario;
@@ -696,6 +768,9 @@ export function agruparConferenciasPorLote(
       Boolean(ultimoGrupo) &&
       ultimoGrupo.usuarioId === linha.usuarioId &&
       ultimoGrupo.dataReferencia === dataLinha &&
+      (!ultimoGrupo.turno ||
+        !linha.turno ||
+        ultimoGrupo.turno === linha.turno) &&
       Number.isFinite(tsLinha) &&
       Number.isFinite(ultimoGrupo.tsReferencia) &&
       Math.abs(ultimoGrupo.tsReferencia - tsLinha) <=
@@ -703,6 +778,9 @@ export function agruparConferenciasPorLote(
       !ultimoGrupo.produtosIds.has(linha.produtoId);
 
     if (pertenceAoMesmoLote && ultimoGrupo) {
+      if (!ultimoGrupo.turno && linha.turno) {
+        ultimoGrupo.turno = linha.turno;
+      }
       ultimoGrupo.produtosIds.add(linha.produtoId);
       ultimoGrupo.itens.push({
         produtoId: linha.produtoId,
@@ -716,6 +794,7 @@ export function agruparConferenciasPorLote(
         usuarioId: linha.usuarioId,
         criadoEm: linha.criadoEm,
         dataReferencia: dataLinha,
+        turno: linha.turno,
         tsReferencia: tsLinha,
         responsavelNome: linha.responsavelNome,
         responsavelPapel: linha.responsavelPapel,
@@ -745,6 +824,7 @@ export function agruparConferenciasPorLote(
       usuarioId: g.usuarioId,
       criadoEm: g.criadoEm,
       dataReferencia: g.dataReferencia,
+      ...(g.turno ? { turno: g.turno } : {}),
       responsavelNome: g.responsavelNome,
       ...(g.responsavelPapel ? { responsavelPapel: g.responsavelPapel } : {}),
       totalItens: itensOrdenados.length,
@@ -1001,4 +1081,410 @@ export function agruparHistoricoConferenciasPorDia(
   }
 
   return gruposOrdenados;
+}
+
+const DIAS_SEMANA_CURTOS_BR = [
+  'Dom.',
+  'Seg.',
+  'Ter.',
+  'Qua.',
+  'Qui.',
+  'Sex.',
+  'Sáb.',
+] as const;
+
+/**
+ * Formata o cabeçalho do cartão consolidado do dia:
+ * - Hoje: "Hoje, DD/MM/AAAA" (ex.: "Hoje, 03/12/2026")
+ * - Demais datas: "Dia., DD/MM/AAAA" (ex.: "Qua., 02/12/2026")
+ */
+export function formatarRotuloDiaConsolidadoBr(
+  isoOuYmd: string,
+  referenciaHoje: Date = new Date()
+): string {
+  const diaYmd = diaLocalDeIso(isoOuYmd);
+  const hojeYmd = dataLocalIso(referenciaHoje);
+  const dataBr = formatarDataBr(diaYmd);
+
+  if (diaYmd === hojeYmd) {
+    return `Hoje, ${dataBr}`;
+  }
+
+  const [ano, mes, dia] = diaYmd.split('-').map(Number);
+  const dt = new Date(ano || 2026, (mes || 1) - 1, dia || 1, 12, 0, 0);
+  if (Number.isNaN(dt.getTime())) {
+    return dataBr;
+  }
+
+  const diaSemana = DIAS_SEMANA_CURTOS_BR[dt.getDay()];
+  return diaSemana ? `${diaSemana}, ${dataBr}` : dataBr;
+}
+
+/**
+ * Determina o fluxo operacional do turno da contagem:
+ * prioriza o turno explícito caso informado, ou infere pela hora local de criadoEm
+ * (Abertura: < 12h | Troca de Turno: 12h–17:59 | Fechamento: >= 18h).
+ */
+export function classificarTurnoConferencia(
+  conf: Pick<HistoricoConferenciaVitrine, 'criadoEm' | 'turno'>
+): TurnoConferenciaVitrine {
+  if (
+    conf.turno === 'abertura' ||
+    conf.turno === 'troca_turno' ||
+    conf.turno === 'fechamento'
+  ) {
+    return conf.turno;
+  }
+
+  const dt = new Date(conf.criadoEm);
+  if (Number.isNaN(dt.getTime())) {
+    return 'troca_turno';
+  }
+
+  const hora = dt.getHours();
+  if (hora < 12) return 'abertura';
+  if (hora < 18) return 'troca_turno';
+  return 'fechamento';
+}
+
+/**
+ * Vincula o turno selecionado na sessão atual (estado.inventarios) aos lotes de
+ * conferência sincronizados do Supabase dentro da janela de gravação (até 5s).
+ */
+export function vincularTurnosConhecidosConferencias(
+  conferencias: ReadonlyArray<HistoricoConferenciaVitrine>,
+  inventariosRecentes: ReadonlyArray<
+    Pick<RegistroInventarioDiario, 'dataReferencia' | 'turno' | 'registradoEm'>
+  >
+): HistoricoConferenciaVitrine[] {
+  if (conferencias.length === 0 || inventariosRecentes.length === 0) {
+    return [...conferencias];
+  }
+
+  return conferencias.map((conf) => {
+    if (conf.turno) return conf;
+
+    const dataConf = obterDataIsoConferencia(conf);
+    const tsConf = new Date(conf.criadoEm).getTime();
+    if (!Number.isFinite(tsConf)) return conf;
+
+    let melhorTurno: TurnoConferenciaVitrine | undefined;
+    let menorDiff = Number.POSITIVE_INFINITY;
+
+    for (const inv of inventariosRecentes) {
+      const dataInv = diaLocalDeIso(inv.dataReferencia);
+      if (dataInv !== dataConf) continue;
+
+      const tsInv = new Date(inv.registradoEm).getTime();
+      if (!Number.isFinite(tsInv)) continue;
+
+      const diff = Math.abs(tsConf - tsInv);
+      if (diff <= JANELA_AGRUPAMENTO_LOTE_MS && diff < menorDiff) {
+        menorDiff = diff;
+        melhorTurno = inv.turno;
+      }
+    }
+
+    return melhorTurno ? { ...conf, turno: melhorTurno } : conf;
+  });
+}
+
+function extrairResponsaveisUnicos(
+  registrosDesc: ReadonlyArray<RegistroConferenciaExibicao>
+): ResponsavelDiaConferencia[] {
+  const vistos = new Set<string>();
+  const lista: ResponsavelDiaConferencia[] = [];
+
+  for (const reg of registrosDesc) {
+    const chave = reg.responsavelRotulo.trim().toLowerCase();
+    if (!chave || vistos.has(chave)) continue;
+    vistos.add(chave);
+    lista.push({
+      rotulo: reg.responsavelRotulo,
+      tomPerfil: reg.tomPerfil,
+    });
+  }
+
+  return lista;
+}
+
+/**
+ * Consolida o histórico de conferências no modelo Dia + Turnos (1 cartão único por YYYY-MM-DD):
+ * - Resumo Geral do Dia: saldo mais recente no dia, variação líquida (Delta) vs. encerramento
+ *   do dia anterior e saída/consumo observado no dia (soma das reduções entre contagens, zero financeiro);
+ * - Detalhamento nos 3 fluxos de turno (Abertura, Troca de Turno e Fechamento) com último horário,
+ *   total de itens conferidos e chips com quantidade, unidade e Delta;
+ * - Preserva precisão total de Delta e Saída mesmo quando um filtro de período estiver ativo.
+ */
+export function consolidarHistoricoPorDiaETurnos(
+  conferencias: ReadonlyArray<HistoricoConferenciaVitrine>,
+  referenciaHoje: Date = new Date(),
+  historicoCompletoParaCalculo?: ReadonlyArray<HistoricoConferenciaVitrine>
+): DiaConferenciaConsolidado[] {
+  if (conferencias.length === 0) return [];
+
+  const mapaConferenciasPorId = new Map<string, HistoricoConferenciaVitrine>();
+  if (historicoCompletoParaCalculo && historicoCompletoParaCalculo.length > 0) {
+    for (const conf of historicoCompletoParaCalculo) {
+      mapaConferenciasPorId.set(conf.id, conf);
+    }
+  }
+  for (const conf of conferencias) {
+    mapaConferenciasPorId.set(conf.id, conf);
+  }
+
+  const idsVisiveis = new Set(conferencias.map((c) => c.id));
+  const baseCompleta = Array.from(mapaConferenciasPorId.values());
+
+  const baseComIndice = baseCompleta.map((conf, idx) => ({
+    conf,
+    idx,
+    dataIso: obterDataIsoConferencia(conf),
+    ts: new Date(conf.criadoEm).getTime(),
+  }));
+
+  // Ordena do dia/horário mais antigo ao mais recente para cálculo exato de Delta e Saída
+  const cronologicaAsc = [...baseComIndice].sort((a, b) => {
+    if (a.dataIso !== b.dataIso) {
+      return a.dataIso.localeCompare(b.dataIso);
+    }
+    const aValido = Number.isFinite(a.ts);
+    const bValido = Number.isFinite(b.ts);
+    if (aValido && bValido && a.ts !== b.ts) {
+      return a.ts - b.ts;
+    }
+    return b.idx - a.idx;
+  });
+
+  const lotesPorDiaAsc = new Map<
+    string,
+    Array<(typeof cronologicaAsc)[number]>
+  >();
+  for (const entrada of cronologicaAsc) {
+    let lista = lotesPorDiaAsc.get(entrada.dataIso);
+    if (!lista) {
+      lista = [];
+      lotesPorDiaAsc.set(entrada.dataIso, lista);
+    }
+    lista.push(entrada);
+  }
+
+  interface AcumuladorProdutoDia {
+    produtoId: string;
+    produtoNome: string;
+    unidade: string;
+    saldoFinal: number;
+    saidaObservada: number;
+  }
+
+  interface AcumuladorProdutoTurno {
+    produtoId: string;
+    produtoNome: string;
+    unidade: string;
+    quantidadeDigitada: number;
+    temBaseAnteriorAoTurno: boolean;
+    saldoAntesDoTurno: number;
+    primeiroSaldoNoTurno: number;
+    ocorrenciasNoTurno: number;
+  }
+
+  const ultimoSaldoGlobalPorProduto = new Map<string, number>();
+  const diasConsolidadosAsc: DiaConferenciaConsolidado[] = [];
+
+  for (const [dataIso, entradasDiaAsc] of lotesPorDiaAsc.entries()) {
+    const saldoEncerramentoDiaAnterior = new Map(ultimoSaldoGlobalPorProduto);
+    const acumuladorProdutosDia = new Map<string, AcumuladorProdutoDia>();
+    const acumuladorProdutosPorTurno: Record<
+      TurnoConferenciaVitrine,
+      Map<string, AcumuladorProdutoTurno>
+    > = {
+      abertura: new Map(),
+      troca_turno: new Map(),
+      fechamento: new Map(),
+    };
+    const registrosVisiveisDiaAsc: RegistroConferenciaExibicao[] = [];
+    const registrosVisiveisPorTurnoAsc: Record<
+      TurnoConferenciaVitrine,
+      RegistroConferenciaExibicao[]
+    > = {
+      abertura: [],
+      troca_turno: [],
+      fechamento: [],
+    };
+
+    for (const { conf } of entradasDiaAsc) {
+      const turnoEfetivo = classificarTurnoConferencia(conf);
+      const visivelNoFiltro = idsVisiveis.has(conf.id);
+
+      const itensComVariacao: ItemConferenciaComVariacao[] = conf.itens.map(
+        (item) => {
+          const anterior = ultimoSaldoGlobalPorProduto.get(item.produtoId);
+          const variacaoPontual =
+            anterior === undefined ? null : item.quantidadeDigitada - anterior;
+          const reducaoObservada =
+            variacaoPontual !== null && variacaoPontual < 0
+              ? Math.abs(variacaoPontual)
+              : 0;
+
+          if (visivelNoFiltro) {
+            const atualDia = acumuladorProdutosDia.get(item.produtoId);
+            if (atualDia) {
+              atualDia.produtoNome = item.produtoNome;
+              atualDia.unidade = item.unidade;
+              atualDia.saldoFinal = item.quantidadeDigitada;
+              atualDia.saidaObservada += reducaoObservada;
+            } else {
+              acumuladorProdutosDia.set(item.produtoId, {
+                produtoId: item.produtoId,
+                produtoNome: item.produtoNome,
+                unidade: item.unidade,
+                saldoFinal: item.quantidadeDigitada,
+                saidaObservada: reducaoObservada,
+              });
+            }
+
+            const mapaTurno = acumuladorProdutosPorTurno[turnoEfetivo];
+            const atualTurno = mapaTurno.get(item.produtoId);
+            if (atualTurno) {
+              atualTurno.produtoNome = item.produtoNome;
+              atualTurno.unidade = item.unidade;
+              atualTurno.quantidadeDigitada = item.quantidadeDigitada;
+              atualTurno.ocorrenciasNoTurno += 1;
+            } else {
+              mapaTurno.set(item.produtoId, {
+                produtoId: item.produtoId,
+                produtoNome: item.produtoNome,
+                unidade: item.unidade,
+                quantidadeDigitada: item.quantidadeDigitada,
+                temBaseAnteriorAoTurno: anterior !== undefined,
+                saldoAntesDoTurno: anterior ?? 0,
+                primeiroSaldoNoTurno: item.quantidadeDigitada,
+                ocorrenciasNoTurno: 1,
+              });
+            }
+          }
+
+          ultimoSaldoGlobalPorProduto.set(
+            item.produtoId,
+            item.quantidadeDigitada
+          );
+
+          return {
+            ...item,
+            variacao: variacaoPontual,
+          };
+        }
+      );
+
+      if (visivelNoFiltro) {
+        const regExibicao: RegistroConferenciaExibicao = {
+          id: conf.id,
+          usuarioId: conf.usuarioId,
+          criadoEm: conf.criadoEm,
+          horario: formatarHoraBr(conf.criadoEm),
+          turno: turnoEfetivo,
+          responsavelNome: conf.responsavelNome,
+          responsavelRotulo: formatarRotuloPerfilConferencia(
+            conf.responsavelNome
+          ),
+          tomPerfil: classificarTomPerfilConferencia(
+            conf.responsavelNome,
+            conf.responsavelPapel
+          ),
+          totalItens: itensComVariacao.length,
+          itens: itensComVariacao,
+        };
+        registrosVisiveisDiaAsc.push(regExibicao);
+        registrosVisiveisPorTurnoAsc[turnoEfetivo].push(regExibicao);
+      }
+    }
+
+    if (registrosVisiveisDiaAsc.length === 0) {
+      continue;
+    }
+
+    const registrosDiaDesc = [...registrosVisiveisDiaAsc].reverse();
+    const responsaveisDia = extrairResponsaveisUnicos(registrosDiaDesc);
+
+    const resumoProdutos: ItemResumoDiaConferencia[] = Array.from(
+      acumuladorProdutosDia.values()
+    )
+      .map((acc) => {
+        const fechamentoAnterior = saldoEncerramentoDiaAnterior.get(
+          acc.produtoId
+        );
+        const variacaoDia =
+          fechamentoAnterior === undefined
+            ? null
+            : acc.saldoFinal - fechamentoAnterior;
+
+        return {
+          produtoId: acc.produtoId,
+          produtoNome: acc.produtoNome,
+          unidade: acc.unidade,
+          saldoFinal: acc.saldoFinal,
+          variacaoDia,
+          saidaObservada: acc.saidaObservada,
+          zerado: acc.saldoFinal === 0,
+        };
+      })
+      .sort((a, b) => a.produtoNome.localeCompare(b.produtoNome, 'pt-BR'));
+
+    const turnos: ResumoTurnoDiaConferencia[] = ORDEM_TURNOS_CONFERENCIA.map(
+      (turno) => {
+        const regsTurnoAsc = registrosVisiveisPorTurnoAsc[turno];
+        const regsTurnoDesc = [...regsTurnoAsc].reverse();
+        const possuiRegistros = regsTurnoDesc.length > 0;
+        const ultimoHorario = possuiRegistros
+          ? regsTurnoDesc[0]?.horario ?? null
+          : null;
+
+        const itensTurno: ItemTurnoConferencia[] = Array.from(
+          acumuladorProdutosPorTurno[turno].values()
+        )
+          .map((acc) => {
+            const variacao = acc.temBaseAnteriorAoTurno
+              ? acc.quantidadeDigitada - acc.saldoAntesDoTurno
+              : acc.ocorrenciasNoTurno > 1
+              ? acc.quantidadeDigitada - acc.primeiroSaldoNoTurno
+              : null;
+
+            return {
+              produtoId: acc.produtoId,
+              produtoNome: acc.produtoNome,
+              unidade: acc.unidade,
+              quantidadeDigitada: acc.quantidadeDigitada,
+              variacao,
+              zerado: acc.quantidadeDigitada === 0,
+            };
+          })
+          .sort((a, b) => a.produtoNome.localeCompare(b.produtoNome, 'pt-BR'));
+
+        return {
+          turno,
+          rotuloTurno: ROTULO_TURNO_CONFERENCIA[turno],
+          possuiRegistros,
+          totalCheckpoints: regsTurnoDesc.length,
+          totalItensConferidos: itensTurno.length,
+          ultimoHorario,
+          responsaveis: extrairResponsaveisUnicos(regsTurnoDesc),
+          itens: itensTurno,
+          registros: regsTurnoDesc,
+        };
+      }
+    );
+
+    diasConsolidadosAsc.push({
+      dataIso,
+      rotuloData: formatarRotuloDiaConsolidadoBr(dataIso, referenciaHoje),
+      totalCheckpoints: registrosDiaDesc.length,
+      ultimoHorario: registrosDiaDesc[0]?.horario ?? '--:--',
+      responsaveis: responsaveisDia,
+      resumoResponsaveis: responsaveisDia.map((r) => r.rotulo).join(', '),
+      resumoProdutos,
+      turnos,
+    });
+  }
+
+  return diasConsolidadosAsc.reverse();
 }

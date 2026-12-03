@@ -11,12 +11,14 @@ import {
 import { useBakery } from '../context/BakeryContext.tsx';
 import { ProductIcon } from '../components/ui/ProductIcon.tsx';
 import {
-  agruparHistoricoConferenciasPorDia,
   classificarStatusVitrine,
+  consolidarHistoricoPorDiaETurnos,
   contarConferenciasPorPeriodo,
   escolherFiltroPeriodoParaData,
   filtrarConferenciasPorPeriodo,
+  vincularTurnosConhecidosConferencias,
   type FiltroPeriodoConferencias,
+  type TurnoConferenciaVitrine,
 } from '../domain/vitraEngine.ts';
 import type { RegistroInventarioDiario } from '../types/bakery.ts';
 import {
@@ -112,26 +114,59 @@ export function InventarioDiarioView() {
     useState<RegistroInventarioDiario | null>(null);
   const [filtroPeriodo, setFiltroPeriodo] =
     useState<FiltroPeriodoConferencias>('todas');
+  const [diasFluxoAberto, setDiasFluxoAberto] = useState<
+    Record<string, boolean>
+  >({});
+  const [turnosAbertos, setTurnosAbertos] = useState<Record<string, boolean>>(
+    {}
+  );
+
+  const conferenciasComTurno = useMemo(
+    () =>
+      vincularTurnosConhecidosConferencias(
+        ultimasConferencias,
+        estado.inventarios
+      ),
+    [ultimasConferencias, estado.inventarios]
+  );
 
   const contagensPorPeriodo = useMemo(
-    () => contarConferenciasPorPeriodo(ultimasConferencias),
-    [ultimasConferencias]
+    () => contarConferenciasPorPeriodo(conferenciasComTurno),
+    [conferenciasComTurno]
   );
 
   const conferenciasFiltradas = useMemo(
-    () => filtrarConferenciasPorPeriodo(ultimasConferencias, filtroPeriodo),
-    [ultimasConferencias, filtroPeriodo]
+    () => filtrarConferenciasPorPeriodo(conferenciasComTurno, filtroPeriodo),
+    [conferenciasComTurno, filtroPeriodo]
   );
 
-  const gruposConferenciasPorDia = useMemo(
+  const diasConsolidados = useMemo(
     () =>
-      agruparHistoricoConferenciasPorDia(
+      consolidarHistoricoPorDiaETurnos(
         conferenciasFiltradas,
         new Date(),
-        ultimasConferencias
+        conferenciasComTurno
       ),
-    [conferenciasFiltradas, ultimasConferencias]
+    [conferenciasFiltradas, conferenciasComTurno]
   );
+
+  const alternarFluxoDoDia = (dataIso: string) => {
+    setDiasFluxoAberto((prev) => ({
+      ...prev,
+      [dataIso]: !prev[dataIso],
+    }));
+  };
+
+  const alternarTurnoDoDia = (
+    dataIso: string,
+    turnoItem: TurnoConferenciaVitrine
+  ) => {
+    const chave = `${dataIso}:${turnoItem}`;
+    setTurnosAbertos((prev) => ({
+      ...prev,
+      [chave]: !prev[chave],
+    }));
+  };
 
   const handleSalvar = async (e: FormEvent) => {
     e.preventDefault();
@@ -429,13 +464,14 @@ export function InventarioDiarioView() {
 
           <span
             data-testid="ultimas-contagens-periodo-resumo"
-            className="text-xs font-medium tabular-nums text-[#6E584C]"
+            className="min-w-0 break-words text-xs font-medium tabular-nums text-[#6E584C]"
           >
-            {ROTULO_FILTRO_PERIODO[filtroPeriodo]} ·{' '}
+            {ROTULO_FILTRO_PERIODO[filtroPeriodo]} · {diasConsolidados.length}{' '}
+            {diasConsolidados.length === 1 ? 'dia' : 'dias'} ·{' '}
             {conferenciasFiltradas.length}{' '}
             {conferenciasFiltradas.length === 1
-              ? 'conferência'
-              : 'conferências'}
+              ? 'checkpoint'
+              : 'checkpoints'}
           </span>
         </div>
 
@@ -477,100 +513,302 @@ export function InventarioDiarioView() {
           })}
         </div>
 
-        {gruposConferenciasPorDia.length === 0 ? (
+        {diasConsolidados.length === 0 ? (
           <p className="mt-3 break-words text-xs text-[#6E584C]">
             {ultimasConferencias.length === 0
               ? 'Nenhuma contagem registrada no banco ainda.'
               : `Nenhuma contagem encontrada em "${ROTULO_FILTRO_PERIODO[filtroPeriodo]}".`}
           </p>
         ) : (
-          <div className="mt-4 min-w-0 max-w-full space-y-5">
-            {gruposConferenciasPorDia.map((grupo) => (
-              <div
-                key={grupo.dataIso}
-                data-testid={`grupo-data-${grupo.dataIso}`}
-                className="min-w-0 max-w-full space-y-2.5"
-              >
-                <h3 className="break-words text-xs font-bold tracking-wide tabular-nums text-[#6E584C]">
-                  {grupo.rotuloData}
-                </h3>
+          <div className="mt-4 min-w-0 max-w-full space-y-4">
+            {diasConsolidados.map((dia) => {
+              const fluxoAberto = Boolean(diasFluxoAberto[dia.dataIso]);
+              const turnosComRegistro = dia.turnos.filter(
+                (t) => t.possuiRegistros
+              ).length;
 
-                <div className="min-w-0 max-w-full space-y-3">
-                  {grupo.registros.map((conf) => (
-                    <article
-                      key={conf.id}
-                      data-testid={`historico-conferencia-${conf.id}`}
-                      className="w-full max-w-full min-w-0 space-y-3 rounded-2xl border border-[#E2D5C6] bg-[#F6EFE6]/75 p-3.5 sm:p-4"
+              return (
+                <article
+                  key={dia.dataIso}
+                  data-testid={`grupo-data-${dia.dataIso}`}
+                  className="w-full max-w-full min-w-0 space-y-3.5 overflow-hidden rounded-2xl border border-[#E2D5C6] bg-[#F6EFE6]/80 p-3.5 sm:p-4"
+                >
+                  {/* Cabeçalho Consolidado do Dia */}
+                  <div className="flex min-w-0 max-w-full flex-col gap-2 border-b border-[#DFD2C2]/75 pb-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <h3
+                        data-testid={`titulo-dia-${dia.dataIso}`}
+                        className="break-words text-sm font-bold tracking-tight tabular-nums text-[#2C1E18] sm:text-base"
+                      >
+                        {dia.rotuloData}
+                      </h3>
+                      <p className="break-words text-xs tabular-nums text-[#6E584C]">
+                        {dia.totalCheckpoints}{' '}
+                        {dia.totalCheckpoints === 1
+                          ? 'checkpoint realizado'
+                          : 'checkpoints realizados'}{' '}
+                        · Último às {dia.ultimoHorario}
+                      </p>
+                    </div>
+
+                    <div
+                      data-testid={`responsaveis-dia-${dia.dataIso}`}
+                      className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5"
                     >
-                      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2">
+                      {dia.responsaveis.map((resp) => (
                         <span
-                          data-testid={`historico-hora-${conf.id}`}
-                          className="text-sm font-bold tabular-nums text-[#2C1E18]"
-                        >
-                          {conf.horario}
-                        </span>
-
-                        <span
-                          data-testid={`historico-perfil-${conf.id}`}
-                          className={`inline-flex max-w-full min-w-0 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums break-words ${
-                            conf.tomPerfil === 'balcao'
+                          key={resp.rotulo}
+                          className={`inline-flex max-w-full min-w-0 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold break-words ${
+                            resp.tomPerfil === 'balcao'
                               ? 'border-[#4E7A58]/30 bg-[#E7F2EA] text-[#2A4C32]'
                               : 'border-[#D5C3B0] bg-[#EDE0D1] text-[#4A3228]'
                           }`}
                         >
-                          {conf.responsavelRotulo} · {conf.totalItens}{' '}
-                          {conf.totalItens === 1 ? 'item' : 'itens'}
+                          {resp.rotulo}
                         </span>
-                      </div>
+                      ))}
+                    </div>
+                  </div>
 
-                      <div className="flex min-w-0 max-w-full flex-wrap gap-2">
-                        {conf.itens.map((item) => {
-                          const zerado = item.quantidadeDigitada === 0;
-                          const temVariacao =
-                            item.variacao !== null && item.variacao !== 0;
+                  {/* Resumo Geral do Dia */}
+                  <div
+                    data-testid={`resumo-dia-${dia.dataIso}`}
+                    className="min-w-0 max-w-full space-y-2"
+                  >
+                    <p className="break-words text-[11px] font-bold tracking-wide text-[#6E584C] uppercase">
+                      Resumo Geral do Dia
+                    </p>
 
-                          return (
-                            <span
-                              key={item.produtoId}
-                              data-testid={`chip-conferencia-${conf.id}-${item.produtoId}`}
-                              className={`inline-block max-w-full min-w-0 rounded-full border px-3 py-1 text-xs leading-snug break-words ${
-                                zerado
-                                  ? 'border-[#B53A22]/35 bg-[#FCE8E4] text-[#7F2312]'
-                                  : 'border-[#DFD2C2] bg-[#FBF6EF] text-[#3D281E]'
+                    <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+                      {dia.resumoProdutos.map((item) => {
+                        const temVariacao =
+                          item.variacaoDia !== null && item.variacaoDia !== 0;
+
+                        return (
+                          <span
+                            key={item.produtoId}
+                            data-testid={`chip-resumo-dia-${dia.dataIso}-${item.produtoId}`}
+                            className={`inline-block max-w-full min-w-0 rounded-xl border px-3 py-1.5 text-xs leading-snug break-words ${
+                              item.zerado
+                                ? 'border-[#B53A22]/35 bg-[#FCE8E4] text-[#7F2312]'
+                                : 'border-[#DFD2C2] bg-[#FBF6EF] text-[#3D281E]'
+                            }`}
+                          >
+                            <span>{item.produtoNome}: </span>
+                            <strong
+                              className={`font-semibold tabular-nums ${
+                                item.zerado
+                                  ? 'text-[#7F2312]'
+                                  : 'text-[#2C1E18]'
                               }`}
                             >
-                              <span>{item.produtoNome}: </span>
-                              <strong
-                                className={`font-semibold tabular-nums ${
-                                  zerado ? 'text-[#7F2312]' : 'text-[#2C1E18]'
+                              {item.saldoFinal} {item.unidade}
+                            </strong>
+                            {temVariacao && item.variacaoDia !== null && (
+                              <span
+                                className={`ml-1 text-[11px] font-semibold tabular-nums ${
+                                  item.variacaoDia > 0
+                                    ? 'text-[#3B6E47]'
+                                    : 'text-[#9A2F1B]'
                                 }`}
                               >
-                                {item.quantidadeDigitada} {item.unidade}
-                              </strong>
-                              {temVariacao && item.variacao !== null && (
-                                <span
-                                  className={`ml-1 text-[11px] font-semibold tabular-nums ${
-                                    item.variacao > 0
-                                      ? 'text-[#3B6E47]'
-                                      : 'text-[#9A2F1B]'
-                                  }`}
-                                >
-                                  (
-                                  {item.variacao > 0
-                                    ? `+${item.variacao}`
-                                    : item.variacao}
-                                  )
+                                (
+                                {item.variacaoDia > 0
+                                  ? `+${item.variacaoDia}`
+                                  : item.variacaoDia}
+                                )
+                              </span>
+                            )}
+                            {item.saidaObservada > 0 && (
+                              <span
+                                className={`tabular-nums ${
+                                  item.zerado
+                                    ? 'text-[#7F2312]/90'
+                                    : 'text-[#6E584C]'
+                                }`}
+                              >
+                                {' '}
+                                · Saída: {item.saidaObservada} {item.unidade}
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Acordeão: Ver por fluxo do turno */}
+                  <div className="min-w-0 max-w-full border-t border-[#DFD2C2]/75 pt-3">
+                    <button
+                      type="button"
+                      aria-expanded={fluxoAberto}
+                      aria-controls={`fluxos-turno-${dia.dataIso}`}
+                      data-testid={`toggle-fluxos-${dia.dataIso}`}
+                      onClick={() => alternarFluxoDoDia(dia.dataIso)}
+                      className="flex min-h-[44px] w-full max-w-full min-w-0 touch-manipulation items-center justify-between gap-2 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-2 text-left text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1] hover:text-[#2C1E18]"
+                    >
+                      <span className="min-w-0 flex-1 break-words">
+                        Ver por fluxo do turno{' '}
+                        <span className="font-normal tabular-nums text-[#6E584C]">
+                          ({turnosComRegistro} de {dia.turnos.length}{' '}
+                          {turnosComRegistro === 1
+                            ? 'fluxo com contagem'
+                            : 'fluxos com contagem'}
+                          )
+                        </span>
+                      </span>
+                      <ChevronDown
+                        aria-hidden="true"
+                        className={`h-4 w-4 shrink-0 text-[#6E584C] transition-transform duration-200 ${
+                          fluxoAberto ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {fluxoAberto && (
+                      <div
+                        id={`fluxos-turno-${dia.dataIso}`}
+                        data-testid={`painel-fluxos-${dia.dataIso}`}
+                        className="mt-2.5 min-w-0 max-w-full space-y-2"
+                      >
+                        {dia.turnos.map((resumoTurno) => {
+                          const chaveTurno = `${dia.dataIso}:${resumoTurno.turno}`;
+                          const turnoExpandido = Boolean(
+                            turnosAbertos[chaveTurno]
+                          );
+
+                          if (!resumoTurno.possuiRegistros) {
+                            return (
+                              <div
+                                key={resumoTurno.turno}
+                                data-testid={`fluxo-turno-vazio-${dia.dataIso}-${resumoTurno.turno}`}
+                                className="flex min-h-[44px] w-full max-w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DFD2C2]/70 bg-[#F5ECE2]/65 px-3 py-2 text-xs text-[#6E584C]"
+                              >
+                                <span className="font-semibold text-[#4A3228]/80">
+                                  {resumoTurno.rotuloTurno}
                                 </span>
+                                <span className="tabular-nums text-[11px]">
+                                  0 itens conferidos · Sem registro
+                                </span>
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <div
+                              key={resumoTurno.turno}
+                              data-testid={`fluxo-turno-${dia.dataIso}-${resumoTurno.turno}`}
+                              className="w-full max-w-full min-w-0 overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF]"
+                            >
+                              <button
+                                type="button"
+                                aria-expanded={turnoExpandido}
+                                aria-controls={`itens-turno-${dia.dataIso}-${resumoTurno.turno}`}
+                                data-testid={`toggle-turno-${dia.dataIso}-${resumoTurno.turno}`}
+                                onClick={() =>
+                                  alternarTurnoDoDia(
+                                    dia.dataIso,
+                                    resumoTurno.turno
+                                  )
+                                }
+                                className="flex min-h-[44px] w-full max-w-full min-w-0 touch-manipulation items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[#F5ECE2]"
+                              >
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <span className="block break-words text-xs font-bold text-[#2C1E18]">
+                                    {resumoTurno.rotuloTurno}
+                                  </span>
+                                  <span className="block break-words text-[11px] font-medium tabular-nums text-[#6E584C]">
+                                    {resumoTurno.totalItensConferidos}{' '}
+                                    {resumoTurno.totalItensConferidos === 1
+                                      ? 'item conferido'
+                                      : 'itens conferidos'}{' '}
+                                    · Último às {resumoTurno.ultimoHorario}
+                                    {resumoTurno.totalCheckpoints > 1
+                                      ? ` · ${resumoTurno.totalCheckpoints} checkpoints`
+                                      : ''}
+                                  </span>
+                                </div>
+
+                                <ChevronDown
+                                  aria-hidden="true"
+                                  className={`h-4 w-4 shrink-0 text-[#6E584C] transition-transform duration-200 ${
+                                    turnoExpandido ? 'rotate-180' : ''
+                                  }`}
+                                />
+                              </button>
+
+                              {turnoExpandido && (
+                                <div
+                                  id={`itens-turno-${dia.dataIso}-${resumoTurno.turno}`}
+                                  data-testid={`itens-turno-${dia.dataIso}-${resumoTurno.turno}`}
+                                  className="min-w-0 max-w-full space-y-2 border-t border-[#DFD2C2]/70 bg-[#F6EFE6]/60 p-3"
+                                >
+                                  {resumoTurno.responsaveis.length > 0 && (
+                                    <p className="break-words text-[11px] font-medium text-[#6E584C]">
+                                      Responsável:{' '}
+                                      {resumoTurno.responsaveis
+                                        .map((r) => r.rotulo)
+                                        .join(', ')}
+                                    </p>
+                                  )}
+
+                                  <div className="flex min-w-0 max-w-full flex-wrap gap-1.5">
+                                    {resumoTurno.itens.map((item) => {
+                                      const temDelta =
+                                        item.variacao !== null &&
+                                        item.variacao !== 0;
+
+                                      return (
+                                        <span
+                                          key={item.produtoId}
+                                          data-testid={`chip-turno-${dia.dataIso}-${resumoTurno.turno}-${item.produtoId}`}
+                                          className={`inline-block max-w-full min-w-0 rounded-xl border px-2.5 py-1 text-xs leading-snug break-words ${
+                                            item.zerado
+                                              ? 'border-[#B53A22]/35 bg-[#FCE8E4] text-[#7F2312]'
+                                              : 'border-[#DFD2C2] bg-[#FBF6EF] text-[#3D281E]'
+                                          }`}
+                                        >
+                                          <span>{item.produtoNome}: </span>
+                                          <strong
+                                            className={`font-semibold tabular-nums ${
+                                              item.zerado
+                                                ? 'text-[#7F2312]'
+                                                : 'text-[#2C1E18]'
+                                            }`}
+                                          >
+                                            {item.quantidadeDigitada}{' '}
+                                            {item.unidade}
+                                          </strong>
+                                          {temDelta && item.variacao !== null && (
+                                            <span
+                                              className={`ml-1 text-[11px] font-semibold tabular-nums ${
+                                                item.variacao > 0
+                                                  ? 'text-[#3B6E47]'
+                                                  : 'text-[#9A2F1B]'
+                                              }`}
+                                            >
+                                              (
+                                              {item.variacao > 0
+                                                ? `+${item.variacao}`
+                                                : item.variacao}
+                                              )
+                                            </span>
+                                          )}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
                               )}
-                            </span>
+                            </div>
                           );
                         })}
                       </div>
-                    </article>
-                  ))}
-                </div>
-              </div>
-            ))}
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </div>

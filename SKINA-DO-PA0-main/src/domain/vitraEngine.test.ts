@@ -12,10 +12,13 @@ import {
   calcularQuantidadeSugeridaReposicao,
   classificarStatusVitrine,
   classificarTipoReposicao,
+  classificarTurnoConferencia,
+  consolidarHistoricoPorDiaETurnos,
   contarConferenciasPorPeriodo,
   descreverSugestaoAlertaReposicao,
   escolherFiltroPeriodoParaData,
   filtrarConferenciasPorPeriodo,
+  formatarRotuloDiaConsolidadoBr,
   gerarTextoListaWhatsApp,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
@@ -24,6 +27,7 @@ import {
   reconciliarItemInventario,
   removerProdutoDeLista,
   validarParametrosEstoqueProduto,
+  vincularTurnosConhecidosConferencias,
 } from './vitraEngine.ts';
 import { criarEstadoInicial } from '../data/seedData.ts';
 import {
@@ -1027,4 +1031,367 @@ test('dataEhFutura bloqueia datas de contagem posteriores a hoje e aceita hoje e
   assert.equal(dataEhFutura('2026-12-02', ref), false);
   assert.equal(dataEhFutura('2026-11-30', ref), false);
   assert.equal(dataEhFutura('', ref), false);
+});
+
+test('consolidarHistoricoPorDiaETurnos unifica checkpoints da mesma data em 1 cartão por dia e calcula saldo final, Delta e Saída observada', () => {
+  const referenciaHoje = new Date(2026, 11, 3, 20, 0, 0); // Qui., 03/12/2026
+
+  assert.equal(
+    formatarRotuloDiaConsolidadoBr('2026-12-03', referenciaHoje),
+    'Hoje, 03/12/2026'
+  );
+  assert.equal(
+    formatarRotuloDiaConsolidadoBr('2026-12-02', referenciaHoje),
+    'Qua., 02/12/2026'
+  );
+
+  const historico = [
+    // Hoje (03/12/2026): Fechamento às 19:10 -> Pão francês termina em 1 bdj, Coxinha zera em 0 un
+    {
+      id: 'c-03-fechamento',
+      usuarioId: 'u-gestao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-12-03',
+        new Date(2026, 11, 3, 19, 10, 0)
+      ),
+      dataReferencia: '2026-12-03',
+      responsavelNome: 'Empresária (Gestão)',
+      responsavelPapel: 'gestao' as const,
+      totalItens: 2,
+      resumoItens: 'Coxinha de Frango: 0 · Pão francês: 1',
+      itens: [
+        {
+          produtoId: 'coxinha',
+          produtoNome: 'Coxinha de Frango',
+          unidade: 'un',
+          quantidadeDigitada: 0,
+        },
+        {
+          produtoId: 'pao',
+          produtoNome: 'Pão francês',
+          unidade: 'bdj',
+          quantidadeDigitada: 1,
+        },
+      ],
+    },
+    // Hoje (03/12/2026): 3 contagens seguidas na Troca de Turno (14:30, 14:29, 14:27)
+    {
+      id: 'c-03-tarde-3',
+      usuarioId: 'u-balcao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-12-03',
+        new Date(2026, 11, 3, 14, 30, 0)
+      ),
+      dataReferencia: '2026-12-03',
+      responsavelNome: 'Equipe Balcão',
+      responsavelPapel: 'balcao' as const,
+      totalItens: 2,
+      resumoItens: 'Coxinha de Frango: 5 · Pão francês: 15',
+      itens: [
+        {
+          produtoId: 'coxinha',
+          produtoNome: 'Coxinha de Frango',
+          unidade: 'un',
+          quantidadeDigitada: 5,
+        },
+        {
+          produtoId: 'pao',
+          produtoNome: 'Pão francês',
+          unidade: 'bdj',
+          quantidadeDigitada: 15,
+        },
+      ],
+    },
+    {
+      id: 'c-03-tarde-2',
+      usuarioId: 'u-balcao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-12-03',
+        new Date(2026, 11, 3, 14, 29, 0)
+      ),
+      dataReferencia: '2026-12-03',
+      responsavelNome: 'Equipe Balcão',
+      responsavelPapel: 'balcao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão francês: 20',
+      itens: [
+        {
+          produtoId: 'pao',
+          produtoNome: 'Pão francês',
+          unidade: 'bdj',
+          quantidadeDigitada: 20,
+        },
+      ],
+    },
+    {
+      id: 'c-03-tarde-1',
+      usuarioId: 'u-balcao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-12-03',
+        new Date(2026, 11, 3, 14, 27, 0)
+      ),
+      dataReferencia: '2026-12-03',
+      responsavelNome: 'Equipe Balcão',
+      responsavelPapel: 'balcao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão francês: 25',
+      itens: [
+        {
+          produtoId: 'pao',
+          produtoNome: 'Pão francês',
+          unidade: 'bdj',
+          quantidadeDigitada: 25,
+        },
+      ],
+    },
+    // Hoje (03/12/2026): Abertura às 07:30 -> Pão subiu de 25 para 35 (+10 reposto), Coxinha 12 un
+    {
+      id: 'c-03-abertura',
+      usuarioId: 'u-gestao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-12-03',
+        new Date(2026, 11, 3, 7, 30, 0)
+      ),
+      dataReferencia: '2026-12-03',
+      responsavelNome: 'Empresária (Gestão)',
+      responsavelPapel: 'gestao' as const,
+      totalItens: 2,
+      resumoItens: 'Coxinha de Frango: 12 · Pão francês: 35',
+      itens: [
+        {
+          produtoId: 'coxinha',
+          produtoNome: 'Coxinha de Frango',
+          unidade: 'un',
+          quantidadeDigitada: 12,
+        },
+        {
+          produtoId: 'pao',
+          produtoNome: 'Pão francês',
+          unidade: 'bdj',
+          quantidadeDigitada: 35,
+        },
+      ],
+    },
+    // Dia anterior (Qua., 02/12/2026): Encerramento com Pão = 25 bdj e Coxinha = 15 un
+    {
+      id: 'c-02-fechamento',
+      usuarioId: 'u-balcao',
+      criadoEm: comporTimestampDataContagemLocal(
+        '2026-12-02',
+        new Date(2026, 11, 2, 19, 0, 0)
+      ),
+      dataReferencia: '2026-12-02',
+      responsavelNome: 'Equipe Balcão',
+      responsavelPapel: 'balcao' as const,
+      totalItens: 2,
+      resumoItens: 'Coxinha de Frango: 15 · Pão francês: 25',
+      itens: [
+        {
+          produtoId: 'coxinha',
+          produtoNome: 'Coxinha de Frango',
+          unidade: 'un',
+          quantidadeDigitada: 15,
+        },
+        {
+          produtoId: 'pao',
+          produtoNome: 'Pão francês',
+          unidade: 'bdj',
+          quantidadeDigitada: 25,
+        },
+      ],
+    },
+  ];
+
+  const dias = consolidarHistoricoPorDiaETurnos(historico, referenciaHoje);
+
+  // Consolida 5 contagens de 03/12 em 1 único cartão do dia + 1 cartão para 02/12
+  assert.equal(dias.length, 2);
+
+  const diaHoje = dias[0]!;
+  assert.equal(diaHoje.dataIso, '2026-12-03');
+  assert.equal(diaHoje.rotuloData, 'Hoje, 03/12/2026');
+  assert.equal(diaHoje.totalCheckpoints, 5);
+  assert.equal(diaHoje.ultimoHorario, '19:10');
+  assert.deepEqual(
+    diaHoje.responsaveis.map((r) => r.rotulo),
+    ['Empresária', 'Equipe Balcão']
+  );
+
+  // Resumo Geral do Dia:
+  // Coxinha: ontem 15 -> abertura 12 (-3) -> tarde 5 (-7) -> fechamento 0 (-5) => saldo 0, Delta -15, Saída 15, zerado=true
+  const resumoCoxinha = diaHoje.resumoProdutos.find(
+    (p) => p.produtoId === 'coxinha'
+  )!;
+  assert.equal(resumoCoxinha.saldoFinal, 0);
+  assert.equal(resumoCoxinha.variacaoDia, -15);
+  assert.equal(resumoCoxinha.saidaObservada, 15);
+  assert.equal(resumoCoxinha.zerado, true);
+
+  // Pão francês: ontem 25 -> abertura 35 (+10) -> 25 (-10) -> 20 (-5) -> 15 (-5) -> fechamento 1 (-14)
+  // Saldo mais recente = 1 bdj | Delta líquido vs ontem (25) = -24 | Saída observada = 10 + 5 + 5 + 14 = 34 bdj
+  const resumoPao = diaHoje.resumoProdutos.find((p) => p.produtoId === 'pao')!;
+  assert.equal(resumoPao.saldoFinal, 1);
+  assert.equal(resumoPao.variacaoDia, -24);
+  assert.equal(resumoPao.saidaObservada, 34);
+  assert.equal(resumoPao.zerado, false);
+
+  // Dia anterior formatado como "Qua., 02/12/2026"
+  const diaOntem = dias[1]!;
+  assert.equal(diaOntem.rotuloData, 'Qua., 02/12/2026');
+  assert.equal(diaOntem.totalCheckpoints, 1);
+  assert.equal(diaOntem.resumoProdutos[0]?.variacaoDia, null);
+  assert.equal(diaOntem.resumoProdutos[0]?.saidaObservada, 0);
+});
+
+test('Agrupamento por fluxo de turno (Abertura, Troca de Turno, Fechamento) e precisão de Delta/Saída com filtro de período ativo', () => {
+  const referenciaHoje = new Date(2026, 11, 3, 20, 0, 0); // 03/12/2026
+
+  assert.equal(
+    classificarTurnoConferencia({
+      criadoEm: new Date(2026, 11, 3, 8, 15, 0).toISOString(),
+    }),
+    'abertura'
+  );
+  assert.equal(
+    classificarTurnoConferencia({
+      criadoEm: new Date(2026, 11, 3, 14, 30, 0).toISOString(),
+    }),
+    'troca_turno'
+  );
+  assert.equal(
+    classificarTurnoConferencia({
+      criadoEm: new Date(2026, 11, 3, 19, 0, 0).toISOString(),
+    }),
+    'fechamento'
+  );
+  // Respeita turno explícito mesmo fora da faixa horária padrão
+  assert.equal(
+    classificarTurnoConferencia({
+      criadoEm: new Date(2026, 11, 3, 14, 0, 0).toISOString(),
+      turno: 'fechamento',
+    }),
+    'fechamento'
+  );
+
+  const tsTarde = comporTimestampDataContagemLocal(
+    '2026-12-03',
+    new Date(2026, 11, 3, 14, 20, 0)
+  );
+  const tsManha = comporTimestampDataContagemLocal(
+    '2026-12-03',
+    new Date(2026, 11, 3, 8, 5, 0)
+  );
+  const tsOntem = comporTimestampDataContagemLocal(
+    '2026-12-02',
+    new Date(2026, 11, 2, 19, 30, 0)
+  );
+
+  const historicoBruto = [
+    {
+      id: 'h-hoje-tarde',
+      usuarioId: 'u-balcao',
+      criadoEm: tsTarde,
+      dataReferencia: '2026-12-03',
+      responsavelNome: 'Equipe Balcão',
+      responsavelPapel: 'balcao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão francês: 8',
+      itens: [
+        {
+          produtoId: 'pao',
+          produtoNome: 'Pão francês',
+          unidade: 'bdj',
+          quantidadeDigitada: 8,
+        },
+      ],
+    },
+    {
+      id: 'h-hoje-manha',
+      usuarioId: 'u-gestao',
+      criadoEm: tsManha,
+      dataReferencia: '2026-12-03',
+      responsavelNome: 'Empresária',
+      responsavelPapel: 'gestao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão francês: 18',
+      itens: [
+        {
+          produtoId: 'pao',
+          produtoNome: 'Pão francês',
+          unidade: 'bdj',
+          quantidadeDigitada: 18,
+        },
+      ],
+    },
+    {
+      id: 'h-ontem-noite',
+      usuarioId: 'u-gestao',
+      criadoEm: tsOntem,
+      dataReferencia: '2026-12-02',
+      responsavelNome: 'Empresária',
+      responsavelPapel: 'gestao' as const,
+      totalItens: 1,
+      resumoItens: 'Pão francês: 22',
+      itens: [
+        {
+          produtoId: 'pao',
+          produtoNome: 'Pão francês',
+          unidade: 'bdj',
+          quantidadeDigitada: 22,
+        },
+      ],
+    },
+  ];
+
+  // Simula vinculação de turno escolhido pelo usuário na sessão (ex.: salvou como 'fechamento' às 14:20)
+  const vinculados = vincularTurnosConhecidosConferencias(historicoBruto, [
+    {
+      dataReferencia: '2026-12-03',
+      turno: 'fechamento',
+      registradoEm: tsTarde,
+    },
+  ]);
+
+  // Filtra apenas "Hoje" (escondendo 02/12/2026), mas preserva Delta e Saída usando histórico completo
+  const filtradasHoje = filtrarConferenciasPorPeriodo(
+    vinculados,
+    'hoje',
+    referenciaHoje
+  );
+  const consolidadosHoje = consolidarHistoricoPorDiaETurnos(
+    filtradasHoje,
+    referenciaHoje,
+    vinculados
+  );
+
+  assert.equal(consolidadosHoje.length, 1);
+  const hoje = consolidadosHoje[0]!;
+  const paoResumo = hoje.resumoProdutos[0]!;
+  // Ontem fechou em 22 -> Hoje manhã 18 (-4) -> Hoje tarde/fechamento 8 (-10) => Delta = -14, Saída = 14
+  assert.equal(paoResumo.saldoFinal, 8);
+  assert.equal(paoResumo.variacaoDia, -14);
+  assert.equal(paoResumo.saidaObservada, 14);
+
+  // Verifica os 3 fluxos operacionais em ordem fixa: Abertura, Troca de Turno, Fechamento
+  assert.deepEqual(
+    hoje.turnos.map((t) => t.rotuloTurno),
+    ['Abertura', 'Troca de Turno', 'Fechamento']
+  );
+
+  const [abertura, trocaTurno, fechamento] = hoje.turnos;
+  assert.equal(abertura?.possuiRegistros, true);
+  assert.equal(abertura?.ultimoHorario, '08:05');
+  assert.equal(abertura?.totalItensConferidos, 1);
+  assert.equal(abertura?.itens[0]?.quantidadeDigitada, 18);
+  assert.equal(abertura?.itens[0]?.variacao, -4);
+
+  assert.equal(trocaTurno?.possuiRegistros, false);
+  assert.equal(trocaTurno?.ultimoHorario, null);
+  assert.equal(trocaTurno?.totalItensConferidos, 0);
+
+  assert.equal(fechamento?.possuiRegistros, true);
+  assert.equal(fechamento?.ultimoHorario, '14:20');
+  assert.equal(fechamento?.totalItensConferidos, 1);
+  assert.equal(fechamento?.itens[0]?.quantidadeDigitada, 8);
+  assert.equal(fechamento?.itens[0]?.variacao, -10);
 });
