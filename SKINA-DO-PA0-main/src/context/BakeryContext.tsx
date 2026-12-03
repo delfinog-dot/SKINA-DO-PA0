@@ -408,6 +408,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const alertasLocaisRecentesRef = useRef<Map<string, number>>(new Map());
   const alertasRemotosRecentesRef = useRef<Map<string, number>>(new Map());
   const saldosTempoRealRecentesRef = useRef<Map<string, number>>(new Map());
+  const produtosOcupadosSyncRef = useRef<Set<string>>(new Set());
 
   const registrarAlertaLocalRecente = useCallback((chave: string) => {
     alertasLocaisRecentesRef.current.set(chave, Date.now());
@@ -438,6 +439,11 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
 
   const marcarProdutoOcupado = useCallback(
     (produtoId: string, ocupado: boolean) => {
+      if (ocupado) {
+        produtosOcupadosSyncRef.current.add(produtoId);
+      } else {
+        produtosOcupadosSyncRef.current.delete(produtoId);
+      }
       setProdutosEmOperacao((prev) => {
         if (!ocupado) {
           const next = { ...prev };
@@ -897,6 +903,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     saldosTempoRealRecentesRef.current.clear();
     alertasLocaisRecentesRef.current.clear();
     alertasRemotosRecentesRef.current.clear();
+    produtosOcupadosSyncRef.current.clear();
     setToast(null);
     setAlertaTempoRealDestaqueId(null);
     setProdutosEmOperacao({});
@@ -1452,9 +1459,25 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
       }
 
+      if (produtosOcupadosSyncRef.current.has(produtoId)) {
+        return { ok: false, erro: 'Reposição já em andamento para este item.' };
+      }
+
       const prod = estadoRef.current.produtos.find((p) => p.id === produtoId);
       if (!prod) {
         return { ok: false, erro: 'Produto não encontrado na vitrine.' };
+      }
+
+      if (
+        origem === 'vitrine' &&
+        (quantidade === undefined ||
+          !Number.isFinite(quantidade) ||
+          Math.round(quantidade) < 1)
+      ) {
+        const msgQtd =
+          'Informe uma quantidade de reposição válida (maior ou igual a 1).';
+        notificar('erro', msgQtd);
+        return { ok: false, erro: msgQtd };
       }
 
       const qtd = Math.max(

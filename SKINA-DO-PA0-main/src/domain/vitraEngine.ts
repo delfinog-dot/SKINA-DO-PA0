@@ -577,6 +577,106 @@ export function calcularQuantidadeSugeridaReposicao(produto: ProdutoSkina): numb
 }
 
 /**
+ * Extrai estritamente o inteiro positivo (>= 1) digitado no campo controlado "Repor",
+ * retornando null para vazio, zero, negativo ou texto inválido — nunca aplicando fallback oculto.
+ */
+export function extrairQuantidadeReposicaoInput(
+  valorDigitado: string
+): number | null {
+  const limpo = valorDigitado.trim();
+  if (!/^\d+$/.test(limpo)) return null;
+  const numero = Number.parseInt(limpo, 10);
+  if (!Number.isSafeInteger(numero) || numero < 1) return null;
+  return numero;
+}
+
+/**
+ * Mantém estável o valor digitado pelo operador em "Repor (un)" mesmo após confirmações
+ * seguidas ou atualizações de saldoAtual via Realtime, recalculando o valor sugerido
+ * apenas quando o card passa a representar outro produto (mudança de produtoId).
+ */
+export function resolverInputReposicaoCard(params: {
+  produtoIdAnterior: string;
+  produtoIdAtual: string;
+  inputAtual: string;
+  sugestaoNovoProduto: number;
+}): string {
+  if (params.produtoIdAnterior !== params.produtoIdAtual) {
+    return String(Math.max(1, Math.round(params.sugestaoNovoProduto)));
+  }
+  return params.inputAtual;
+}
+
+export interface EstadoFormularioModalProduto {
+  nome: string;
+  categoria: CategoriaProdutoVitrine;
+  origemProduto: OrigemProdutoDb;
+  codigoPdv: string;
+  unidade: UnidadeVitrine;
+  saldoInicial: string;
+  estoqueMinimo: string;
+  estoqueIdeal: string;
+  capacidadeBandeja: string;
+}
+
+/**
+ * Inicializa todos os campos do modal Novo/Editar Produto a partir dos dados mais recentes
+ * do produto selecionado (ou valores limpos de criação), evitando herdar estado antigo.
+ */
+export function inicializarFormularioModalProduto(
+  produtoEdicao?: Pick<
+    ProdutoSkina,
+    | 'id'
+    | 'nome'
+    | 'categoria'
+    | 'origem'
+    | 'codigoPdv'
+    | 'unidade'
+    | 'quantidadeAtual'
+    | 'estoqueMinimo'
+    | 'estoqueIdeal'
+    | 'equivalencia'
+  > | null
+): EstadoFormularioModalProduto {
+  if (!produtoEdicao) {
+    return {
+      nome: '',
+      categoria: 'forno',
+      origemProduto: 'producao_propria',
+      codigoPdv: '',
+      unidade: 'un',
+      saldoInicial: '10',
+      estoqueMinimo: '4',
+      estoqueIdeal: '15',
+      capacidadeBandeja: '',
+    };
+  }
+
+  const categoria = produtoEdicao.categoria;
+  const origemProduto: OrigemProdutoDb =
+    categoria === 'salgados'
+      ? 'terceirizado'
+      : produtoEdicao.origem ?? obterOrigemPadraoPorSetor(categoria);
+  const aceitaBandeja = permiteBandejaProducaoPaes(categoria, origemProduto);
+  const capSalva = produtoEdicao.equivalencia.capacidadeBandeja;
+
+  return {
+    nome: produtoEdicao.nome,
+    categoria,
+    origemProduto,
+    codigoPdv: produtoEdicao.codigoPdv ?? '',
+    unidade: aceitaBandeja ? produtoEdicao.unidade : 'un',
+    saldoInicial: String(produtoEdicao.quantidadeAtual),
+    estoqueMinimo: String(produtoEdicao.estoqueMinimo),
+    estoqueIdeal: String(produtoEdicao.estoqueIdeal),
+    capacidadeBandeja:
+      aceitaBandeja && capSalva !== null && capSalva >= 1
+        ? String(capSalva)
+        : '',
+  };
+}
+
+/**
  * Aplica contagem digitada para um produto mantendo unicidade de alerta:
  * abre/mantém alerta se quantidade <= estoqueMinimo e encerra se > estoqueMinimo.
  */

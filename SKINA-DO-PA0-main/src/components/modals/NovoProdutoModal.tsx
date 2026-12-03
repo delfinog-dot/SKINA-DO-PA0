@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   ChevronDown,
@@ -19,6 +19,7 @@ import {
   MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
   MENSAGEM_MINIMO_MENOR_QUE_META,
   ROTULO_ORIGEM_PRODUTO,
+  inicializarFormularioModalProduto,
   normalizarConfiguracaoBandejaProduto,
   obterOrigemPadraoPorSetor,
   obterUnidadesPermitidasProduto,
@@ -61,20 +62,37 @@ export function NovoProdutoModal({
   onSolicitarRemocao,
 }: NovoProdutoModalProps) {
   const modoEdicao = Boolean(produtoEdicao);
+  const inicial = inicializarFormularioModalProduto(produtoEdicao);
 
-  const [nome, setNome] = useState<string>('');
-  const [categoria, setCategoria] = useState<CategoriaProdutoVitrine>('forno');
-  const [codigoPdv, setCodigoPdv] = useState<string>('');
-  const [unidade, setUnidade] = useState<UnidadeVitrine>('un');
-  const [saldoInicial, setSaldoInicial] = useState<string>('10');
-  const [estoqueMinimo, setEstoqueMinimo] = useState<string>('4');
-  const [estoqueIdeal, setEstoqueIdeal] = useState<string>('15');
-  const [capacidadeBandeja, setCapacidadeBandeja] = useState<string>('');
+  const [nome, setNome] = useState<string>(inicial.nome);
+  const [categoria, setCategoria] = useState<CategoriaProdutoVitrine>(
+    inicial.categoria
+  );
+  const [origemProduto, setOrigemProduto] = useState<OrigemProdutoDb>(
+    inicial.origemProduto
+  );
+  const [codigoPdv, setCodigoPdv] = useState<string>(inicial.codigoPdv);
+  const [unidade, setUnidade] = useState<UnidadeVitrine>(inicial.unidade);
+  const [saldoInicial, setSaldoInicial] = useState<string>(
+    inicial.saldoInicial
+  );
+  const [estoqueMinimo, setEstoqueMinimo] = useState<string>(
+    inicial.estoqueMinimo
+  );
+  const [estoqueIdeal, setEstoqueIdeal] = useState<string>(
+    inicial.estoqueIdeal
+  );
+  const [capacidadeBandeja, setCapacidadeBandeja] = useState<string>(
+    inicial.capacidadeBandeja
+  );
   const [salvando, setSalvando] = useState<boolean>(false);
   const [erro, setErro] = useState<string | null>(null);
 
+  const abertoAnteriorRef = useRef<boolean>(false);
+  const produtoIdSincronizadoRef = useRef<string | null>(null);
+
   const origemSincronizada: OrigemProdutoDb =
-    obterOrigemPadraoPorSetor(categoria);
+    categoria === 'salgados' ? 'terceirizado' : origemProduto;
   const permiteBandeja = permiteBandejaProducaoPaes(
     categoria,
     origemSincronizada
@@ -85,56 +103,50 @@ export function NovoProdutoModal({
   );
   const unidadeEfetiva: UnidadeVitrine = permiteBandeja ? unidade : 'un';
 
+  // Inicializa todos os campos sempre que o modal abre (isOpen) ou muda o produto.id em edição
   useEffect(() => {
-    if (!aberto) return;
-
-    if (produtoEdicao) {
-      const catInicial = produtoEdicao.categoria;
-      const origemInicial = obterOrigemPadraoPorSetor(catInicial);
-      const aceitaBandeja = permiteBandejaProducaoPaes(
-        catInicial,
-        origemInicial
-      );
-      const capSalva = produtoEdicao.equivalencia.capacidadeBandeja;
-
-      setNome(produtoEdicao.nome);
-      setCategoria(catInicial);
-      setCodigoPdv(produtoEdicao.codigoPdv ?? '');
-      setUnidade(aceitaBandeja ? produtoEdicao.unidade : 'un');
-      setSaldoInicial(String(produtoEdicao.quantidadeAtual));
-      setEstoqueMinimo(String(produtoEdicao.estoqueMinimo));
-      setEstoqueIdeal(String(produtoEdicao.estoqueIdeal));
-      setCapacidadeBandeja(
-        aceitaBandeja && capSalva !== null && capSalva >= 1
-          ? String(capSalva)
-          : ''
-      );
-    } else {
-      setNome('');
-      setCategoria('forno');
-      setCodigoPdv('');
-      setUnidade('un');
-      setSaldoInicial('10');
-      setEstoqueMinimo('4');
-      setEstoqueIdeal('15');
-      setCapacidadeBandeja('');
+    if (!aberto) {
+      abertoAnteriorRef.current = false;
+      produtoIdSincronizadoRef.current = null;
+      return;
     }
 
-    setSalvando(false);
-    setErro(null);
+    const idAtual = produtoEdicao?.id ?? null;
+    const acabouDeAbrir = !abertoAnteriorRef.current;
+    const trocouProduto = produtoIdSincronizadoRef.current !== idAtual;
+
+    if (acabouDeAbrir || trocouProduto) {
+      const form = inicializarFormularioModalProduto(produtoEdicao);
+      setNome(form.nome);
+      setCategoria(form.categoria);
+      setOrigemProduto(form.origemProduto);
+      setCodigoPdv(form.codigoPdv);
+      setUnidade(form.unidade);
+      setSaldoInicial(form.saldoInicial);
+      setEstoqueMinimo(form.estoqueMinimo);
+      setEstoqueIdeal(form.estoqueIdeal);
+      setCapacidadeBandeja(form.capacidadeBandeja);
+      setSalvando(false);
+      setErro(null);
+
+      abertoAnteriorRef.current = true;
+      produtoIdSincronizadoRef.current = idAtual;
+    }
   }, [aberto, produtoEdicao]);
 
   if (!aberto) return null;
 
   const resetarEFechar = () => {
-    setNome('');
-    setCategoria('forno');
-    setCodigoPdv('');
-    setUnidade('un');
-    setSaldoInicial('10');
-    setEstoqueMinimo('4');
-    setEstoqueIdeal('15');
-    setCapacidadeBandeja('');
+    const padrao = inicializarFormularioModalProduto(null);
+    setNome(padrao.nome);
+    setCategoria(padrao.categoria);
+    setOrigemProduto(padrao.origemProduto);
+    setCodigoPdv(padrao.codigoPdv);
+    setUnidade(padrao.unidade);
+    setSaldoInicial(padrao.saldoInicial);
+    setEstoqueMinimo(padrao.estoqueMinimo);
+    setEstoqueIdeal(padrao.estoqueIdeal);
+    setCapacidadeBandeja(padrao.capacidadeBandeja);
     setSalvando(false);
     setErro(null);
     onFechar();
@@ -145,6 +157,7 @@ export function NovoProdutoModal({
     const aceitaBandeja = permiteBandejaProducaoPaes(novoSetor, novaOrigem);
 
     setCategoria(novoSetor);
+    setOrigemProduto(novaOrigem);
     if (!aceitaBandeja) {
       setUnidade('un');
       setCapacidadeBandeja('');

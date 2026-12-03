@@ -18,9 +18,11 @@ import {
   contarConferenciasPorPeriodo,
   descreverSugestaoAlertaReposicao,
   escolherFiltroPeriodoParaData,
+  extrairQuantidadeReposicaoInput,
   filtrarConferenciasPorPeriodo,
   formatarRotuloDiaConsolidadoBr,
   gerarTextoListaWhatsApp,
+  inicializarFormularioModalProduto,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
   normalizarConfiguracaoBandejaProduto,
@@ -31,6 +33,7 @@ import {
   podeGerenciarCatalogoVitrine,
   reconciliarItemInventario,
   removerProdutoDeLista,
+  resolverInputReposicaoCard,
   validarParametrosEstoqueProduto,
   vincularTurnosConhecidosConferencias,
 } from './vitraEngine.ts';
@@ -1529,4 +1532,84 @@ test('permiteBandejaProducaoPaes e normalizarConfiguracaoBandejaProduto restring
       capacidadeBandeja: null,
     });
   }
+});
+
+test('Duas confirmações seguidas de reposição com quantidade personalizada mantêm o valor digitado sem resetar para o padrão e sincronizam Editar Produto', () => {
+  const estado = criarEstadoInicial();
+  let produtos = estado.produtos;
+
+  // Coxinha inicia com saldo 4, mínimo 8, ideal 25 e lote padrão 15 (sugestão padrão inicial = 21)
+  const coxinhaInicial = produtos.find((p) => p.id === 'coxinha-frango')!;
+  assert.equal(calcularQuantidadeSugeridaReposicao(coxinhaInicial), 21);
+
+  // Operador digita quantidade personalizada "3" no campo controlado "Repor (un)"
+  let inputReporControlado = '3';
+
+  // 1ª confirmação de reposição: lê exatamente 3 (nunca 21 ou 15)
+  const qtdConfirmacao1 = extrairQuantidadeReposicaoInput(inputReporControlado);
+  assert.equal(qtdConfirmacao1, 3);
+
+  produtos = aplicarReposicaoEmLista(
+    produtos,
+    'coxinha-frango',
+    qtdConfirmacao1!,
+    '2026-12-03T18:00:00.000Z'
+  );
+  const coxinhaApos1 = produtos.find((p) => p.id === 'coxinha-frango')!;
+  assert.equal(coxinhaApos1.quantidadeAtual, 7);
+
+  // Mesmo após atualização de saldoAtual (Realtime) mudando a sugestão de 21 -> 18, o input permanece "3"
+  assert.equal(calcularQuantidadeSugeridaReposicao(coxinhaApos1), 18);
+  inputReporControlado = resolverInputReposicaoCard({
+    produtoIdAnterior: 'coxinha-frango',
+    produtoIdAtual: coxinhaApos1.id,
+    inputAtual: inputReporControlado,
+    sugestaoNovoProduto: calcularQuantidadeSugeridaReposicao(coxinhaApos1),
+  });
+  assert.equal(inputReporControlado, '3');
+
+  // 2ª confirmação seguida de reposição: continua enviando exatamente 3 (7 + 3 = 10 > mínimo 8)
+  const qtdConfirmacao2 = extrairQuantidadeReposicaoInput(inputReporControlado);
+  assert.equal(qtdConfirmacao2, 3);
+
+  produtos = aplicarReposicaoEmLista(
+    produtos,
+    'coxinha-frango',
+    qtdConfirmacao2!,
+    '2026-12-03T18:00:05.000Z'
+  );
+  const coxinhaApos2 = produtos.find((p) => p.id === 'coxinha-frango')!;
+  assert.equal(coxinhaApos2.quantidadeAtual, 10);
+  assert.equal(coxinhaApos2.solicitacaoReposicaoAberta, false);
+
+  // Valores vazios, zero ou inválidos retornam null (desabilitam o botão sem injetar valor padrão oculto)
+  assert.equal(extrairQuantidadeReposicaoInput(''), null);
+  assert.equal(extrairQuantidadeReposicaoInput('   '), null);
+  assert.equal(extrairQuantidadeReposicaoInput('0'), null);
+  assert.equal(extrairQuantidadeReposicaoInput('-4'), null);
+  assert.equal(extrairQuantidadeReposicaoInput('2.5'), null);
+
+  // Só recalcula sugestão inicial quando o card troca efetivamente de produto.id
+  const pao = produtos.find((p) => p.id === 'pao-frances')!;
+  const inputAoTrocarProduto = resolverInputReposicaoCard({
+    produtoIdAnterior: 'coxinha-frango',
+    produtoIdAtual: pao.id,
+    inputAtual: inputReporControlado,
+    sugestaoNovoProduto: calcularQuantidadeSugeridaReposicao(pao),
+  });
+  assert.equal(inputAoTrocarProduto, '107');
+
+  // Inicialização do modal "Editar Produto" reflete sempre os dados mais recentes de cada produto sem vazar estado anterior
+  const formPao = inicializarFormularioModalProduto(pao);
+  assert.equal(formPao.nome, 'Pão Francês');
+  assert.equal(formPao.categoria, 'forno');
+  assert.equal(formPao.capacidadeBandeja, '25');
+
+  const formCoxinhaAtualizada = inicializarFormularioModalProduto(coxinhaApos2);
+  assert.equal(formCoxinhaAtualizada.nome, 'Coxinha de Frango');
+  assert.equal(formCoxinhaAtualizada.categoria, 'salgados');
+  assert.equal(formCoxinhaAtualizada.origemProduto, 'terceirizado');
+  assert.equal(formCoxinhaAtualizada.unidade, 'un');
+  assert.equal(formCoxinhaAtualizada.saldoInicial, '10');
+  assert.equal(formCoxinhaAtualizada.capacidadeBandeja, '');
 });

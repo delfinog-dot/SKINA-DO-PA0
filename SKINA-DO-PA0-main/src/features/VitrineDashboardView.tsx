@@ -21,7 +21,9 @@ import {
   ROTULO_SETOR_VITRINE,
   calcularQuantidadeSugeridaReposicao,
   descreverSugestaoAlertaReposicao,
+  extrairQuantidadeReposicaoInput,
   podeGerenciarCatalogoVitrine,
+  resolverInputReposicaoCard,
 } from '../domain/vitraEngine.ts';
 import type {
   CategoriaProdutoVitrine,
@@ -69,16 +71,18 @@ function CardProdutoVitrine({
   const sugestaoReposicao = calcularQuantidadeSugeridaReposicao(item);
 
   const inputContagemRef = useRef<HTMLInputElement | null>(null);
-  const inputReporRef = useRef<HTMLInputElement | null>(null);
   const emFocoContagemRef = useRef<boolean>(false);
-  const emFocoReporRef = useRef<boolean>(false);
+  const produtoIdAnteriorRef = useRef<string>(item.id);
+  const submetendoReposicaoRef = useRef<boolean>(false);
 
   const [valorDigitado, setValorDigitado] = useState<string>(
     String(item.quantidadeAtual)
   );
-  const [qtdReporDigitada, setQtdReporDigitada] = useState<string>(
+  const [qtdReporDigitada, setQtdReporDigitada] = useState<string>(() =>
     String(sugestaoReposicao)
   );
+  const [isSubmittingReposicao, setIsSubmittingReposicao] =
+    useState<boolean>(false);
   const [acaoAtiva, setAcaoAtiva] = useState<
     'salvar' | 'repor' | 'solicitar' | 'sem_reserva' | null
   >(null);
@@ -95,17 +99,22 @@ function CardProdutoVitrine({
     }
   }, [item.quantidadeAtual, item.atualizadoEm]);
 
+  // Recalcula o campo "Repor" apenas se o card trocar de produto (item.id),
+  // nunca sobrescrevendo o valor personalizado digitado quando saldoAtual muda via Realtime.
   useEffect(() => {
-    const estaComFocoRepor =
-      emFocoReporRef.current ||
-      (typeof document !== 'undefined' &&
-        inputReporRef.current !== null &&
-        document.activeElement === inputReporRef.current);
-
-    if (!estaComFocoRepor) {
-      setQtdReporDigitada(String(sugestaoReposicao));
+    if (produtoIdAnteriorRef.current !== item.id) {
+      const idAnterior = produtoIdAnteriorRef.current;
+      produtoIdAnteriorRef.current = item.id;
+      setQtdReporDigitada((atual) =>
+        resolverInputReposicaoCard({
+          produtoIdAnterior: idAnterior,
+          produtoIdAtual: item.id,
+          inputAtual: atual,
+          sugestaoNovoProduto: calcularQuantidadeSugeridaReposicao(item),
+        })
+      );
     }
-  }, [sugestaoReposicao, item.quantidadeAtual]);
+  }, [item]);
 
   const isCritico = item.status === 'critico';
   const isZerado = item.quantidadeAtual === 0;
@@ -132,10 +141,11 @@ function CardProdutoVitrine({
     valorNumerico >= 0 &&
     valorNumerico !== item.quantidadeAtual;
 
-  const qtdReporNum = Number.parseInt(qtdReporDigitada, 10);
-  const qtdReporValida = Number.isFinite(qtdReporNum) && qtdReporNum > 0;
+  const qtdReporNum = extrairQuantidadeReposicaoInput(qtdReporDigitada);
+  const qtdReporValida = qtdReporNum !== null;
 
-  const bloqueado = emOperacao || acaoAtiva !== null;
+  const bloqueado =
+    emOperacao || isSubmittingReposicao || acaoAtiva !== null;
 
   const handleSalvarDigitado = async (e: FormEvent) => {
     e.preventDefault();
@@ -155,11 +165,23 @@ function CardProdutoVitrine({
 
   const handleConfirmarReposicao = async (e: FormEvent) => {
     e.preventDefault();
-    if (bloqueado || !qtdReporValida) return;
+    const quantidadeExata = extrairQuantidadeReposicaoInput(qtdReporDigitada);
+    if (
+      bloqueado ||
+      submetendoReposicaoRef.current ||
+      quantidadeExata === null
+    ) {
+      return;
+    }
+
+    submetendoReposicaoRef.current = true;
+    setIsSubmittingReposicao(true);
     setAcaoAtiva('repor');
     try {
-      await onRepor(item.id, qtdReporNum);
+      await onRepor(item.id, quantidadeExata);
     } finally {
+      submetendoReposicaoRef.current = false;
+      setIsSubmittingReposicao(false);
       setAcaoAtiva(null);
     }
   };
@@ -188,7 +210,7 @@ function CardProdutoVitrine({
     <article
       data-testid={`vitrine-card-${item.id}`}
       data-status={item.status}
-      className={`flex w-full max-w-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-vitra transition-colors ${
+      className={`flex w-full max-w-full min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border p-4 shadow-vitra transition-colors ${
         isCritico
           ? 'border-[#B53A22]/45 bg-[#FCE8E4]/75'
           : isAtencao
@@ -381,7 +403,7 @@ function CardProdutoVitrine({
       </div>
 
       {/* Reposição rápida com quantidade editável + sinalização de falta */}
-      <div className="mt-3 min-w-0 space-y-2 border-t border-[#DFD2C2]/70 pt-3">
+      <div className="min-w-0 space-y-2 border-t border-[#DFD2C2]/70 pt-3">
         <form
           onSubmit={(e) => void handleConfirmarReposicao(e)}
           className="flex min-w-0 items-end gap-2"
@@ -394,24 +416,15 @@ function CardProdutoVitrine({
               Repor ({item.unidade})
             </label>
             <input
-              ref={inputReporRef}
               id={`repor-qtd-${item.id}`}
               data-testid={`vitrine-repor-input-${item.id}`}
               type="number"
               inputMode="numeric"
               pattern="[0-9]*"
               min="1"
+              step="1"
               disabled={bloqueado}
               value={qtdReporDigitada}
-              onFocus={() => {
-                emFocoReporRef.current = true;
-              }}
-              onBlur={(e) => {
-                emFocoReporRef.current = false;
-                if (e.target.value.trim() === '') {
-                  setQtdReporDigitada(String(sugestaoReposicao));
-                }
-              }}
               onChange={(e) => setQtdReporDigitada(e.target.value)}
               className="h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-2 text-center text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:px-2.5"
             />
@@ -423,7 +436,9 @@ function CardProdutoVitrine({
             data-testid={`vitrine-repor-btn-${item.id}`}
             className="flex min-h-[48px] min-w-0 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3 py-2 text-center text-xs font-semibold leading-tight text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-45 sm:whitespace-nowrap"
           >
-            {acaoAtiva === 'repor' || (emOperacao && acaoAtiva === null) ? (
+            {isSubmittingReposicao ||
+            acaoAtiva === 'repor' ||
+            (emOperacao && acaoAtiva === null) ? (
               <>
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                 <span>Repondo...</span>
@@ -551,22 +566,37 @@ export function VitrineDashboardView() {
     useState<FiltroCategoria>('todas');
   const [modalNovoProdutoAberto, setModalNovoProdutoAberto] =
     useState<boolean>(false);
-  const [produtoEmEdicao, setProdutoEmEdicao] =
+  const [produtoEmEdicaoId, setProdutoEmEdicaoId] = useState<string | null>(
+    null
+  );
+  const [snapshotProdutoEdicao, setSnapshotProdutoEdicao] =
     useState<ItemVitrineView | null>(null);
   const [produtoParaRemover, setProdutoParaRemover] =
     useState<ItemVitrineView | null>(null);
   const [removendoProduto, setRemovendoProduto] = useState<boolean>(false);
   const [erroRemocao, setErroRemocao] = useState<string | null>(null);
 
+  const produtoEmEdicao = useMemo<ItemVitrineView | null>(() => {
+    if (!produtoEmEdicaoId) return null;
+    return (
+      itensVitrine.find((i) => i.id === produtoEmEdicaoId) ??
+      snapshotProdutoEdicao
+    );
+  }, [itensVitrine, produtoEmEdicaoId, snapshotProdutoEdicao]);
+
   const abrirModalCadastro = () => {
     if (!podeGerenciarCatalogo) return;
-    setProdutoEmEdicao(null);
+    setProdutoEmEdicaoId(null);
+    setSnapshotProdutoEdicao(null);
     setModalNovoProdutoAberto(true);
   };
 
   const abrirModalEdicao = (item: ItemVitrineView) => {
     if (!podeGerenciarCatalogo) return;
-    setProdutoEmEdicao(item);
+    const itemMaisRecente =
+      itensVitrine.find((atual) => atual.id === item.id) ?? item;
+    setProdutoEmEdicaoId(itemMaisRecente.id);
+    setSnapshotProdutoEdicao(itemMaisRecente);
     setModalNovoProdutoAberto(true);
   };
 
@@ -790,11 +820,17 @@ export function VitrineDashboardView() {
 
       {podeGerenciarCatalogo && (
         <NovoProdutoModal
+          key={
+            modalNovoProdutoAberto
+              ? `modal-aberto-${produtoEmEdicao?.id ?? 'novo'}`
+              : 'modal-fechado'
+          }
           aberto={modalNovoProdutoAberto}
           produtoEdicao={produtoEmEdicao}
           onFechar={() => {
             setModalNovoProdutoAberto(false);
-            setProdutoEmEdicao(null);
+            setProdutoEmEdicaoId(null);
+            setSnapshotProdutoEdicao(null);
           }}
           onCadastrar={cadastrarProdutoManual}
           onEditar={editarProdutoManual}
