@@ -55,6 +55,10 @@ export function LoginView() {
       return;
     }
 
+    if (!online) {
+      return;
+    }
+
     const emailLimpo = email.trim().toLowerCase();
     if (!emailLimpo || !senha) {
       setErro('Preencha o e-mail e a senha para entrar.');
@@ -111,9 +115,9 @@ export function LoginView() {
         <div
           role="alert"
           data-testid="offline-banner"
-          className="mx-auto mb-4 flex w-full max-w-md items-center justify-center gap-2 rounded-2xl border border-[#B53A22]/40 bg-[#9A2F1B] px-4 py-3 text-center text-xs font-semibold text-[#FAF4EC] sm:text-sm"
+          className="mx-auto mb-4 flex w-full max-w-md items-center justify-center gap-2 rounded-xl border border-[#B53A22]/30 bg-[#FCE8E4] px-4 py-2.5 text-center text-xs font-semibold text-[#7F2312]"
         >
-          <WifiOff className="h-4 w-4 shrink-0" />
+          <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#B53A22]" />
           <span>Sem conexão com a internet — verifique sua rede para entrar</span>
         </div>
       )}
@@ -250,7 +254,7 @@ export function LoginView() {
                 </div>
               </div>
 
-              {erro && (
+              {erro && online && (
                 <div
                   role="alert"
                   data-testid="login-error-msg"

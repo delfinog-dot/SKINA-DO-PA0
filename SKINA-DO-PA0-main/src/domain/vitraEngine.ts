@@ -27,6 +27,64 @@ import {
   normalizarDataReferenciaIso,
 } from '../utils/dataLocal.ts';
 
+export const LIMITE_MAXIMO_QUANTIDADE_VITRINE = 9999;
+
+export const MENSAGEM_LIMITE_MAXIMO_CONTAGEM = `A quantidade máxima permitida é ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`;
+
+export const MENSAGEM_LIMITE_MAXIMO_REPOSICAO = `A quantidade máxima por reposição é ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`;
+
+export interface ItemCatalogoSetorVitrine {
+  id: CategoriaProdutoVitrine;
+  rotuloFiltro: string;
+  rotuloModal: string;
+  origemPadrao: OrigemProdutoDb;
+}
+
+export const CATALOGO_SETORES_VITRINE: readonly ItemCatalogoSetorVitrine[] = [
+  {
+    id: 'forno',
+    rotuloFiltro: 'Panificação / Cesto',
+    rotuloModal: 'Pães / Padaria',
+    origemPadrao: 'producao_propria',
+  },
+  {
+    id: 'salgados',
+    rotuloFiltro: 'Estufa Quente',
+    rotuloModal: 'Salgados',
+    origemPadrao: 'terceirizado',
+  },
+  {
+    id: 'tapioca_lanches',
+    rotuloFiltro: 'Lanches',
+    rotuloModal: 'Lanches',
+    origemPadrao: 'producao_propria',
+  },
+  {
+    id: 'confeitaria',
+    rotuloFiltro: 'Confeitaria / Vitrine Fria',
+    rotuloModal: 'Doces / Bolos',
+    origemPadrao: 'producao_propria',
+  },
+  {
+    id: 'frios',
+    rotuloFiltro: 'Frios / Revenda',
+    rotuloModal: 'Frios / Revenda',
+    origemPadrao: 'revenda',
+  },
+  {
+    id: 'bebidas',
+    rotuloFiltro: 'Geladeira / Bebidas',
+    rotuloModal: 'Bebidas / Revenda',
+    origemPadrao: 'revenda',
+  },
+  {
+    id: 'subprodutos',
+    rotuloFiltro: 'Outros',
+    rotuloModal: 'Outros',
+    origemPadrao: 'producao_propria',
+  },
+] as const;
+
 export const ROTULO_SETOR_VITRINE: Record<CategoriaProdutoVitrine, string> = {
   forno: 'Panificação / Cesto',
   salgados: 'Estufa Quente',
@@ -135,14 +193,16 @@ export function descreverSugestaoAlertaReposicao(
   const saldo = Math.max(0, Math.round(item.quantidadeAtual));
   const ideal = Math.max(1, Math.round(item.estoqueIdeal));
   const faltante = ideal - saldo;
+  const tipoAcaoCalculado = classificarTipoReposicao({
+    origem: item.origem,
+    categoria: item.categoria,
+    quantidadeAtual: saldo,
+    nivelAlertaAberto: item.nivelAlertaAberto,
+  });
   const tipoAcao =
-    item.tipoAcaoReposicao ??
-    classificarTipoReposicao({
-      origem: item.origem,
-      categoria: item.categoria,
-      quantidadeAtual: saldo,
-      nivelAlertaAberto: item.nivelAlertaAberto,
-    });
+    tipoAcaoCalculado === 'pedir_compra'
+      ? 'pedir_compra'
+      : item.tipoAcaoReposicao ?? tipoAcaoCalculado;
 
   if (faltante <= 0) {
     return {
@@ -216,16 +276,20 @@ export function montarTextoNotificacaoAlerta(
       ? 'revenda'
       : 'producao_propria');
 
+  const tipoAcaoCalculado = classificarTipoReposicao({
+    origem: origemEfetiva,
+    categoria: item.categoria,
+    quantidadeAtual: saldo,
+    nivelAlertaAberto: nivelEfetivo,
+  });
+
   const tipoAcaoReposicao: TipoAcaoReposicao =
-    item.tipoAcaoReposicao &&
-    (nivel === undefined || nivel === item.nivelAlertaAberto)
+    tipoAcaoCalculado === 'pedir_compra'
+      ? 'pedir_compra'
+      : item.tipoAcaoReposicao &&
+        (nivel === undefined || nivel === item.nivelAlertaAberto)
       ? item.tipoAcaoReposicao
-      : classificarTipoReposicao({
-          origem: origemEfetiva,
-          categoria: item.categoria,
-          quantidadeAtual: saldo,
-          nivelAlertaAberto: nivelEfetivo,
-        });
+      : tipoAcaoCalculado;
 
   const faltanteParaMeta = estoqueIdeal - saldo;
   const sugestaoExplicita =
@@ -458,10 +522,18 @@ export function normalizarConfiguracaoBandejaProduto(params: {
   const numero =
     typeof bruto === 'string' ? Number(bruto.trim()) : Number(bruto);
 
-  if (!Number.isFinite(numero) || !Number.isInteger(numero) || numero < 1) {
+  if (
+    !Number.isFinite(numero) ||
+    !Number.isInteger(numero) ||
+    numero < 1 ||
+    numero > LIMITE_MAXIMO_QUANTIDADE_VITRINE
+  ) {
     return {
       valido: false,
-      erro: MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+      erro:
+        Number.isFinite(numero) && numero > LIMITE_MAXIMO_QUANTIDADE_VITRINE
+          ? MENSAGEM_LIMITE_MAXIMO_CONTAGEM
+          : MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
       permiteBandeja: true,
       unidade,
       unidadeControleDb,
@@ -491,6 +563,15 @@ export function validarParametrosEstoqueProduto(
   }
   if (estoqueMinimo < 0) {
     return { valido: false, erro: 'O estoque mínimo não pode ser negativo.' };
+  }
+  if (
+    estoqueMinimo > LIMITE_MAXIMO_QUANTIDADE_VITRINE ||
+    estoqueIdeal > LIMITE_MAXIMO_QUANTIDADE_VITRINE
+  ) {
+    return {
+      valido: false,
+      erro: `Os parâmetros de estoque devem respeitar o limite máximo de ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`,
+    };
   }
   if (estoqueMinimo >= estoqueIdeal) {
     return { valido: false, erro: MENSAGEM_MINIMO_MENOR_QUE_META };
@@ -576,18 +657,155 @@ export function calcularQuantidadeSugeridaReposicao(produto: ProdutoSkina): numb
   return produto.loteReposicaoPadrao;
 }
 
+export interface ResultadoValidacaoQuantidadeVitrine {
+  valido: boolean;
+  quantidade: number | null;
+  acimaDoMaximo: boolean;
+  erro?: string;
+}
+
 /**
- * Extrai estritamente o inteiro positivo (>= 1) digitado no campo controlado "Repor",
- * retornando null para vazio, zero, negativo ou texto inválido — nunca aplicando fallback oculto.
+ * Valida entradas numéricas de contagem na vitrine ou na aba Contagem no intervalo [0, 9999].
+ */
+export function validarQuantidadeContagemVitrine(
+  valor: number | string
+): ResultadoValidacaoQuantidadeVitrine {
+  if (typeof valor === 'number') {
+    if (!Number.isFinite(valor) || !Number.isInteger(valor) || valor < 0) {
+      return {
+        valido: false,
+        quantidade: null,
+        acimaDoMaximo: false,
+        erro: `Informe uma quantidade inteira entre 0 e ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`,
+      };
+    }
+    if (valor > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+      return {
+        valido: false,
+        quantidade: null,
+        acimaDoMaximo: true,
+        erro: MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
+      };
+    }
+    return { valido: true, quantidade: valor, acimaDoMaximo: false };
+  }
+
+  const limpo = valor.trim();
+  if (!limpo) {
+    return {
+      valido: false,
+      quantidade: null,
+      acimaDoMaximo: false,
+      erro: `Informe uma quantidade entre 0 e ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`,
+    };
+  }
+
+  if (!/^-?\d+$/.test(limpo)) {
+    return {
+      valido: false,
+      quantidade: null,
+      acimaDoMaximo: false,
+      erro: `Informe apenas números inteiros entre 0 e ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`,
+    };
+  }
+
+  const numero = Number.parseInt(limpo, 10);
+  if (!Number.isSafeInteger(numero) || numero < 0) {
+    return {
+      valido: false,
+      quantidade: null,
+      acimaDoMaximo: false,
+      erro: 'A quantidade não pode ser negativa.',
+    };
+  }
+
+  if (numero > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+    return {
+      valido: false,
+      quantidade: null,
+      acimaDoMaximo: true,
+      erro: MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
+    };
+  }
+
+  return { valido: true, quantidade: numero, acimaDoMaximo: false };
+}
+
+/**
+ * Valida entradas numéricas de reposição no intervalo [1, 9999].
+ */
+export function validarQuantidadeReposicaoVitrine(
+  valor: number | string
+): ResultadoValidacaoQuantidadeVitrine {
+  if (typeof valor === 'number') {
+    if (!Number.isFinite(valor) || !Number.isInteger(valor) || valor < 1) {
+      return {
+        valido: false,
+        quantidade: null,
+        acimaDoMaximo: false,
+        erro: `Informe uma quantidade inteira entre 1 e ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`,
+      };
+    }
+    if (valor > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+      return {
+        valido: false,
+        quantidade: null,
+        acimaDoMaximo: true,
+        erro: MENSAGEM_LIMITE_MAXIMO_REPOSICAO,
+      };
+    }
+    return { valido: true, quantidade: valor, acimaDoMaximo: false };
+  }
+
+  const limpo = valor.trim();
+  if (!limpo) {
+    return {
+      valido: false,
+      quantidade: null,
+      acimaDoMaximo: false,
+    };
+  }
+
+  if (!/^-?\d+$/.test(limpo)) {
+    return {
+      valido: false,
+      quantidade: null,
+      acimaDoMaximo: false,
+      erro: `Informe apenas números inteiros entre 1 e ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`,
+    };
+  }
+
+  const numero = Number.parseInt(limpo, 10);
+  if (!Number.isSafeInteger(numero) || numero < 1) {
+    return {
+      valido: false,
+      quantidade: null,
+      acimaDoMaximo: false,
+      erro: `Informe ao menos 1 unidade (máximo ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}).`,
+    };
+  }
+
+  if (numero > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+    return {
+      valido: false,
+      quantidade: null,
+      acimaDoMaximo: true,
+      erro: MENSAGEM_LIMITE_MAXIMO_REPOSICAO,
+    };
+  }
+
+  return { valido: true, quantidade: numero, acimaDoMaximo: false };
+}
+
+/**
+ * Extrai estritamente o inteiro positivo (1..9999) digitado no campo controlado "Repor",
+ * retornando null para vazio, zero, negativo, acima de 9999 ou texto inválido — nunca aplicando fallback oculto.
  */
 export function extrairQuantidadeReposicaoInput(
   valorDigitado: string
 ): number | null {
-  const limpo = valorDigitado.trim();
-  if (!/^\d+$/.test(limpo)) return null;
-  const numero = Number.parseInt(limpo, 10);
-  if (!Number.isSafeInteger(numero) || numero < 1) return null;
-  return numero;
+  const res = validarQuantidadeReposicaoVitrine(valorDigitado);
+  return res.valido ? res.quantidade : null;
 }
 
 /**
@@ -686,7 +904,10 @@ export function aplicarContagemDigitadaEmLista(
   quantidadeDigitada: number,
   agoraIso: string = new Date().toISOString()
 ): ProdutoSkina[] {
-  const qtdSegura = Math.max(0, Math.round(quantidadeDigitada));
+  const qtdSegura = Math.min(
+    LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+    Math.max(0, Math.round(quantidadeDigitada))
+  );
   return produtos.map((p) => {
     if (p.id !== produtoId) return p;
     const emAlertaPorSaldo = qtdSegura <= p.estoqueMinimo;
@@ -714,13 +935,22 @@ export function aplicarReposicaoEmLista(
   agoraIso: string = new Date().toISOString(),
   novoSaldoConfirmado?: number
 ): ProdutoSkina[] {
-  const qtdSegura = Math.max(1, Math.round(quantidadeReposta));
+  const qtdSegura = Math.min(
+    LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+    Math.max(1, Math.round(quantidadeReposta))
+  );
   return produtos.map((p) => {
     if (p.id !== produtoId) return p;
     const novoSaldo =
       novoSaldoConfirmado !== undefined
-        ? Math.max(0, Math.round(novoSaldoConfirmado))
-        : p.quantidadeAtual + qtdSegura;
+        ? Math.min(
+            LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+            Math.max(0, Math.round(novoSaldoConfirmado))
+          )
+        : Math.min(
+            LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+            p.quantidadeAtual + qtdSegura
+          );
     const encerraAlerta = novoSaldo > p.estoqueMinimo;
     return {
       ...p,
@@ -815,7 +1045,10 @@ export function reconciliarItemInventario(
 ): ItemReconciliacaoInventario {
   const cap = Math.max(1, produto.equivalencia.capacidadeBandeja ?? 1);
   const saldoEsperado = Math.max(0, produto.quantidadeAtual);
-  const fisico = Math.max(0, Math.round(contagemFisicaUnidades));
+  const fisico = Math.min(
+    LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+    Math.max(0, Math.round(contagemFisicaUnidades))
+  );
   const divergenciaUnidades = fisico - saldoEsperado;
   const divergenciaBandejas = Number((divergenciaUnidades / cap).toFixed(2));
 

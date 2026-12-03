@@ -16,7 +16,10 @@ import type {
 } from '../../types/bakery.ts';
 import type { OrigemProdutoDb } from '../../types/database.ts';
 import {
+  CATALOGO_SETORES_VITRINE,
+  LIMITE_MAXIMO_QUANTIDADE_VITRINE,
   MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+  MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
   MENSAGEM_MINIMO_MENOR_QUE_META,
   ROTULO_ORIGEM_PRODUTO,
   inicializarFormularioModalProduto,
@@ -25,6 +28,7 @@ import {
   obterUnidadesPermitidasProduto,
   permiteBandejaProducaoPaes,
   validarParametrosEstoqueProduto,
+  validarQuantidadeContagemVitrine,
 } from '../../domain/vitraEngine.ts';
 
 interface NovoProdutoModalProps {
@@ -168,6 +172,12 @@ export function NovoProdutoModal({
     e.preventDefault();
     setErro(null);
 
+    const validacaoSaldo = validarQuantidadeContagemVitrine(saldoInicial);
+    if (!validacaoSaldo.valido || validacaoSaldo.quantidade === null) {
+      setErro(validacaoSaldo.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM);
+      return;
+    }
+
     const minimoNum = Number.parseInt(estoqueMinimo, 10);
     const idealNum = Number.parseInt(estoqueIdeal, 10);
     const validacao = validarParametrosEstoqueProduto(minimoNum, idealNum);
@@ -190,15 +200,13 @@ export function NovoProdutoModal({
     setSalvando(true);
 
     try {
-      const saldoParsed = Number.parseInt(saldoInicial, 10);
       const payload: NovoProdutoManualParams = {
         nome,
         categoria,
         origemProduto: origemSincronizada,
         codigoPdv,
         unidade: configBandeja.unidade,
-        saldoInicial:
-          Number.isFinite(saldoParsed) && saldoParsed >= 0 ? saldoParsed : 0,
+        saldoInicial: validacaoSaldo.quantidade,
         estoqueMinimo: minimoNum,
         estoqueIdeal: idealNum,
         capacidadeBandeja: configBandeja.capacidadeBandeja,
@@ -346,11 +354,11 @@ export function NovoProdutoModal({
                     }
                     className={`${classeInputBase} pr-10 font-medium`}
                   >
-                    <option value="forno">Pães / Padaria</option>
-                    <option value="salgados">Salgados</option>
-                    <option value="confeitaria">Doces / Bolos</option>
-                    <option value="bebidas">Bebidas / Revenda</option>
-                    <option value="subprodutos">Outros</option>
+                    {CATALOGO_SETORES_VITRINE.map((setor) => (
+                      <option key={setor.id} value={setor.id}>
+                        {setor.rotuloModal}
+                      </option>
+                    ))}
                   </select>
                   <ChevronDown
                     aria-hidden="true"
@@ -427,7 +435,9 @@ export function NovoProdutoModal({
                 type="number"
                 inputMode="numeric"
                 pattern="[0-9]*"
-                min="0"
+                min={0}
+                max={LIMITE_MAXIMO_QUANTIDADE_VITRINE}
+                step={1}
                 required
                 disabled={salvando}
                 value={saldoInicial}
@@ -449,7 +459,9 @@ export function NovoProdutoModal({
                 type="number"
                 inputMode="numeric"
                 pattern="[0-9]*"
-                min="0"
+                min={0}
+                max={LIMITE_MAXIMO_QUANTIDADE_VITRINE}
+                step={1}
                 required
                 disabled={salvando}
                 value={estoqueMinimo}
@@ -471,7 +483,9 @@ export function NovoProdutoModal({
                 type="number"
                 inputMode="numeric"
                 pattern="[0-9]*"
-                min="1"
+                min={1}
+                max={LIMITE_MAXIMO_QUANTIDADE_VITRINE}
+                step={1}
                 required
                 disabled={salvando}
                 value={estoqueIdeal}
@@ -525,8 +539,9 @@ export function NovoProdutoModal({
                   type="number"
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  min="1"
-                  step="1"
+                  min={1}
+                  max={LIMITE_MAXIMO_QUANTIDADE_VITRINE}
+                  step={1}
                   disabled={salvando}
                   value={capacidadeBandeja}
                   onChange={(e) => setCapacidadeBandeja(e.target.value)}

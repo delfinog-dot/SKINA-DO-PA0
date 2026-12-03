@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CATALOGO_SETORES_VITRINE,
+  LIMITE_MAXIMO_QUANTIDADE_VITRINE,
   MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+  MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
+  MENSAGEM_LIMITE_MAXIMO_REPOSICAO,
   MENSAGEM_MINIMO_MENOR_QUE_META,
   ROTULO_PEDIDO_MANUAL_BALCAO,
+  ROTULO_SETOR_VITRINE,
   agruparConferenciasPorLote,
   agruparHistoricoConferenciasPorDia,
   aplicarContagemDigitadaEmLista,
@@ -35,6 +40,8 @@ import {
   removerProdutoDeLista,
   resolverInputReposicaoCard,
   validarParametrosEstoqueProduto,
+  validarQuantidadeContagemVitrine,
+  validarQuantidadeReposicaoVitrine,
   vincularTurnosConhecidosConferencias,
 } from './vitraEngine.ts';
 import { criarEstadoInicial } from '../data/seedData.ts';
@@ -1612,4 +1619,104 @@ test('Duas confirmações seguidas de reposição com quantidade personalizada m
   assert.equal(formCoxinhaAtualizada.unidade, 'un');
   assert.equal(formCoxinhaAtualizada.saldoInicial, '10');
   assert.equal(formCoxinhaAtualizada.capacidadeBandeja, '');
+});
+
+test('Auditoria A2/M1/M2: bloqueia quantidades acima de 9999, alinha catálogo oficial de setores e usa Pedir para pedir_compra', () => {
+  // A2: Limite máximo 9999 em contagens, reposições e parâmetros de estoque
+  assert.equal(LIMITE_MAXIMO_QUANTIDADE_VITRINE, 9999);
+
+  assert.deepEqual(validarQuantidadeContagemVitrine('0'), {
+    valido: true,
+    quantidade: 0,
+    acimaDoMaximo: false,
+  });
+  assert.deepEqual(validarQuantidadeContagemVitrine('9999'), {
+    valido: true,
+    quantidade: 9999,
+    acimaDoMaximo: false,
+  });
+
+  const contagemAcima = validarQuantidadeContagemVitrine('10000');
+  assert.equal(contagemAcima.valido, false);
+  assert.equal(contagemAcima.acimaDoMaximo, true);
+  assert.equal(contagemAcima.erro, MENSAGEM_LIMITE_MAXIMO_CONTAGEM);
+  assert.equal(validarQuantidadeContagemVitrine(-1).valido, false);
+
+  assert.equal(extrairQuantidadeReposicaoInput('9999'), 9999);
+  assert.equal(extrairQuantidadeReposicaoInput('10000'), null);
+  const reporAcima = validarQuantidadeReposicaoVitrine('10000');
+  assert.equal(reporAcima.valido, false);
+  assert.equal(reporAcima.acimaDoMaximo, true);
+  assert.equal(reporAcima.erro, MENSAGEM_LIMITE_MAXIMO_REPOSICAO);
+
+  assert.equal(validarParametrosEstoqueProduto(10, 10000).valido, false);
+  assert.equal(
+    normalizarConfiguracaoBandejaProduto({
+      setor: 'forno',
+      origem: 'producao_propria',
+      unidade: 'bdj',
+      capacidadeBandeja: 10000,
+    }).valido,
+    false
+  );
+
+  // M1: Catálogo único de setores cobre 100% de ROTULO_SETOR_VITRINE (incluindo Lanches, Frios / Revenda e Outros)
+  const idsCatalogo = CATALOGO_SETORES_VITRINE.map((s) => s.id);
+  assert.deepEqual(idsCatalogo, Object.keys(ROTULO_SETOR_VITRINE));
+  const rotulosFiltro = CATALOGO_SETORES_VITRINE.map((s) => s.rotuloFiltro);
+  assert.equal(rotulosFiltro.includes('Lanches'), true);
+  assert.equal(rotulosFiltro.includes('Frios / Revenda'), true);
+  assert.equal(rotulosFiltro.includes('Outros'), true);
+
+  // M2: Itens pedir_compra exibem "Pedir" (nunca "Retirar" ou "Levar"), inclusive quando revenda zera com objeto antigo
+  const revendaZeradaComTipoAntigo = montarTextoNotificacaoAlerta({
+    id: 'coca-cola-lata',
+    nome: 'Coca-Cola Lata',
+    categoria: 'bebidas',
+    origem: 'revenda',
+    unidade: 'un',
+    saldo: 0,
+    estoqueMinimo: 10,
+    estoqueIdeal: 36,
+    tipoAcaoReposicao: 'retirar_vitrine', // propriedade defasada deve ser recalculada para pedir_compra
+  });
+  assert.equal(
+    revendaZeradaComTipoAntigo.titulo,
+    'Sem Reserva (Comprar) · Coca-Cola Lata'
+  );
+  assert.equal(
+    revendaZeradaComTipoAntigo.corpo.includes('Pedir +36 un'),
+    true
+  );
+  assert.equal(revendaZeradaComTipoAntigo.corpo.includes('Levar'), false);
+  assert.equal(revendaZeradaComTipoAntigo.titulo.includes('Retirar'), false);
+
+  const sugestaoTerceirizado = descreverSugestaoAlertaReposicao({
+    quantidadeAtual: 2,
+    estoqueMinimo: 8,
+    estoqueIdeal: 25,
+    unidade: 'un',
+    loteReposicaoPadrao: 15,
+    origem: 'terceirizado',
+    categoria: 'salgados',
+    nivelAlertaAberto: 'atencao',
+    tipoAcaoReposicao: 'retirar_vitrine',
+  });
+  assert.equal(sugestaoTerceirizado.rotuloAcao, 'Pedir: +23 un');
+
+  // Ao repor de volta para OK (> mínimo), o item sai imediatamente da fila de alertas
+  const estadoInicial = criarEstadoInicial();
+  const aposRepor = aplicarReposicaoEmLista(
+    estadoInicial.produtos,
+    'coxinha-frango',
+    21
+  );
+  const visaoCoxinha = montarVisaoVitrine(aposRepor).find(
+    (v) => v.id === 'coxinha-frango'
+  )!;
+  assert.equal(visaoCoxinha.status, 'abastecido');
+  assert.equal(
+    obterAlertasReposicao(aposRepor).some((a) => a.id === 'coxinha-frango'),
+    false
+  );
 });

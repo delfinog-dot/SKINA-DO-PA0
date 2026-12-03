@@ -11,11 +11,14 @@ import {
 import { useBakery } from '../context/BakeryContext.tsx';
 import { ProductIcon } from '../components/ui/ProductIcon.tsx';
 import {
+  LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+  MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
   classificarStatusVitrine,
   consolidarHistoricoPorDiaETurnos,
   contarConferenciasPorPeriodo,
   escolherFiltroPeriodoParaData,
   filtrarConferenciasPorPeriodo,
+  validarQuantidadeContagemVitrine,
   vincularTurnosConhecidosConferencias,
   type FiltroPeriodoConferencias,
   type TurnoConferenciaVitrine,
@@ -168,17 +171,47 @@ export function InventarioDiarioView() {
     }));
   };
 
+  const [erroValidacaoContagem, setErroValidacaoContagem] = useState<
+    string | null
+  >(null);
+
+  const produtosComErroLimite = useMemo(() => {
+    const invalidos: string[] = [];
+    for (const p of estado.produtos) {
+      const rawVal = contagens[p.id] ?? String(p.quantidadeAtual);
+      if (rawVal.trim() === '') continue;
+      const validacao = validarQuantidadeContagemVitrine(rawVal);
+      if (!validacao.valido) {
+        invalidos.push(p.nome);
+      }
+    }
+    return invalidos;
+  }, [estado.produtos, contagens]);
+
+  const possuiContagemForaDoLimite = produtosComErroLimite.length > 0;
+
   const handleSalvar = async (e: FormEvent) => {
     e.preventDefault();
+    setErroValidacaoContagem(null);
     if (salvandoContagemLote || estado.produtos.length === 0) return;
 
     const dataEscolhidaIso = normalizarDataReferenciaIso(dataReferencia);
 
     const contagensNumericas: Record<string, number> = {};
     for (const p of estado.produtos) {
-      const parsed = Number.parseInt(contagens[p.id] ?? '', 10);
-      contagensNumericas[p.id] =
-        Number.isFinite(parsed) && parsed >= 0 ? parsed : p.quantidadeAtual;
+      const rawVal = contagens[p.id] ?? String(p.quantidadeAtual);
+      if (rawVal.trim() === '') {
+        contagensNumericas[p.id] = p.quantidadeAtual;
+        continue;
+      }
+      const validacao = validarQuantidadeContagemVitrine(rawVal);
+      if (!validacao.valido || validacao.quantidade === null) {
+        setErroValidacaoContagem(
+          `${p.nome}: ${validacao.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM}`
+        );
+        return;
+      }
+      contagensNumericas[p.id] = validacao.quantidade;
     }
 
     const res = await salvarContagemVitrine({
@@ -282,9 +315,16 @@ export function InventarioDiarioView() {
             {estado.produtos.map((produto) => {
               const rawVal =
                 contagens[produto.id] ?? String(produto.quantidadeAtual);
+              const validacaoInput = validarQuantidadeContagemVitrine(rawVal);
+              const inputForaDoLimite =
+                rawVal.trim() !== '' && !validacaoInput.valido;
               const numVal = Number.parseInt(rawVal, 10);
-              const qtdSegura =
-                Number.isFinite(numVal) && numVal >= 0 ? numVal : 0;
+              const qtdSegura = validacaoInput.valido &&
+                validacaoInput.quantidade !== null
+                ? validacaoInput.quantidade
+                : Number.isFinite(numVal) && numVal >= 0
+                ? Math.min(LIMITE_MAXIMO_QUANTIDADE_VITRINE, numVal)
+                : 0;
               const statusPrevisto = classificarStatusVitrine(
                 qtdSegura,
                 produto.estoqueMinimo,
@@ -301,7 +341,7 @@ export function InventarioDiarioView() {
                   key={produto.id}
                   data-testid={`contagem-row-${produto.id}`}
                   className={`flex w-full max-w-full min-w-0 flex-col justify-between gap-3 overflow-hidden rounded-2xl border p-4 shadow-vitra ${
-                    isCritico
+                    inputForaDoLimite || isCritico
                       ? 'border-[#B53A22]/40 bg-[#FCE8E4]/70'
                       : isAtencao
                       ? 'border-[#B45309]/35 bg-[#FBF0D9]/65'
@@ -353,53 +393,97 @@ export function InventarioDiarioView() {
                     </span>
                   </div>
 
-                  <div className="flex min-w-0 items-center justify-between gap-2.5 border-t border-[#DFD2C2]/70 pt-2.5">
-                    <label
-                      htmlFor={`cnt-input-${produto.id}`}
-                      className="min-w-0 break-words text-xs font-semibold text-[#4A3228]"
-                    >
-                      Quantidade ({produto.unidade}):
-                    </label>
-                    <input
-                      id={`cnt-input-${produto.id}`}
-                      data-testid={`cnt-input-${produto.id}`}
-                      type="number"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      min="0"
-                      disabled={salvandoContagemLote}
-                      value={rawVal}
-                      onFocus={() => {
-                        produtoEmFocoRef.current = produto.id;
-                      }}
-                      onBlur={(e) => {
-                        if (produtoEmFocoRef.current === produto.id) {
-                          produtoEmFocoRef.current = null;
-                        }
-                        if (e.target.value.trim() === '') {
+                  <div className="min-w-0 space-y-1.5 border-t border-[#DFD2C2]/70 pt-2.5">
+                    <div className="flex min-w-0 items-center justify-between gap-2.5">
+                      <label
+                        htmlFor={`cnt-input-${produto.id}`}
+                        className="min-w-0 break-words text-xs font-semibold text-[#4A3228]"
+                      >
+                        Quantidade ({produto.unidade}):
+                      </label>
+                      <input
+                        id={`cnt-input-${produto.id}`}
+                        data-testid={`cnt-input-${produto.id}`}
+                        type="number"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        min={0}
+                        max={LIMITE_MAXIMO_QUANTIDADE_VITRINE}
+                        step={1}
+                        aria-invalid={inputForaDoLimite}
+                        disabled={salvandoContagemLote}
+                        value={rawVal}
+                        onFocus={() => {
+                          produtoEmFocoRef.current = produto.id;
+                        }}
+                        onBlur={(e) => {
+                          if (produtoEmFocoRef.current === produto.id) {
+                            produtoEmFocoRef.current = null;
+                          }
+                          if (e.target.value.trim() === '') {
+                            setContagens((prev) => ({
+                              ...prev,
+                              [produto.id]: String(produto.quantidadeAtual),
+                            }));
+                          }
+                        }}
+                        onChange={(e) => {
+                          if (erroValidacaoContagem) {
+                            setErroValidacaoContagem(null);
+                          }
                           setContagens((prev) => ({
                             ...prev,
-                            [produto.id]: String(produto.quantidadeAtual),
+                            [produto.id]: e.target.value,
                           }));
-                        }
-                      }}
-                      onChange={(e) =>
-                        setContagens((prev) => ({
-                          ...prev,
-                          [produto.id]: e.target.value,
-                        }))
-                      }
-                      className="h-12 min-h-[48px] w-24 shrink-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-center text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:w-28 md:text-lg"
-                    />
+                        }}
+                        className={`h-12 min-h-[48px] w-24 shrink-0 appearance-none rounded-xl border px-3 text-center text-base font-bold tabular-nums text-[#2C1E18] focus:outline-none disabled:opacity-60 sm:w-28 md:text-lg ${
+                          inputForaDoLimite
+                            ? 'border-[#B53A22] bg-[#FCE8E4] text-[#7F2312] focus:border-[#B53A22]'
+                            : 'border-[#DFD2C2] bg-[#F5ECE2] focus:border-[#4A3228] focus:bg-[#FBF6EF]'
+                        }`}
+                      />
+                    </div>
+
+                    {inputForaDoLimite && (
+                      <p
+                        role="alert"
+                        data-testid={`cnt-erro-${produto.id}`}
+                        className="break-words text-right text-[11px] font-semibold text-[#9A2F1B]"
+                      >
+                        {validacaoInput.acimaDoMaximo
+                          ? `Máximo permitido: ${LIMITE_MAXIMO_QUANTIDADE_VITRINE} ${produto.unidade}.`
+                          : validacaoInput.erro}
+                      </p>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
 
+          {(possuiContagemForaDoLimite || erroValidacaoContagem) && (
+            <div
+              role="alert"
+              data-testid="contagem-limite-alerta"
+              className="flex w-full max-w-full min-w-0 items-center gap-2 rounded-2xl border border-[#B53A22]/40 bg-[#FCE8E4] px-4 py-3 text-xs font-semibold text-[#9A2F1B]"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#B53A22]" />
+              <span className="min-w-0 break-words">
+                {erroValidacaoContagem ??
+                  `Valor acima do limite permitido (0 a ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}) em: ${produtosComErroLimite.join(
+                    ', '
+                  )}.`}
+              </span>
+            </div>
+          )}
+
           <button
             type="submit"
-            disabled={salvandoContagemLote || estado.produtos.length === 0}
+            disabled={
+              salvandoContagemLote ||
+              estado.produtos.length === 0 ||
+              possuiContagemForaDoLimite
+            }
             data-testid="salvar-contagem-btn"
             className="flex min-h-[44px] w-full max-w-full min-w-0 items-center justify-center gap-2 rounded-2xl bg-[#4A3228] px-4 py-3.5 text-center text-sm font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50"
           >

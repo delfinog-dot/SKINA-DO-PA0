@@ -289,15 +289,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <PwaUpdateBanner />
       </div>
 
-      {/* Banner exibido exclusivamente quando ficar offline */}
+      {/* Banner único e discreto exibido apenas quando sem conexão */}
       {semConexaoSincronizacao && (
         <div
           role="alert"
           data-testid="offline-banner"
-          className="w-full max-w-full border-b border-[#B53A22]/40 bg-[#9A2F1B] px-4 py-2.5 text-[#FAF4EC]"
+          className="w-full max-w-full border-b border-[#B53A22]/30 bg-[#FCE8E4] px-4 py-2 text-[#7F2312]"
         >
-          <div className="mx-auto flex w-full max-w-6xl min-w-0 items-center justify-center gap-2 text-center text-xs font-semibold sm:text-sm">
-            <WifiOff className="h-4 w-4 shrink-0" />
+          <div className="mx-auto flex w-full max-w-6xl min-w-0 items-center justify-center gap-2 text-center text-xs font-semibold">
+            <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#B53A22]" />
             <span className="min-w-0 break-words">{MENSAGEM_SEM_CONEXAO}</span>
           </div>
         </div>
@@ -616,8 +616,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           ))}
 
-        {/* Toast de retorno operacional */}
-        {toast && (
+        {/* Toast de retorno operacional (nunca duplica o banner de offline) */}
+        {toast && toast.texto !== MENSAGEM_SEM_CONEXAO && (
           <div
             role="status"
             aria-live="polite"

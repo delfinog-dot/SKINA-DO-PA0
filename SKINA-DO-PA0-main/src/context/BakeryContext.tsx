@@ -53,7 +53,10 @@ import {
   calcularQuantidadeSugeridaReposicao,
   classificarStatusVitrine,
   gerarTextoListaWhatsApp,
+  LIMITE_MAXIMO_QUANTIDADE_VITRINE,
   MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+  MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
+  MENSAGEM_LIMITE_MAXIMO_REPOSICAO,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
   normalizarConfiguracaoBandejaProduto,
@@ -63,6 +66,8 @@ import {
   reconciliarItemInventario,
   removerProdutoDeLista,
   validarParametrosEstoqueProduto,
+  validarQuantidadeContagemVitrine,
+  validarQuantidadeReposicaoVitrine,
 } from '../domain/vitraEngine.ts';
 import {
   comporTimestampDataContagemLocal,
@@ -89,6 +94,8 @@ export interface ToastMensagem {
   id: string;
   tipo: 'sucesso' | 'alerta' | 'erro';
   texto: string;
+  produtoId?: string;
+  ehAlertaReposicao?: boolean;
 }
 
 export interface ResumoVitrineContagem {
@@ -218,7 +225,11 @@ function mapearUsuarioDbParaPerfil(
 }
 
 function mapearCategoriaDbParaUi(
-  categoria: CategoriaProdutoDb
+  categoria: CategoriaProdutoDb,
+  origem?: OrigemProdutoDb,
+  nome?: string,
+  codigoReferencia?: string,
+  categoriaLocalSalva?: CategoriaProdutoVitrine
 ): CategoriaProdutoVitrine {
   switch (categoria) {
     case 'panificacao':
@@ -229,8 +240,35 @@ function mapearCategoriaDbParaUi(
       return 'confeitaria';
     case 'bebidas':
       return 'bebidas';
-    default:
+    default: {
+      if (
+        categoriaLocalSalva === 'tapioca_lanches' ||
+        categoriaLocalSalva === 'frios' ||
+        categoriaLocalSalva === 'subprodutos'
+      ) {
+        return categoriaLocalSalva;
+      }
+      if (origem === 'revenda') {
+        return 'frios';
+      }
+      const cod = (codigoReferencia ?? '').trim().toUpperCase();
+      const nomeLimpo = (nome ?? '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      if (
+        cod.startsWith('LAN-') ||
+        nomeLimpo.includes('tapioca') ||
+        nomeLimpo.includes('misto') ||
+        nomeLimpo.includes('lanche') ||
+        nomeLimpo.includes('sanduiche') ||
+        nomeLimpo.includes('bauru') ||
+        nomeLimpo.includes('hamburguer')
+      ) {
+        return 'tapioca_lanches';
+      }
       return 'subprodutos';
+    }
   }
 }
 
@@ -287,7 +325,8 @@ function escolherIconePorProduto(
 }
 
 function mapearCombinadoBancoParaProdutoUi(
-  item: ItemVitrineBancoCombinado
+  item: ItemVitrineBancoCombinado,
+  categoriaLocalSalva?: CategoriaProdutoVitrine
 ): ProdutoSkina {
   const origemFinal: ProdutoSkina['origem'] =
     item.produto.categoria === 'salgados_terceirizados'
@@ -315,7 +354,13 @@ function mapearCombinadoBancoParaProdutoUi(
     codigoBarras: '',
     nome: item.produto.nome,
     apelidos: [item.produto.nome.toLowerCase()],
-    categoria: mapearCategoriaDbParaUi(item.produto.categoria),
+    categoria: mapearCategoriaDbParaUi(
+      item.produto.categoria,
+      origemFinal,
+      item.produto.nome,
+      item.produto.codigo_referencia,
+      categoriaLocalSalva
+    ),
     origem: origemFinal,
     icone: escolherIconePorProduto(item.produto.nome, item.produto.categoria),
     unidade,
@@ -409,6 +454,9 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const alertasRemotosRecentesRef = useRef<Map<string, number>>(new Map());
   const saldosTempoRealRecentesRef = useRef<Map<string, number>>(new Map());
   const produtosOcupadosSyncRef = useRef<Set<string>>(new Set());
+  const categoriasLocaisPorProdutoRef = useRef<
+    Map<string, CategoriaProdutoVitrine>
+  >(new Map());
 
   const registrarAlertaLocalRecente = useCallback((chave: string) => {
     alertasLocaisRecentesRef.current.set(chave, Date.now());
@@ -468,8 +516,21 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   }, [estado.somAlertasAtivo]);
 
   const notificar = useCallback(
-    (tipo: ToastMensagem['tipo'], texto: string) => {
-      setToast({ id: `t-${Date.now()}-${Math.random()}`, tipo, texto });
+    (
+      tipo: ToastMensagem['tipo'],
+      texto: string,
+      opcoes?: { produtoId?: string; ehAlertaReposicao?: boolean }
+    ) => {
+      if (texto === MENSAGEM_SEM_CONEXAO) {
+        return;
+      }
+      setToast({
+        id: `t-${Date.now()}-${Math.random()}`,
+        tipo,
+        texto,
+        ...(opcoes?.produtoId ? { produtoId: opcoes.produtoId } : {}),
+        ...(opcoes?.ehAlertaReposicao ? { ehAlertaReposicao: true } : {}),
+      });
     },
     []
   );
@@ -510,7 +571,10 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         item,
         nivel
       );
-      notificar('alerta', `${titulo} — ${body}`);
+      notificar('alerta', `${titulo} — ${body}`, {
+        produtoId: item.id,
+        ehAlertaReposicao: true,
+      });
       if (estadoRef.current.somAlertasAtivo) {
         tocarAvisoSonoroDiscreto();
       }
@@ -557,8 +621,11 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         }
         ultimaSeqAplicadaRef.current = seq;
 
-        const produtosMapeados = listaCombinada.map(
-          mapearCombinadoBancoParaProdutoUi
+        const produtosMapeados = listaCombinada.map((comb) =>
+          mapearCombinadoBancoParaProdutoUi(
+            comb,
+            categoriasLocaisPorProdutoRef.current.get(comb.produto.id)
+          )
         );
         for (const p of produtosMapeados) {
           saldosTempoRealRecentesRef.current.set(p.id, p.quantidadeAtual);
@@ -572,7 +639,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
-          notificar('erro', MENSAGEM_SEM_CONEXAO);
         } else {
           notificar(
             'erro',
@@ -742,10 +808,32 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     const cancelarAssinatura = assinarVitrineTempoReal({
       onEstoqueChange: (payload) => {
         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-          saldosTempoRealRecentesRef.current.set(
-            payload.new.produto_id,
-            payload.new.saldo_atual
-          );
+          const prodId = payload.new.produto_id;
+          const novoSaldo = payload.new.saldo_atual;
+          const novoMinimo = payload.new.estoque_minimo;
+          const novoIdeal = payload.new.estoque_ideal;
+          saldosTempoRealRecentesRef.current.set(prodId, novoSaldo);
+
+          setEstado((prev) => ({
+            ...prev,
+            produtos: prev.produtos.map((p) => {
+              if (p.id !== prodId) return p;
+              const encerrouPorSaldo = novoSaldo > novoMinimo;
+              return {
+                ...p,
+                quantidadeAtual: novoSaldo,
+                estoqueMinimo: novoMinimo,
+                estoqueIdeal: novoIdeal,
+                ...(encerrouPorSaldo
+                  ? {
+                      solicitacaoReposicaoAberta: false,
+                      nivelAlertaAberto: null,
+                    }
+                  : {}),
+                atualizadoEm: payload.new.atualizado_em,
+              };
+            }),
+          }));
         } else if (payload.eventType === 'DELETE' && payload.old?.produto_id) {
           saldosTempoRealRecentesRef.current.delete(payload.old.produto_id);
         }
@@ -762,6 +850,9 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           setAlertaTempoRealDestaqueId((prev) =>
             prev === idRemovido ? null : prev
           );
+          setToast((atual) =>
+            atual?.produtoId === idRemovido ? null : atual
+          );
           setEstado((prev) => ({
             ...prev,
             produtos: removerProdutoDeLista(prev.produtos, idRemovido),
@@ -769,8 +860,57 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         }
       },
       onAlertaChange: (payload) => {
+        if (payload.eventType === 'DELETE' && payload.old?.produto_id) {
+          const idResolvido = payload.old.produto_id;
+          setAlertaTempoRealDestaqueId((prev) =>
+            prev === idResolvido ? null : prev
+          );
+          setToast((atual) =>
+            atual?.ehAlertaReposicao && atual.produtoId === idResolvido
+              ? null
+              : atual
+          );
+          setEstado((prev) => ({
+            ...prev,
+            produtos: prev.produtos.map((p) =>
+              p.id === idResolvido
+                ? {
+                    ...p,
+                    solicitacaoReposicaoAberta: false,
+                    nivelAlertaAberto: null,
+                  }
+                : p
+            ),
+          }));
+          return;
+        }
+
         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
           const novo = payload.new;
+          if (novo.status === 'resolvido') {
+            setAlertaTempoRealDestaqueId((prev) =>
+              prev === novo.produto_id ? null : prev
+            );
+            setToast((atual) =>
+              atual?.ehAlertaReposicao && atual.produtoId === novo.produto_id
+                ? null
+                : atual
+            );
+            setEstado((prev) => ({
+              ...prev,
+              produtos: prev.produtos.map((p) =>
+                p.id === novo.produto_id
+                  ? {
+                      ...p,
+                      solicitacaoReposicaoAberta: false,
+                      nivelAlertaAberto: null,
+                    }
+                  : p
+              ),
+            }));
+            return;
+          }
+
           const elevouParaCritico =
             payload.eventType === 'UPDATE' &&
             novo.status === 'aberto' &&
@@ -808,8 +948,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
               } else {
                 dispararAlertaCritico(
                   novo.nivel === 'critico'
-                    ? 'Urgente · Reposição na Vitrine'
-                    : 'Retirar para Vitrine',
+                    ? 'Urgente · Alerta na Vitrine'
+                    : 'Atenção · Alerta na Vitrine',
                   'Um produto entrou em alerta de reposição na vitrine.',
                   `vitra-alerta-${novo.produto_id}`
                 );
@@ -825,10 +965,24 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           setAlertaTempoRealDestaqueId((prev) =>
             prev === idRemovido ? null : prev
           );
+          setToast((atual) =>
+            atual?.produtoId === idRemovido ? null : atual
+          );
           setEstado((prev) => ({
             ...prev,
             produtos: removerProdutoDeLista(prev.produtos, idRemovido),
           }));
+          return;
+        }
+        if (payload.acao === 'reposicao' && payload.produtoId) {
+          setAlertaTempoRealDestaqueId((prev) =>
+            prev === payload.produtoId ? null : prev
+          );
+          setToast((atual) =>
+            atual?.ehAlertaReposicao && atual.produtoId === payload.produtoId
+              ? null
+              : atual
+          );
           return;
         }
         if (payload.acao === 'alerta') {
@@ -842,6 +996,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           if (idAlvo) {
             setAlertaTempoRealDestaqueId(idAlvo);
           }
+          const nivelBroadcast =
+            payload.nivel ?? prod?.nivelAlertaAberto ?? 'atencao';
           const chaveDedup =
             idAlvo ?? payload.produtoNome ?? 'alerta-broadcast';
           if (
@@ -857,14 +1013,15 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
                   ...prod,
                   quantidadeAtual: saldoRecente,
                   solicitacaoReposicaoAberta: true,
+                  nivelAlertaAberto: nivelBroadcast,
                 },
-                prod.nivelAlertaAberto ?? 'atencao'
+                nivelBroadcast
               );
             } else {
               const nomeProduto = payload.produtoNome ?? 'Produto da vitrine';
               dispararAlertaCritico(
-                `Retirar para Vitrine · ${nomeProduto}`,
-                `${nomeProduto} precisa de reposição na vitrine.`,
+                `Alerta na Vitrine · ${nomeProduto}`,
+                `${nomeProduto} precisa de atenção na vitrine.`,
                 idAlvo ? `vitra-alerta-${idAlvo}` : undefined
               );
             }
@@ -904,6 +1061,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     alertasLocaisRecentesRef.current.clear();
     alertasRemotosRecentesRef.current.clear();
     produtosOcupadosSyncRef.current.clear();
+    categoriasLocaisPorProdutoRef.current.clear();
     setToast(null);
     setAlertaTempoRealDestaqueId(null);
     setProdutosEmOperacao({});
@@ -982,16 +1140,14 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setOnline(false);
       setFalhaRedePendente(true);
-      notificar('erro', MENSAGEM_SEM_CONEXAO);
       return false;
     }
     if (!online) {
       setFalhaRedePendente(true);
-      notificar('erro', MENSAGEM_SEM_CONEXAO);
       return false;
     }
     return true;
-  }, [online, notificar]);
+  }, [online]);
 
   // === Contagem direta na vitrine (confirma no Supabase antes de marcar sincronizado) ===
   const atualizarQuantidadeDireta = useCallback(
@@ -1011,7 +1167,17 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, erro: 'Produto não encontrado na vitrine.' };
       }
 
-      const qtdLimpa = Math.max(0, Math.round(novaQuantidade));
+      const validacaoContagem = validarQuantidadeContagemVitrine(
+        Math.round(novaQuantidade)
+      );
+      if (!validacaoContagem.valido || validacaoContagem.quantidade === null) {
+        const msgLimite =
+          validacaoContagem.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM;
+        notificar('erro', msgLimite);
+        return { ok: false, erro: msgLimite };
+      }
+
+      const qtdLimpa = validacaoContagem.quantidade;
       const saldoAnterior = prod.quantidadeAtual;
 
       marcarProdutoOcupado(produtoId, true);
@@ -1092,7 +1258,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
-          notificar('erro', MENSAGEM_SEM_CONEXAO);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
         const msg =
@@ -1145,6 +1310,19 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const validacaoSaldoInicial = validarQuantidadeContagemVitrine(
+        Math.round(params.saldoInicial)
+      );
+      if (
+        !validacaoSaldoInicial.valido ||
+        validacaoSaldoInicial.quantidade === null
+      ) {
+        return {
+          ok: false,
+          erro: validacaoSaldoInicial.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
+        };
+      }
+
       const validacaoEstoque = validarParametrosEstoqueProduto(
         params.estoqueMinimo,
         params.estoqueIdeal
@@ -1152,6 +1330,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       if (!validacaoEstoque.valido) {
         return { ok: false, erro: validacaoEstoque.erro };
       }
+
+      const codigoParaBanco =
+        params.codigoPdv.trim() ||
+        (params.categoria === 'tapioca_lanches'
+          ? `LAN-${Date.now().toString(36).toUpperCase()}`
+          : '');
 
       const origemFinal: OrigemProdutoDb =
         params.categoria === 'salgados'
@@ -1175,16 +1359,21 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         const criado = await cadastrarProdutoVitrineNoBanco({
           usuarioId: perfilAtivo.id,
           papelUsuario: perfilAtivo.papel,
-          codigoReferencia: params.codigoPdv,
+          codigoReferencia: codigoParaBanco,
           nome: nomeLimpo,
           categoria: mapearCategoriaUiParaDb(params.categoria),
           origem: origemFinal,
           unidadeControle: configBandeja.unidadeControleDb,
           capacidadeBandeja: configBandeja.capacidadeBandeja,
-          saldoAtual: params.saldoInicial,
+          saldoAtual: validacaoSaldoInicial.quantidade,
           estoqueMinimo: params.estoqueMinimo,
           estoqueIdeal: params.estoqueIdeal,
         });
+
+        categoriasLocaisPorProdutoRef.current.set(
+          criado.produto.id,
+          params.categoria
+        );
 
         if (criado.alertaAberto) {
           registrarAlertaLocalRecente(criado.produto.id);
@@ -1197,7 +1386,10 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         });
 
         setFalhaRedePendente(false);
-        const novoProdutoUi = mapearCombinadoBancoParaProdutoUi(criado);
+        const novoProdutoUi = mapearCombinadoBancoParaProdutoUi(
+          criado,
+          params.categoria
+        );
 
         setEstado((prev) => ({
           ...prev,
@@ -1231,7 +1423,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
-          notificar('erro', MENSAGEM_SEM_CONEXAO);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
         const msg =
@@ -1281,6 +1472,19 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const validacaoSaldoEdicao = validarQuantidadeContagemVitrine(
+        Math.round(params.saldoInicial)
+      );
+      if (
+        !validacaoSaldoEdicao.valido ||
+        validacaoSaldoEdicao.quantidade === null
+      ) {
+        return {
+          ok: false,
+          erro: validacaoSaldoEdicao.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
+        };
+      }
+
       const validacaoEstoque = validarParametrosEstoqueProduto(
         params.estoqueMinimo,
         params.estoqueIdeal
@@ -1319,10 +1523,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           origem: origemFinal,
           unidadeControle: configBandeja.unidadeControleDb,
           capacidadeBandeja: configBandeja.capacidadeBandeja,
-          saldoAtual: params.saldoInicial,
+          saldoAtual: validacaoSaldoEdicao.quantidade,
           estoqueMinimo: params.estoqueMinimo,
           estoqueIdeal: params.estoqueIdeal,
         });
+
+        categoriasLocaisPorProdutoRef.current.set(produtoId, params.categoria);
 
         void notificarMudancaVitrineBroadcast({
           acao: 'produto',
@@ -1331,7 +1537,10 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         });
 
         setFalhaRedePendente(false);
-        const produtoAtualizadoUi = mapearCombinadoBancoParaProdutoUi(atualizado);
+        const produtoAtualizadoUi = mapearCombinadoBancoParaProdutoUi(
+          atualizado,
+          params.categoria
+        );
 
         setEstado((prev) => ({
           ...prev,
@@ -1351,7 +1560,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
-          notificar('erro', MENSAGEM_SEM_CONEXAO);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
         const msg =
@@ -1423,7 +1631,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
-          notificar('erro', MENSAGEM_SEM_CONEXAO);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
         const msg =
@@ -1468,22 +1675,28 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, erro: 'Produto não encontrado na vitrine.' };
       }
 
+      const qtdCandidata =
+        quantidade !== undefined
+          ? Math.round(quantidade)
+          : calcularQuantidadeSugeridaReposicao(prod);
+      const validacaoRepor = validarQuantidadeReposicaoVitrine(qtdCandidata);
       if (
-        origem === 'vitrine' &&
-        (quantidade === undefined ||
-          !Number.isFinite(quantidade) ||
-          Math.round(quantidade) < 1)
+        (origem === 'vitrine' && quantidade === undefined) ||
+        !validacaoRepor.valido ||
+        validacaoRepor.quantidade === null
       ) {
         const msgQtd =
-          'Informe uma quantidade de reposição válida (maior ou igual a 1).';
+          validacaoRepor.erro ?? MENSAGEM_LIMITE_MAXIMO_REPOSICAO;
         notificar('erro', msgQtd);
         return { ok: false, erro: msgQtd };
       }
 
-      const qtd = Math.max(
-        1,
-        Math.round(quantidade ?? calcularQuantidadeSugeridaReposicao(prod))
-      );
+      const qtd = validacaoRepor.quantidade;
+      if (prod.quantidadeAtual + qtd > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+        const msgMaxSaldo = `O saldo na vitrine não pode ultrapassar ${LIMITE_MAXIMO_QUANTIDADE_VITRINE} ${prod.unidade}.`;
+        notificar('erro', msgMaxSaldo);
+        return { ok: false, erro: msgMaxSaldo };
+      }
       const saldoAnterior = prod.quantidadeAtual;
 
       marcarProdutoOcupado(produtoId, true);
@@ -1554,7 +1767,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
-          notificar('erro', MENSAGEM_SEM_CONEXAO);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
         const msg =
@@ -1632,17 +1844,18 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           return { ok: true };
         }
 
+        const nivelFinal: NivelAlertaDb =
+          nivel === 'critico' || nivelElevado ? 'critico' : alerta.nivel;
+
         void notificarMudancaVitrineBroadcast({
           acao: 'alerta',
           produtoId: prod.id,
           produtoNome: prod.nome,
           abertoPor: perfilAtivo.id,
+          nivel: nivelFinal,
         });
 
         setAlertaTempoRealDestaqueId(prod.id);
-
-        const nivelFinal: NivelAlertaDb =
-          nivel === 'critico' || nivelElevado ? 'critico' : alerta.nivel;
 
         notificarAlertaProduto(
           {
@@ -1659,7 +1872,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         alertasLocaisRecentesRef.current.delete(prod.id);
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
-          notificar('erro', MENSAGEM_SEM_CONEXAO);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
         const msg =
@@ -1704,6 +1916,22 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         notificar('erro', msgFutura);
         return { ok: false, erro: msgFutura };
       }
+      for (const p of atual.produtos) {
+        const bruto = params.contagensPorProduto[p.id];
+        if (bruto !== undefined) {
+          const validacaoItem = validarQuantidadeContagemVitrine(
+            Math.round(bruto)
+          );
+          if (!validacaoItem.valido) {
+            const msgItem = `${p.nome}: ${
+              validacaoItem.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM
+            }`;
+            notificar('erro', msgItem);
+            return { ok: false, erro: msgItem };
+          }
+        }
+      }
+
       const dataContagemIso = normalizarDataReferenciaIso(
         params.dataReferencia
       );
@@ -1851,7 +2079,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
-          notificar('erro', MENSAGEM_SEM_CONEXAO);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
         const msg =
@@ -1879,6 +2106,47 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     () => montarVisaoVitrine(estado.produtos),
     [estado.produtos]
   );
+
+  // Limpa ou recalcula imediatamente qualquer aviso de alerta na tela quando o item
+  // volta para status OK (abastecido) ou tem o saldo alterado via ação local ou Realtime.
+  useEffect(() => {
+    if (alertaTempoRealDestaqueId) {
+      const itemDestacado = itensVitrine.find(
+        (i) => i.id === alertaTempoRealDestaqueId
+      );
+      if (
+        !itemDestacado ||
+        (itemDestacado.status === 'abastecido' &&
+          !itemDestacado.solicitacaoReposicaoAberta)
+      ) {
+        setAlertaTempoRealDestaqueId(null);
+      }
+    }
+
+    if (!toast?.ehAlertaReposicao || !toast.produtoId) return;
+
+    const itemAviso = itensVitrine.find((i) => i.id === toast.produtoId);
+    if (
+      !itemAviso ||
+      (itemAviso.status !== 'critico' && !itemAviso.solicitacaoReposicaoAberta)
+    ) {
+      setToast(null);
+      return;
+    }
+
+    const { titulo, corpo } = montarTextoNotificacaoAlerta(
+      itemAviso,
+      itemAviso.nivelAlertaAberto
+    );
+    const textoAtualizado = `${titulo} — ${corpo}`;
+    if (textoAtualizado !== toast.texto) {
+      setToast((atual) =>
+        atual && atual.id === toast.id
+          ? { ...atual, texto: textoAtualizado }
+          : atual
+      );
+    }
+  }, [itensVitrine, toast, alertaTempoRealDestaqueId]);
 
   const resumoVitrine = useMemo<ResumoVitrineContagem>(() => {
     let criticos = 0;

@@ -9,9 +9,14 @@ import {
 } from '../lib/supabase.ts';
 import {
   agruparConferenciasPorLote,
+  LIMITE_MAXIMO_QUANTIDADE_VITRINE,
   MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+  MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
+  MENSAGEM_LIMITE_MAXIMO_REPOSICAO,
   normalizarConfiguracaoBandejaProduto,
   validarParametrosEstoqueProduto,
+  validarQuantidadeContagemVitrine,
+  validarQuantidadeReposicaoVitrine,
   type HistoricoConferenciaVitrine,
 } from '../domain/vitraEngine.ts';
 import { comporTimestampDataContagemLocal } from '../utils/dataLocal.ts';
@@ -71,6 +76,7 @@ export interface BroadcastVitrinePayload {
   produtoNome?: string;
   produtoId?: string;
   abertoPor?: string;
+  nivel?: NivelAlertaDb;
 }
 
 export interface CadastrarProdutoVitrineParams {
@@ -399,8 +405,18 @@ export async function registrarContagemDigitadaNoBanco({
 }> {
   const client = exigirSupabaseConfigurado();
 
-  const qtdSegura = Math.max(0, Math.round(quantidadeDigitada));
-  const anteriorSeguro = Math.max(0, Math.round(saldoAnterior));
+  const validacaoQtd = validarQuantidadeContagemVitrine(
+    Math.round(quantidadeDigitada)
+  );
+  if (!validacaoQtd.valido || validacaoQtd.quantidade === null) {
+    throw new Error(validacaoQtd.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM);
+  }
+
+  const qtdSegura = validacaoQtd.quantidade;
+  const anteriorSeguro = Math.min(
+    LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+    Math.max(0, Math.round(saldoAnterior))
+  );
   const diferenca = qtdSegura - anteriorSeguro;
   const agoraIso = new Date().toISOString();
   const criadoEmConferencia =
@@ -522,7 +538,14 @@ export async function registrarReposicaoNoBanco({
 }> {
   const client = exigirSupabaseConfigurado();
 
-  const qtdRepostaSegura = Math.max(1, Math.round(quantidadeReposta));
+  const validacaoRepor = validarQuantidadeReposicaoVitrine(
+    Math.round(quantidadeReposta)
+  );
+  if (!validacaoRepor.valido || validacaoRepor.quantidade === null) {
+    throw new Error(validacaoRepor.erro ?? MENSAGEM_LIMITE_MAXIMO_REPOSICAO);
+  }
+
+  const qtdRepostaSegura = validacaoRepor.quantidade;
 
   const [{ data: estoqueDb }, { data: alertaAberto, error: errAlertaBusca }] =
     await Promise.all([
@@ -555,6 +578,11 @@ export async function registrarReposicaoNoBanco({
       : estoqueMinimo;
 
   const novoSaldo = saldoBase + qtdRepostaSegura;
+  if (novoSaldo > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+    throw new Error(
+      `O saldo na vitrine não pode ultrapassar ${LIMITE_MAXIMO_QUANTIDADE_VITRINE} (saldo atual: ${saldoBase}).`
+    );
+  }
   const agoraIso = new Date().toISOString();
 
   const { data: reposicao, error: errRep } = await client
@@ -767,9 +795,18 @@ export async function cadastrarProdutoVitrineNoBanco(
   const codigoFinal =
     codTrim || `VIT-${Date.now().toString(36).toUpperCase()}`;
 
-  const saldoInicial = Math.max(0, Math.round(params.saldoAtual));
+  const saldoInicial = Math.round(params.saldoAtual);
+  if (saldoInicial < 0 || saldoInicial > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+    throw new Error(MENSAGEM_LIMITE_MAXIMO_CONTAGEM);
+  }
   const minimo = Math.max(0, Math.round(params.estoqueMinimo));
   const ideal = Math.max(minimo + 1, Math.round(params.estoqueIdeal));
+  const validacaoEstoque = validarParametrosEstoqueProduto(minimo, ideal);
+  if (!validacaoEstoque.valido) {
+    throw new Error(
+      validacaoEstoque.erro ?? 'Parâmetros de estoque inválidos.'
+    );
+  }
 
   let { data: produto, error: errProd } = await client
     .from('produtos')
@@ -886,7 +923,10 @@ export async function atualizarProdutoVitrineNoBanco(
     );
   }
 
-  const saldoAtual = Math.max(0, Math.round(params.saldoAtual));
+  const saldoAtual = Math.round(params.saldoAtual);
+  if (saldoAtual < 0 || saldoAtual > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+    throw new Error(MENSAGEM_LIMITE_MAXIMO_CONTAGEM);
+  }
   const minimo = Math.round(params.estoqueMinimo);
   const ideal = Math.round(params.estoqueIdeal);
   const validacao = validarParametrosEstoqueProduto(minimo, ideal);
@@ -1031,10 +1071,10 @@ export async function atualizarProdutoVitrineNoBanco(
 }
 
 /**
- * e.3) Remove um produto da vitrine (exclusivo para o perfil 'gestao').
- * Limpa alertas_reposicao e estoque_vitrine antes de excluir em public.produtos,
- * com fallback seguro para desativação lógica caso haja restrição de histórico,
- * nunca deixando alertas órfãos ativos.
+ * e.3) Remove um produto da vitrine via desativação lógica direta (ativo: false),
+ * exclusiva para o perfil 'gestao', preservando 100% do histórico auditável em
+ * conferencias_vitrine e reposicoes_vitrine sem disparar chamadas DELETE (zero erro 403)
+ * e encerrando imediatamente eventuais alertas abertos.
  */
 export async function removerProdutoVitrineNoBanco(
   params: RemoverProdutoVitrineParams
@@ -1048,77 +1088,55 @@ export async function removerProdutoVitrineNoBanco(
   const client = exigirSupabaseConfigurado();
   const agoraIso = new Date().toISOString();
 
-  // 1) Garante encerramento/exclusão de todos os alertas deste produto (zero alertas órfãos)
-  const { error: errDelAlertas } = await client
+  // 1) Encerra alertas abertos via UPDATE direto (sem DELETE / zero 403 Forbidden)
+  const { error: errResAlertas } = await client
     .from('alertas_reposicao')
-    .delete()
-    .eq('produto_id', params.produtoId);
+    .update({
+      status: 'resolvido',
+      resolvido_por: params.usuarioId,
+      resolvido_em: agoraIso,
+    })
+    .eq('produto_id', params.produtoId)
+    .eq('status', 'aberto');
 
-  if (errDelAlertas) {
-    const { error: errResAlertas } = await client
-      .from('alertas_reposicao')
-      .update({
-        status: 'resolvido',
-        resolvido_por: params.usuarioId,
-        resolvido_em: agoraIso,
-      })
-      .eq('produto_id', params.produtoId)
-      .eq('status', 'aberto');
-
-    if (errResAlertas) {
-      throw new Error(
-        `Falha ao limpar alertas do produto: ${errResAlertas.message}`
-      );
-    }
-  }
-
-  // 2) Tenta remover o saldo 1:1 em estoque_vitrine (dispara evento Realtime imediato)
-  const { error: errDelEstoque } = await client
-    .from('estoque_vitrine')
-    .delete()
-    .eq('produto_id', params.produtoId);
-
-  // 3) Exclui o produto em public.produtos (ON DELETE CASCADE)
-  const { data: removidos, error: errDelProduto } = await client
-    .from('produtos')
-    .delete()
-    .eq('id', params.produtoId)
-    .select('id');
-
-  if (!errDelProduto && removidos && removidos.length > 0) {
-    return;
-  }
-
-  // Fallback limpo: desativação lógica liberando codigo_referencia caso o banco
-  // preserve referências históricas em conferencias_vitrine / reposicoes_vitrine
-  if (errDelProduto || errDelEstoque) {
-    const sufixoInativo = `INA-${Date.now().toString(36).toUpperCase()}`;
-    const { data: desativados, error: errSoft } = await client
-      .from('produtos')
-      .update({
-        ativo: false,
-        codigo_referencia: sufixoInativo,
-      })
-      .eq('id', params.produtoId)
-      .select('id');
-
-    if (!errSoft && desativados && desativados.length > 0) {
-      return;
-    }
-
+  if (errResAlertas) {
     throw new Error(
-      `Falha ao remover produto da vitrine: ${(errSoft ?? errDelProduto)?.message ?? 'erro desconhecido'}`
+      `Falha ao encerrar alertas do produto: ${errResAlertas.message}`
     );
   }
 
-  // Caso nenhuma linha tenha sido afetada (RLS bloqueou ou item já não existia)
-  const { data: aindaExiste } = await client
+  // 2) Soft-delete direto em public.produtos liberando o codigo_referencia
+  const sufixoInativo = `INA-${Date.now().toString(36).toUpperCase()}-${params.produtoId
+    .slice(0, 6)
+    .toUpperCase()}`;
+  const { data: desativados, error: errSoft } = await client
+    .from('produtos')
+    .update({
+      ativo: false,
+      codigo_referencia: sufixoInativo,
+    })
+    .eq('id', params.produtoId)
+    .select('id');
+
+  if (errSoft) {
+    throw new Error(
+      `Falha ao remover produto da vitrine: ${errSoft.message}`
+    );
+  }
+
+  if (desativados && desativados.length > 0) {
+    return;
+  }
+
+  // Verifica se o produto ainda permanece ativo (ex.: bloqueio de permissão RLS)
+  const { data: aindaAtivo } = await client
     .from('produtos')
     .select('id')
     .eq('id', params.produtoId)
+    .eq('ativo', true)
     .maybeSingle();
 
-  if (aindaExiste) {
+  if (aindaAtivo) {
     throw new Error(
       'Sem permissão para remover este produto. Apenas a Gestão pode alterar o catálogo.'
     );

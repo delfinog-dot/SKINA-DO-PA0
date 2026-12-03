@@ -18,12 +18,16 @@ import type { ResultadoOperacaoVitrine } from '../context/BakeryContext.tsx';
 import { ProductIcon } from '../components/ui/ProductIcon.tsx';
 import { NovoProdutoModal } from '../components/modals/NovoProdutoModal.tsx';
 import {
+  CATALOGO_SETORES_VITRINE,
+  LIMITE_MAXIMO_QUANTIDADE_VITRINE,
   ROTULO_SETOR_VITRINE,
   calcularQuantidadeSugeridaReposicao,
   descreverSugestaoAlertaReposicao,
   extrairQuantidadeReposicaoInput,
   podeGerenciarCatalogoVitrine,
   resolverInputReposicaoCard,
+  validarQuantidadeContagemVitrine,
+  validarQuantidadeReposicaoVitrine,
 } from '../domain/vitraEngine.ts';
 import type {
   CategoriaProdutoVitrine,
@@ -135,13 +139,27 @@ function CardProdutoVitrine({
   const estaEmAlerta = isCritico || item.solicitacaoReposicaoAberta;
   const sugestaoAlerta = descreverSugestaoAlertaReposicao(item);
 
-  const valorNumerico = Number.parseInt(valorDigitado, 10);
+  const validacaoContagem = validarQuantidadeContagemVitrine(valorDigitado);
+  const contagemInvalida =
+    valorDigitado.trim() !== '' && !validacaoContagem.valido;
   const foiAlterado =
-    Number.isFinite(valorNumerico) &&
-    valorNumerico >= 0 &&
-    valorNumerico !== item.quantidadeAtual;
+    validacaoContagem.valido &&
+    validacaoContagem.quantidade !== null &&
+    validacaoContagem.quantidade !== item.quantidadeAtual;
 
-  const qtdReporNum = extrairQuantidadeReposicaoInput(qtdReporDigitada);
+  const validacaoRepor = validarQuantidadeReposicaoVitrine(qtdReporDigitada);
+  const excedeSaldoMaximoReposicao =
+    validacaoRepor.valido &&
+    validacaoRepor.quantidade !== null &&
+    item.quantidadeAtual + validacaoRepor.quantidade >
+      LIMITE_MAXIMO_QUANTIDADE_VITRINE;
+  const reporInvalidoVisivel =
+    qtdReporDigitada.trim() !== '' &&
+    (!validacaoRepor.valido || excedeSaldoMaximoReposicao);
+  const qtdReporNum =
+    validacaoRepor.valido && !excedeSaldoMaximoReposicao
+      ? validacaoRepor.quantidade
+      : null;
   const qtdReporValida = qtdReporNum !== null;
 
   const bloqueado =
@@ -149,12 +167,19 @@ function CardProdutoVitrine({
 
   const handleSalvarDigitado = async (e: FormEvent) => {
     e.preventDefault();
-    if (bloqueado || !Number.isFinite(valorNumerico) || valorNumerico < 0) {
+    if (
+      bloqueado ||
+      !validacaoContagem.valido ||
+      validacaoContagem.quantidade === null
+    ) {
       return;
     }
     setAcaoAtiva('salvar');
     try {
-      const res = await onAtualizarQuantidade(item.id, valorNumerico);
+      const res = await onAtualizarQuantidade(
+        item.id,
+        validacaoContagem.quantidade
+      );
       if (!res.ok) {
         setValorDigitado(String(item.quantidadeAtual));
       }
@@ -169,7 +194,9 @@ function CardProdutoVitrine({
     if (
       bloqueado ||
       submetendoReposicaoRef.current ||
-      quantidadeExata === null
+      quantidadeExata === null ||
+      item.quantidadeAtual + quantidadeExata >
+        LIMITE_MAXIMO_QUANTIDADE_VITRINE
     ) {
       return;
     }
@@ -334,7 +361,9 @@ function CardProdutoVitrine({
               <span>Próxima ação:</span>
               <span className="font-bold tabular-nums">
                 {sugestaoAlerta.pedidoManualSemFaltante
-                  ? sugestaoAlerta.rotuloAcao
+                  ? item.tipoAcaoReposicao === 'pedir_compra'
+                    ? `Pedir · ${sugestaoAlerta.rotuloAcao}`
+                    : sugestaoAlerta.rotuloAcao
                   : item.tipoAcaoReposicao === 'pedir_compra'
                   ? `Pedir +${sugestaoAlerta.quantidadeFaltante} ${item.unidade}`
                   : `Retirar +${sugestaoAlerta.quantidadeFaltante} ${item.unidade}`}
@@ -363,7 +392,10 @@ function CardProdutoVitrine({
                 type="number"
                 inputMode="numeric"
                 pattern="[0-9]*"
-                min="0"
+                min={0}
+                max={LIMITE_MAXIMO_QUANTIDADE_VITRINE}
+                step={1}
+                aria-invalid={contagemInvalida}
                 disabled={bloqueado}
                 value={valorDigitado}
                 onFocus={() => {
@@ -376,7 +408,11 @@ function CardProdutoVitrine({
                   }
                 }}
                 onChange={(e) => setValorDigitado(e.target.value)}
-                className="h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 md:text-lg"
+                className={`h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border px-3 text-base font-bold tabular-nums text-[#2C1E18] focus:outline-none disabled:opacity-60 md:text-lg ${
+                  contagemInvalida
+                    ? 'border-[#B53A22] bg-[#FCE8E4] text-[#7F2312] focus:border-[#B53A22]'
+                    : 'border-[#DFD2C2] bg-[#F5ECE2] focus:border-[#4A3228] focus:bg-[#FBF6EF]'
+                }`}
               />
             </div>
 
@@ -399,6 +435,18 @@ function CardProdutoVitrine({
               )}
             </button>
           </div>
+
+          {contagemInvalida && (
+            <p
+              role="alert"
+              data-testid={`vitrine-contagem-erro-${item.id}`}
+              className="mt-1.5 break-words text-[11px] font-semibold text-[#9A2F1B]"
+            >
+              {validacaoContagem.acimaDoMaximo
+                ? `Limite máximo permitido: ${LIMITE_MAXIMO_QUANTIDADE_VITRINE} ${item.unidade}.`
+                : validacaoContagem.erro}
+            </p>
+          )}
         </form>
       </div>
 
@@ -406,50 +454,72 @@ function CardProdutoVitrine({
       <div className="min-w-0 space-y-2 border-t border-[#DFD2C2]/70 pt-3">
         <form
           onSubmit={(e) => void handleConfirmarReposicao(e)}
-          className="flex min-w-0 items-end gap-2"
+          className="min-w-0 space-y-1.5"
         >
-          <div className="w-20 shrink-0 sm:w-24">
-            <label
-              htmlFor={`repor-qtd-${item.id}`}
-              className="mb-1 block truncate text-[11px] font-semibold text-[#4A3228]"
+          <div className="flex min-w-0 items-end gap-2">
+            <div className="w-20 shrink-0 sm:w-24">
+              <label
+                htmlFor={`repor-qtd-${item.id}`}
+                className="mb-1 block truncate text-[11px] font-semibold text-[#4A3228]"
+              >
+                Repor ({item.unidade})
+              </label>
+              <input
+                id={`repor-qtd-${item.id}`}
+                data-testid={`vitrine-repor-input-${item.id}`}
+                type="number"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                min={1}
+                max={LIMITE_MAXIMO_QUANTIDADE_VITRINE}
+                step={1}
+                aria-invalid={reporInvalidoVisivel}
+                disabled={bloqueado}
+                value={qtdReporDigitada}
+                onChange={(e) => setQtdReporDigitada(e.target.value)}
+                className={`h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border px-2 text-center text-base font-bold tabular-nums text-[#2C1E18] focus:outline-none disabled:opacity-60 sm:px-2.5 ${
+                  reporInvalidoVisivel
+                    ? 'border-[#B53A22] bg-[#FCE8E4] text-[#7F2312] focus:border-[#B53A22]'
+                    : 'border-[#DFD2C2] bg-[#F5ECE2] focus:border-[#4A3228] focus:bg-[#FBF6EF]'
+                }`}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={bloqueado || !qtdReporValida}
+              data-testid={`vitrine-repor-btn-${item.id}`}
+              className="flex min-h-[48px] min-w-0 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3 py-2 text-center text-xs font-semibold leading-tight text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-45 sm:whitespace-nowrap"
             >
-              Repor ({item.unidade})
-            </label>
-            <input
-              id={`repor-qtd-${item.id}`}
-              data-testid={`vitrine-repor-input-${item.id}`}
-              type="number"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              min="1"
-              step="1"
-              disabled={bloqueado}
-              value={qtdReporDigitada}
-              onChange={(e) => setQtdReporDigitada(e.target.value)}
-              className="h-12 min-h-[48px] w-full max-w-full min-w-0 appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-2 text-center text-base font-bold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60 sm:px-2.5"
-            />
+              {isSubmittingReposicao ||
+              acaoAtiva === 'repor' ||
+              (emOperacao && acaoAtiva === null) ? (
+                <>
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  <span>Repondo...</span>
+                </>
+              ) : (
+                <>
+                  <PackagePlus className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 break-words">Confirmar Reposição</span>
+                </>
+              )}
+            </button>
           </div>
 
-          <button
-            type="submit"
-            disabled={bloqueado || !qtdReporValida}
-            data-testid={`vitrine-repor-btn-${item.id}`}
-            className="flex min-h-[48px] min-w-0 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3 py-2 text-center text-xs font-semibold leading-tight text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-45 sm:whitespace-nowrap"
-          >
-            {isSubmittingReposicao ||
-            acaoAtiva === 'repor' ||
-            (emOperacao && acaoAtiva === null) ? (
-              <>
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                <span>Repondo...</span>
-              </>
-            ) : (
-              <>
-                <PackagePlus className="h-4 w-4 shrink-0" />
-                <span className="min-w-0 break-words">Confirmar Reposição</span>
-              </>
-            )}
-          </button>
+          {reporInvalidoVisivel && (
+            <p
+              role="alert"
+              data-testid={`vitrine-repor-erro-${item.id}`}
+              className="break-words text-[11px] font-semibold text-[#9A2F1B]"
+            >
+              {validacaoRepor.acimaDoMaximo
+                ? `Máximo por reposição: ${LIMITE_MAXIMO_QUANTIDADE_VITRINE} ${item.unidade}.`
+                : excedeSaldoMaximoReposicao
+                ? `Saldo total não pode ultrapassar ${LIMITE_MAXIMO_QUANTIDADE_VITRINE} ${item.unidade}.`
+                : validacaoRepor.erro}
+            </p>
+          )}
         </form>
 
         {!isCritico && (
@@ -747,26 +817,26 @@ export function VitrineDashboardView() {
         <div
           role="tablist"
           aria-label="Filtrar por setor"
+          data-testid="vitrine-filtros-setor"
           className="grid w-full max-w-full min-w-0 grid-cols-2 gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-1.5 shadow-vitra sm:flex sm:flex-wrap lg:w-auto"
         >
           {(
             [
-              { id: 'todas', label: 'Todos' },
-              { id: 'forno', label: 'Panificação / Cesto' },
-              { id: 'salgados', label: 'Estufa Quente' },
-              { id: 'confeitaria', label: 'Confeitaria / Vitrine Fria' },
-              { id: 'bebidas', label: 'Geladeira / Bebidas' },
-            ] as const
-          ).map((cat, idx) => (
+              { id: 'todas' as const, label: 'Todos' },
+              ...CATALOGO_SETORES_VITRINE.map((setor) => ({
+                id: setor.id,
+                label: setor.rotuloFiltro,
+              })),
+            ]
+          ).map((cat) => (
             <button
               key={cat.id}
               type="button"
               role="tab"
+              data-testid={`filtro-setor-${cat.id}`}
               aria-selected={filtroCategoria === cat.id}
               onClick={() => setFiltroCategoria(cat.id)}
               className={`flex min-h-[44px] min-w-0 items-center justify-center rounded-lg px-2.5 py-1.5 text-center text-xs font-semibold leading-tight break-words transition-colors sm:flex-1 sm:whitespace-nowrap sm:px-3 lg:flex-initial ${
-                idx === 0 ? 'col-span-2 sm:col-span-1' : ''
-              } ${
                 filtroCategoria === cat.id
                   ? 'bg-[#C86D51] text-[#FAF4EC]'
                   : 'text-[#6E584C] hover:text-[#2C1E18]'
