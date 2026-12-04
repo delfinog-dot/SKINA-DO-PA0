@@ -49,12 +49,20 @@ import type {
 } from '../services/vitraService.ts';
 import {
   aplicarContagemDigitadaEmLista,
+  aplicarContagemLoteEmProdutos,
+  aplicarMarcadorAjusteAvulsoEmTimestamp,
   aplicarMarcadorTurnoEmTimestamp,
   aplicarReposicaoEmLista,
   calcularQuantidadeSugeridaReposicao,
   classificarStatusVitrine,
+  decodificarCodigoPdvParaExibicao,
+  deveSincronizarSaldoAoVivoNaContagem,
+  diagnosticarErroSupabase,
+  executarEmLotesConcorrentes,
   gerarTextoListaWhatsApp,
   LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+  mapearCategoriaDbParaUi,
+  mapearCategoriaUiParaDb,
   MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
   MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
   MENSAGEM_LIMITE_MAXIMO_REPOSICAO,
@@ -63,6 +71,7 @@ import {
   normalizarConfiguracaoBandejaProduto,
   obterAlertasReposicao,
   obterOrigemPadraoPorSetor,
+  obterSaldoAnteriorHistoricoProduto,
   permiteBandejaProducaoPaes,
   reconciliarItemInventario,
   removerProdutoDeLista,
@@ -89,6 +98,10 @@ import type { StatusPermissaoNotificacao } from '../utils/alertsAudio.ts';
 
 const STORAGE_AUDIO_KEY = 'vitra_skina_som_alertas_v5';
 const STORAGE_TURNOS_CONFERENCIAS_KEY = 'vitra_skina_turnos_conferencias_v1';
+const STORAGE_COLD_START_CACHE_KEY = 'vitra_skina_cold_start_v1';
+const LIMITE_CONCORRENCIA_CONTAGEM_LOTE = 5;
+const TTL_PODAR_ALERTA_MS = 12_000;
+const LIMITE_CHAVES_MAPA_ALERTAS = 100;
 export const MENSAGEM_SEM_CONEXAO =
   'Sem conexão com a internet — as alterações não foram sincronizadas';
 
@@ -151,6 +164,10 @@ interface BakeryContextValue {
   modalNotificacaoBloqueadaAberto: boolean;
 
   // Sessão real Supabase Auth
+  autenticarComCredenciais: (
+    email: string,
+    senha: string
+  ) => Promise<ResultadoOperacaoVitrine>;
   definirSessaoAutenticada: (
     usuarioDb: UsuarioRow,
     email?: string
@@ -228,71 +245,6 @@ function mapearUsuarioDbParaPerfil(
   };
 }
 
-function mapearCategoriaDbParaUi(
-  categoria: CategoriaProdutoDb,
-  origem?: OrigemProdutoDb,
-  nome?: string,
-  codigoReferencia?: string,
-  categoriaLocalSalva?: CategoriaProdutoVitrine
-): CategoriaProdutoVitrine {
-  switch (categoria) {
-    case 'panificacao':
-      return 'forno';
-    case 'salgados_terceirizados':
-      return 'salgados';
-    case 'bolos_confeitaria':
-      return 'confeitaria';
-    case 'bebidas':
-      return 'bebidas';
-    default: {
-      if (
-        categoriaLocalSalva === 'tapioca_lanches' ||
-        categoriaLocalSalva === 'frios' ||
-        categoriaLocalSalva === 'subprodutos'
-      ) {
-        return categoriaLocalSalva;
-      }
-      if (origem === 'revenda') {
-        return 'frios';
-      }
-      const cod = (codigoReferencia ?? '').trim().toUpperCase();
-      const nomeLimpo = (nome ?? '')
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '');
-      if (
-        cod.startsWith('LAN-') ||
-        nomeLimpo.includes('tapioca') ||
-        nomeLimpo.includes('misto') ||
-        nomeLimpo.includes('lanche') ||
-        nomeLimpo.includes('sanduiche') ||
-        nomeLimpo.includes('bauru') ||
-        nomeLimpo.includes('hamburguer')
-      ) {
-        return 'tapioca_lanches';
-      }
-      return 'subprodutos';
-    }
-  }
-}
-
-function mapearCategoriaUiParaDb(
-  categoria: CategoriaProdutoVitrine
-): CategoriaProdutoDb {
-  switch (categoria) {
-    case 'forno':
-      return 'panificacao';
-    case 'salgados':
-      return 'salgados_terceirizados';
-    case 'confeitaria':
-      return 'bolos_confeitaria';
-    case 'bebidas':
-      return 'bebidas';
-    default:
-      return 'outros';
-  }
-}
-
 function mapearUnidadeDbParaUi(unidade: UnidadeControleDb): UnidadeVitrine {
   if (unidade === 'bandeja') return 'bdj';
   return 'un';
@@ -324,6 +276,8 @@ function escolherIconePorProduto(
   if (categoria === 'salgados_terceirizados') return 'coxinha';
   if (categoria === 'bolos_confeitaria') return 'bolo';
   if (categoria === 'bebidas') return 'suco';
+  if (categoria === 'tapioca_lanches') return 'misto';
+  if (categoria === 'frios') return 'queijo';
   if (categoria === 'outros') return 'torrada';
   return 'pao_frances';
 }
@@ -354,7 +308,7 @@ function mapearCombinadoBancoParaProdutoUi(
 
   return {
     id: item.produto.id,
-    codigoPdv: item.produto.codigo_referencia,
+    codigoPdv: decodificarCodigoPdvParaExibicao(item.produto.codigo_referencia),
     codigoBarras: '',
     nome: item.produto.nome,
     apelidos: [item.produto.nome.toLowerCase()],
@@ -449,6 +403,79 @@ function persistirReferenciasTurnoSalvas(
   }
 }
 
+interface SnapshotColdStartOffline {
+  authUserId: string;
+  perfil: PerfilUsuario;
+  produtos: ProdutoSkina[];
+  ultimasConferencias: HistoricoConferenciaVitrine[];
+  salvoEm: string;
+}
+
+function carregarSnapshotColdStartOffline(
+  authUserId: string
+): SnapshotColdStartOffline | null {
+  try {
+    const bruto = localStorage.getItem(STORAGE_COLD_START_CACHE_KEY);
+    if (!bruto) return null;
+    const parsed: unknown = JSON.parse(bruto);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const snap = parsed as SnapshotColdStartOffline;
+    if (
+      snap.authUserId !== authUserId ||
+      !snap.perfil ||
+      typeof snap.perfil.id !== 'string' ||
+      !Array.isArray(snap.produtos)
+    ) {
+      return null;
+    }
+    return {
+      ...snap,
+      ultimasConferencias: Array.isArray(snap.ultimasConferencias)
+        ? snap.ultimasConferencias
+        : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function persistirSnapshotColdStartOffline(
+  snap: SnapshotColdStartOffline
+): void {
+  try {
+    localStorage.setItem(
+      STORAGE_COLD_START_CACHE_KEY,
+      JSON.stringify({
+        ...snap,
+        ultimasConferencias: snap.ultimasConferencias.slice(0, 80),
+      })
+    );
+  } catch {
+    // ignora erro de quota em modo privado
+  }
+}
+
+function limparSnapshotColdStartOffline(): void {
+  try {
+    localStorage.removeItem(STORAGE_COLD_START_CACHE_KEY);
+  } catch {
+    // ignora erro em modo privado
+  }
+}
+
+function podarMapaTimestampsAntigos(
+  mapa: Map<string, number>,
+  agora: number,
+  ttlMs: number = TTL_PODAR_ALERTA_MS
+): void {
+  if (mapa.size < LIMITE_CHAVES_MAPA_ALERTAS) return;
+  for (const [chave, ts] of mapa.entries()) {
+    if (agora - ts > ttlMs) {
+      mapa.delete(chave);
+    }
+  }
+}
+
 export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const [estado, setEstado] = useState<EstadoVitra>(() => ({
     produtos: [],
@@ -489,10 +516,20 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const perfilRef = useRef<PerfilUsuario | null>(perfilAtivo);
   perfilRef.current = perfilAtivo;
 
+  const ultimasConferenciasRef = useRef<HistoricoConferenciaVitrine[]>(
+    ultimasConferencias
+  );
+  ultimasConferenciasRef.current = ultimasConferencias;
+
   const syncSeqRef = useRef<number>(0);
   const ultimaSeqAplicadaRef = useRef<number>(0);
   const syncDebounceTimerRef = useRef<number | null>(null);
   const authUserIdSincronizadoRef = useRef<string | null>(null);
+  const authUserIdEmCarregamentoRef = useRef<string | null>(null);
+  const promiseTransicaoSessaoRef = useRef<Promise<UsuarioRow | null> | null>(
+    null
+  );
+  const loginManualEmCursoRef = useRef<boolean>(false);
   const referenciasTurnoRef = useRef<ReferenciaTurnoConferencia[]>(
     carregarReferenciasTurnoSalvas()
   );
@@ -523,7 +560,9 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   >(new Map());
 
   const registrarAlertaLocalRecente = useCallback((chave: string) => {
-    alertasLocaisRecentesRef.current.set(chave, Date.now());
+    const agora = Date.now();
+    podarMapaTimestampsAntigos(alertasLocaisRecentesRef.current, agora);
+    alertasLocaisRecentesRef.current.set(chave, agora);
   }, []);
 
   const foiAlertaGeradoLocalmente = useCallback((chave: string): boolean => {
@@ -539,6 +578,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const podeDispararNotificacaoRemota = useCallback(
     (chave: string): boolean => {
       const agora = Date.now();
+      podarMapaTimestampsAntigos(alertasRemotosRecentesRef.current, agora);
       const ultimo = alertasRemotosRecentesRef.current.get(chave);
       if (ultimo && agora - ultimo < 3000) {
         return false;
@@ -642,23 +682,71 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       if (estadoRef.current.somAlertasAtivo) {
         tocarAvisoSonoroDiscreto();
       }
-      if (
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        Notification.permission === 'granted'
-      ) {
-        try {
-          new Notification(titulo, {
-            body,
-            tag: `vitra-alerta-${item.id}`,
-          });
-        } catch {
-          dispararNotificacaoNativa(titulo, body, `vitra-alerta-${item.id}`);
-        }
+      if (obterStatusNotificacao() === 'granted') {
+        dispararNotificacaoNativa(titulo, body, `vitra-alerta-${item.id}`);
       }
     },
     [notificar]
   );
+
+  const revalidarSessaoEAcessoUsuario = useCallback(async () => {
+    if (!supabaseConfigurado || !supabase) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.user) {
+        limparSnapshotColdStartOffline();
+        setPerfilAtivo(null);
+        authUserIdSincronizadoRef.current = null;
+        perfilRef.current = null;
+        notificar(
+          'alerta',
+          'Sua sessão expirou. Faça login novamente para continuar.'
+        );
+        return;
+      }
+
+      const usuarioDb = await obterPerfilAutenticado(session.user.id);
+      if (!usuarioDb || !usuarioDb.ativo) {
+        limparSnapshotColdStartOffline();
+        authUserIdSincronizadoRef.current = null;
+        perfilRef.current = null;
+        setPerfilAtivo(null);
+        setUltimasConferencias([]);
+        setEstado((prev) => ({
+          ...prev,
+          produtos: [],
+          movimentacoes: [],
+          inventarios: [],
+        }));
+        await supabase.auth.signOut().catch(() => undefined);
+        notificar(
+          'erro',
+          'Seu acesso foi desativado pela Gestão. Faça login com uma conta ativa.'
+        );
+        return;
+      }
+
+      if (
+        perfilRef.current &&
+        (perfilRef.current.papel !== usuarioDb.papel ||
+          perfilRef.current.nome !== usuarioDb.nome)
+      ) {
+        const atualizado = mapearUsuarioDbParaPerfil(
+          usuarioDb,
+          session.user.email
+        );
+        perfilRef.current = atualizado;
+        setPerfilAtivo(atualizado);
+      }
+    } catch {
+      // Silencioso em oscilação de rede durante revalidação
+    }
+  }, [notificar]);
 
   const sincronizarVitrineDoBanco = useCallback(
     async (mostrarLoader: boolean = false) => {
@@ -678,7 +766,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       try {
         const [listaCombinada, historicoConferencias] = await Promise.all([
           carregarVitrineCompleta(),
-          carregarUltimasConferenciasNoBanco(150),
+          carregarUltimasConferenciasNoBanco(400, { maxPaginas: 8 }),
         ]);
         if (seq < ultimaSeqAplicadaRef.current) {
           return;
@@ -704,24 +792,41 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         }));
         setUltimasConferencias(historicoComTurnos);
         setFalhaRedePendente(false);
+
+        if (perfilRef.current?.authUserId) {
+          persistirSnapshotColdStartOffline({
+            authUserId: perfilRef.current.authUserId,
+            perfil: perfilRef.current,
+            produtos: produtosMapeados,
+            ultimasConferencias: historicoComTurnos,
+            salvoEm: new Date().toISOString(),
+          });
+        }
+
+        // Se a leitura retornou 0 produtos de repente, confere se a conta continua ativa (RLS filtra tudo quando inativo)
+        if (produtosMapeados.length === 0 && perfilRef.current) {
+          void revalidarSessaoEAcessoUsuario();
+        }
       } catch (err) {
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
         } else {
-          notificar(
-            'erro',
-            err instanceof Error
-              ? err.message
-              : 'Não foi possível carregar os itens da vitrine.'
+          const diag = diagnosticarErroSupabase(
+            err,
+            'Não foi possível carregar os itens da vitrine'
           );
+          notificar('erro', diag.mensagemAmigavel);
+          if (diag.sessaoOuPermissaoInvalida) {
+            void revalidarSessaoEAcessoUsuario();
+          }
         }
       } finally {
-        if (mostrarLoader) {
+        if (mostrarLoader && seq === syncSeqRef.current) {
           setCarregandoVitrine(false);
         }
       }
     },
-    [notificar]
+    [notificar, revalidarSessaoEAcessoUsuario]
   );
 
   const agendarSincronizacaoTempoReal = useCallback(() => {
@@ -777,6 +882,191 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     };
   }, [sincronizarVitrineDoBanco]);
 
+  const limparEstadoSessaoLocal = useCallback(
+    (limparCategoriasLocais: boolean = false) => {
+      if (syncDebounceTimerRef.current !== null) {
+        window.clearTimeout(syncDebounceTimerRef.current);
+        syncDebounceTimerRef.current = null;
+      }
+      const seqInvalida = ++syncSeqRef.current;
+      ultimaSeqAplicadaRef.current = seqInvalida;
+      authUserIdSincronizadoRef.current = null;
+      authUserIdEmCarregamentoRef.current = null;
+      promiseTransicaoSessaoRef.current = null;
+      perfilRef.current = null;
+      saldosTempoRealRecentesRef.current.clear();
+      alertasLocaisRecentesRef.current.clear();
+      alertasRemotosRecentesRef.current.clear();
+      produtosOcupadosSyncRef.current.clear();
+      if (limparCategoriasLocais) {
+        categoriasLocaisPorProdutoRef.current.clear();
+      }
+      setCarregandoVitrine(false);
+      setProdutosEmOperacao({});
+      setPerfilAtivo(null);
+      setAbaAtiva('vitrine');
+      setUltimasConferencias([]);
+      setEstado((prev) => ({
+        ...prev,
+        produtos: [],
+        movimentacoes: [],
+        inventarios: [],
+      }));
+    },
+    []
+  );
+
+  /**
+   * Centraliza e deduplica o carregamento de sessão autenticada (boot, onAuthStateChange e login manual)
+   * para um mesmo authUserId, evitando queries duplicadas e tratando usuário inativo sem corridas.
+   */
+  const carregarOuDeduplicarSessaoUsuario = useCallback(
+    async (
+      authUserId: string,
+      email?: string,
+      opcoes?: { emitirBoasVindas?: boolean; perfilPreValidado?: UsuarioRow }
+    ): Promise<UsuarioRow | null> => {
+      if (!supabase) return null;
+
+      if (
+        authUserIdSincronizadoRef.current === authUserId &&
+        perfilRef.current
+      ) {
+        if (opcoes?.emitirBoasVindas) {
+          notificar(
+            'sucesso',
+            `Skina do Pão · Bem-vindo(a), ${perfilRef.current.nome}.`
+          );
+        }
+        return {
+          id: perfilRef.current.id,
+          auth_user_id: perfilRef.current.authUserId,
+          nome: perfilRef.current.nome,
+          papel: perfilRef.current.papel,
+          ativo: true,
+          criado_em: '',
+        };
+      }
+
+      if (
+        authUserIdEmCarregamentoRef.current === authUserId &&
+        promiseTransicaoSessaoRef.current
+      ) {
+        const resultadoEmVoo = await promiseTransicaoSessaoRef.current;
+        if (resultadoEmVoo && opcoes?.emitirBoasVindas && perfilRef.current) {
+          notificar(
+            'sucesso',
+            `Skina do Pão · Bem-vindo(a), ${perfilRef.current.nome}.`
+          );
+        }
+        return resultadoEmVoo;
+      }
+
+      authUserIdEmCarregamentoRef.current = authUserId;
+      if (syncDebounceTimerRef.current !== null) {
+        window.clearTimeout(syncDebounceTimerRef.current);
+        syncDebounceTimerRef.current = null;
+      }
+      const seqBase = ++syncSeqRef.current;
+      ultimaSeqAplicadaRef.current = seqBase;
+
+      saldosTempoRealRecentesRef.current.clear();
+      alertasLocaisRecentesRef.current.clear();
+      alertasRemotosRecentesRef.current.clear();
+      produtosOcupadosSyncRef.current.clear();
+      setProdutosEmOperacao({});
+      setUltimasConferencias([]);
+      setEstado((prev) => ({
+        ...prev,
+        produtos: [],
+        movimentacoes: [],
+        inventarios: [],
+      }));
+      setCarregandoVitrine(true);
+
+      const tarefa = (async (): Promise<UsuarioRow | null> => {
+        try {
+          const usuarioDb =
+            opcoes?.perfilPreValidado ??
+            (await obterPerfilAutenticado(authUserId));
+
+          if (authUserIdEmCarregamentoRef.current !== authUserId) {
+            return null;
+          }
+
+          if (!usuarioDb || !usuarioDb.ativo) {
+            limparEstadoSessaoLocal(false);
+            await supabase.auth.signOut().catch(() => undefined);
+            return null;
+          }
+
+          const novoPerfil = mapearUsuarioDbParaPerfil(usuarioDb, email);
+          authUserIdSincronizadoRef.current = authUserId;
+          perfilRef.current = novoPerfil;
+          setPerfilAtivo(novoPerfil);
+          setAbaAtiva('vitrine');
+
+          await sincronizarVitrineDoBanco(true);
+          return usuarioDb;
+        } catch (err) {
+          if (
+            ehErroDeRede(err) &&
+            authUserIdEmCarregamentoRef.current === authUserId
+          ) {
+            setFalhaRedePendente(true);
+            const cacheOffline = carregarSnapshotColdStartOffline(authUserId);
+            if (cacheOffline) {
+              authUserIdSincronizadoRef.current = authUserId;
+              perfilRef.current = cacheOffline.perfil;
+              setPerfilAtivo(cacheOffline.perfil);
+              setAbaAtiva('vitrine');
+              setUltimasConferencias(cacheOffline.ultimasConferencias);
+              setEstado((prev) => ({
+                ...prev,
+                produtos: cacheOffline.produtos,
+              }));
+              setCarregandoVitrine(false);
+              return {
+                id: cacheOffline.perfil.id,
+                auth_user_id: cacheOffline.perfil.authUserId,
+                nome: cacheOffline.perfil.nome,
+                papel: cacheOffline.perfil.papel,
+                ativo: true,
+                criado_em: '',
+              };
+            }
+          }
+          if (authUserIdEmCarregamentoRef.current === authUserId) {
+            authUserIdEmCarregamentoRef.current = null;
+            authUserIdSincronizadoRef.current = null;
+            perfilRef.current = null;
+            setCarregandoVitrine(false);
+            setPerfilAtivo(null);
+          }
+          throw err;
+        } finally {
+          if (authUserIdEmCarregamentoRef.current === authUserId) {
+            authUserIdEmCarregamentoRef.current = null;
+            promiseTransicaoSessaoRef.current = null;
+          }
+        }
+      })();
+
+      promiseTransicaoSessaoRef.current = tarefa;
+      const resultado = await tarefa;
+
+      if (resultado && opcoes?.emitirBoasVindas && perfilRef.current) {
+        notificar(
+          'sucesso',
+          `Skina do Pão · Bem-vindo(a), ${perfilRef.current.nome}.`
+        );
+      }
+
+      return resultado;
+    },
+    [limparEstadoSessaoLocal, sincronizarVitrineDoBanco, notificar]
+  );
+
   // Gerenciamento da sessão real via getSession() e onAuthStateChange()
   useEffect(() => {
     if (!supabaseConfigurado || !supabase) {
@@ -787,27 +1077,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     let cancelado = false;
     const client = supabase;
 
-    const carregarSessaoUsuario = async (
-      authUserId: string,
-      email?: string
-    ) => {
-      const usuarioDb = await obterPerfilAutenticado(authUserId);
-      if (cancelado) return;
-
-      if (usuarioDb && usuarioDb.ativo) {
-        const perfil = mapearUsuarioDbParaPerfil(usuarioDb, email);
-        authUserIdSincronizadoRef.current = authUserId;
-        perfilRef.current = perfil;
-        setPerfilAtivo(perfil);
-        await sincronizarVitrineDoBanco(true);
-      } else {
-        authUserIdSincronizadoRef.current = null;
-        perfilRef.current = null;
-        await client.auth.signOut();
-        setPerfilAtivo(null);
-      }
-    };
-
     void (async () => {
       try {
         const {
@@ -816,8 +1085,11 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
 
         if (cancelado) return;
 
-        if (session?.user) {
-          await carregarSessaoUsuario(session.user.id, session.user.email);
+        if (session?.user && !loginManualEmCursoRef.current) {
+          await carregarOuDeduplicarSessaoUsuario(
+            session.user.id,
+            session.user.email
+          );
         }
       } catch (err) {
         if (!cancelado) {
@@ -837,68 +1109,37 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       data: { subscription },
     } = client.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
-        if (syncDebounceTimerRef.current !== null) {
-          window.clearTimeout(syncDebounceTimerRef.current);
-          syncDebounceTimerRef.current = null;
+        if (!loginManualEmCursoRef.current) {
+          limparEstadoSessaoLocal(false);
         }
-        const seqInvalida = ++syncSeqRef.current;
-        ultimaSeqAplicadaRef.current = seqInvalida;
-        authUserIdSincronizadoRef.current = null;
-        perfilRef.current = null;
-        setCarregandoVitrine(false);
-        setPerfilAtivo(null);
-        setAbaAtiva('vitrine');
-        setUltimasConferencias([]);
-        setEstado((prev) => ({
-          ...prev,
-          produtos: [],
-          movimentacoes: [],
-          inventarios: [],
-        }));
         return;
       }
 
       if (
-        (event === 'SIGNED_IN' ||
+        (event === 'INITIAL_SESSION' ||
+          event === 'SIGNED_IN' ||
           event === 'TOKEN_REFRESHED' ||
           event === 'USER_UPDATED') &&
-        session?.user &&
-        authUserIdSincronizadoRef.current !== session.user.id
+        session?.user
       ) {
-        authUserIdSincronizadoRef.current = session.user.id;
-        setCarregandoVitrine(true);
-        setUltimasConferencias([]);
-        setEstado((prev) => ({
-          ...prev,
-          produtos: [],
-          movimentacoes: [],
-          inventarios: [],
-        }));
+        if (loginManualEmCursoRef.current) {
+          return;
+        }
+        if (
+          authUserIdSincronizadoRef.current === session.user.id ||
+          authUserIdEmCarregamentoRef.current === session.user.id
+        ) {
+          return;
+        }
 
-        void obterPerfilAutenticado(session.user.id)
-          .then((usuarioDb) => {
-            if (cancelado) return;
-            if (!usuarioDb || !usuarioDb.ativo) {
-              authUserIdSincronizadoRef.current = null;
-              perfilRef.current = null;
-              setCarregandoVitrine(false);
-              setPerfilAtivo(null);
-              return;
-            }
-            const novoPerfil = mapearUsuarioDbParaPerfil(
-              usuarioDb,
-              session.user.email
-            );
-            perfilRef.current = novoPerfil;
-            setPerfilAtivo(novoPerfil);
-            void sincronizarVitrineDoBanco(true);
-          })
-          .catch(() => {
-            if (!cancelado) {
-              authUserIdSincronizadoRef.current = null;
-              setCarregandoVitrine(false);
-            }
-          });
+        void carregarOuDeduplicarSessaoUsuario(
+          session.user.id,
+          session.user.email
+        ).catch((err) => {
+          if (!cancelado && ehErroDeRede(err)) {
+            setFalhaRedePendente(true);
+          }
+        });
       }
     });
 
@@ -906,7 +1147,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       cancelado = true;
       subscription.unsubscribe();
     };
-  }, [sincronizarVitrineDoBanco]);
+  }, [carregarOuDeduplicarSessaoUsuario, limparEstadoSessaoLocal]);
 
   // Assinatura Realtime (Postgres Changes + Broadcast) em estoque_vitrine, alertas_reposicao e produtos
   const perfilAtivoId = perfilAtivo?.id ?? null;
@@ -1170,68 +1411,83 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
 
   const definirSessaoAutenticada = useCallback(
     async (usuarioDb: UsuarioRow, email?: string) => {
-      if (syncDebounceTimerRef.current !== null) {
-        window.clearTimeout(syncDebounceTimerRef.current);
-        syncDebounceTimerRef.current = null;
-      }
-      const seqBase = ++syncSeqRef.current;
-      ultimaSeqAplicadaRef.current = seqBase;
-
-      const perfil = mapearUsuarioDbParaPerfil(usuarioDb, email);
-      authUserIdSincronizadoRef.current = usuarioDb.auth_user_id;
-      perfilRef.current = perfil;
-      saldosTempoRealRecentesRef.current.clear();
-      alertasLocaisRecentesRef.current.clear();
-      alertasRemotosRecentesRef.current.clear();
-      produtosOcupadosSyncRef.current.clear();
-      setProdutosEmOperacao({});
-      setUltimasConferencias([]);
-      setEstado((prev) => ({
-        ...prev,
-        produtos: [],
-        movimentacoes: [],
-        inventarios: [],
-      }));
-      setCarregandoVitrine(true);
-      setPerfilAtivo(perfil);
-      setAbaAtiva('vitrine');
-      await sincronizarVitrineDoBanco(true);
-      notificar('sucesso', `Skina do Pão · Bem-vindo(a), ${perfil.nome}.`);
+      const authId = usuarioDb.auth_user_id ?? usuarioDb.id;
+      await carregarOuDeduplicarSessaoUsuario(authId, email, {
+        emitirBoasVindas: true,
+        perfilPreValidado: usuarioDb,
+      });
     },
-    [sincronizarVitrineDoBanco, notificar]
+    [carregarOuDeduplicarSessaoUsuario]
+  );
+
+  const autenticarComCredenciais = useCallback(
+    async (
+      email: string,
+      senha: string
+    ): Promise<ResultadoOperacaoVitrine> => {
+      if (!supabaseConfigurado || !supabase) {
+        return {
+          ok: false,
+          erro: 'Configuração ausente: defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no arquivo .env.local e reinicie o servidor.',
+        };
+      }
+
+      loginManualEmCursoRef.current = true;
+      try {
+        const { data, error: authError } =
+          await supabase.auth.signInWithPassword({
+            email: email.trim().toLowerCase(),
+            password: senha,
+          });
+
+        if (authError || !data.user) {
+          return {
+            ok: false,
+            erro: authError?.message ?? 'Falha na autenticação com o Supabase.',
+          };
+        }
+
+        const perfilUsuario = await obterPerfilAutenticado(data.user.id);
+        if (!perfilUsuario || !perfilUsuario.ativo) {
+          limparEstadoSessaoLocal(false);
+          await supabase.auth.signOut().catch(() => undefined);
+          return {
+            ok: false,
+            erro: 'Sua conta foi autenticada, mas não está vinculada ou ativa em public.usuarios. Solicite a ativação do acesso à gestão.',
+          };
+        }
+
+        await carregarOuDeduplicarSessaoUsuario(data.user.id, data.user.email, {
+          emitirBoasVindas: true,
+          perfilPreValidado: perfilUsuario,
+        });
+        return { ok: true };
+      } catch (err) {
+        limparEstadoSessaoLocal(false);
+        await supabase.auth.signOut().catch(() => undefined);
+        return {
+          ok: false,
+          erro:
+            err instanceof Error
+              ? err.message
+              : 'Erro inesperado ao validar o acesso na vitrine.',
+        };
+      } finally {
+        loginManualEmCursoRef.current = false;
+      }
+    },
+    [carregarOuDeduplicarSessaoUsuario, limparEstadoSessaoLocal]
   );
 
   const logout = useCallback(async () => {
-    if (syncDebounceTimerRef.current !== null) {
-      window.clearTimeout(syncDebounceTimerRef.current);
-      syncDebounceTimerRef.current = null;
-    }
-    const seqInvalida = ++syncSeqRef.current;
-    ultimaSeqAplicadaRef.current = seqInvalida;
-    authUserIdSincronizadoRef.current = null;
-    perfilRef.current = null;
-    saldosTempoRealRecentesRef.current.clear();
-    alertasLocaisRecentesRef.current.clear();
-    alertasRemotosRecentesRef.current.clear();
-    produtosOcupadosSyncRef.current.clear();
-    categoriasLocaisPorProdutoRef.current.clear();
-    setCarregandoVitrine(false);
+    limparSnapshotColdStartOffline();
     setToast(null);
     setAlertaTempoRealDestaqueId(null);
-    setProdutosEmOperacao({});
-    setPerfilAtivo(null);
-    setAbaAtiva('vitrine');
-    setUltimasConferencias([]);
-    setEstado((prev) => ({
-      ...prev,
-      produtos: [],
-      movimentacoes: [],
-      inventarios: [],
-    }));
+    limparEstadoSessaoLocal(true);
     if (supabase) {
       await supabase.auth.signOut().catch(() => undefined);
     }
-  }, []);
+  }, [limparEstadoSessaoLocal]);
 
   const abasPermitidas = useMemo<AbaSistema[]>(() => {
     if (!perfilAtivo) return ['vitrine'];
@@ -1342,12 +1598,17 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         registrarAlertaLocalRecente(prod.id);
       }
       try {
+        const criadoEmAvulsoIso = aplicarMarcadorAjusteAvulsoEmTimestamp(
+          new Date().toISOString()
+        );
         await registrarContagemDigitadaNoBanco({
           produtoId: prod.id,
           usuarioId: perfilAtivo.id,
           quantidadeDigitada: qtdLimpa,
           saldoAnterior,
           estoqueMinimo: prod.estoqueMinimo,
+          criadoEm: criadoEmAvulsoIso,
+          atualizarSaldoAoVivo: true,
         });
 
         void notificarMudancaVitrineBroadcast({
@@ -1417,12 +1678,15 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           setFalhaRedePendente(true);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Falha ao salvar contagem no Supabase.';
-        notificar('erro', msg);
-        return { ok: false, erro: msg };
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Falha ao salvar contagem no Supabase'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        notificar('erro', diag.mensagemAmigavel);
+        return { ok: false, erro: diag.mensagemAmigavel };
       } finally {
         marcarProdutoOcupado(produtoId, false);
       }
@@ -1435,6 +1699,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       agendarSincronizacaoTempoReal,
       notificarAlertaProduto,
       notificar,
+      revalidarSessaoEAcessoUsuario,
     ]
   );
 
@@ -1488,11 +1753,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, erro: validacaoEstoque.erro };
       }
 
-      const codigoParaBanco =
-        params.codigoPdv.trim() ||
-        (params.categoria === 'tapioca_lanches'
-          ? `LAN-${Date.now().toString(36).toUpperCase()}`
-          : '');
+      const codigoParaBanco = params.codigoPdv.trim();
 
       const origemFinal: OrigemProdutoDb =
         params.categoria === 'salgados'
@@ -1582,11 +1843,14 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           setFalhaRedePendente(true);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Erro ao cadastrar produto na vitrine.';
-        return { ok: false, erro: msg };
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Erro ao cadastrar produto na vitrine'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        return { ok: false, erro: diag.mensagemAmigavel };
       }
     },
     [
@@ -1596,6 +1860,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       agendarSincronizacaoTempoReal,
       notificarAlertaProduto,
       notificar,
+      revalidarSessaoEAcessoUsuario,
     ]
   );
 
@@ -1719,11 +1984,14 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           setFalhaRedePendente(true);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Erro ao atualizar produto na vitrine.';
-        return { ok: false, erro: msg };
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Erro ao atualizar produto na vitrine'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        return { ok: false, erro: diag.mensagemAmigavel };
       } finally {
         marcarProdutoOcupado(produtoId, false);
       }
@@ -1734,6 +2002,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       marcarProdutoOcupado,
       agendarSincronizacaoTempoReal,
       notificar,
+      revalidarSessaoEAcessoUsuario,
     ]
   );
 
@@ -1790,12 +2059,15 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           setFalhaRedePendente(true);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Erro ao remover produto da vitrine.';
-        notificar('erro', msg);
-        return { ok: false, erro: msg };
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Erro ao remover produto da vitrine'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        notificar('erro', diag.mensagemAmigavel);
+        return { ok: false, erro: diag.mensagemAmigavel };
       } finally {
         marcarProdutoOcupado(produtoId, false);
       }
@@ -1806,6 +2078,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       marcarProdutoOcupado,
       agendarSincronizacaoTempoReal,
       notificar,
+      revalidarSessaoEAcessoUsuario,
     ]
   );
 
@@ -1926,12 +2199,15 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           setFalhaRedePendente(true);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Falha ao gravar reposição no Supabase.';
-        notificar('erro', msg);
-        return { ok: false, erro: msg };
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Falha ao gravar reposição no Supabase'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        notificar('erro', diag.mensagemAmigavel);
+        return { ok: false, erro: diag.mensagemAmigavel };
       } finally {
         marcarProdutoOcupado(produtoId, false);
       }
@@ -1943,6 +2219,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       marcarProdutoOcupado,
       agendarSincronizacaoTempoReal,
       notificar,
+      revalidarSessaoEAcessoUsuario,
     ]
   );
 
@@ -2031,12 +2308,15 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           setFalhaRedePendente(true);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Falha ao sinalizar alerta no Supabase.';
-        notificar('erro', msg);
-        return { ok: false, erro: msg };
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Falha ao sinalizar alerta no Supabase'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        notificar('erro', diag.mensagemAmigavel);
+        return { ok: false, erro: diag.mensagemAmigavel };
       } finally {
         marcarProdutoOcupado(produtoId, false);
       }
@@ -2049,6 +2329,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       agendarSincronizacaoTempoReal,
       notificarAlertaProduto,
       notificar,
+      revalidarSessaoEAcessoUsuario,
     ]
   );
 
@@ -2089,11 +2370,17 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const agoraRegistro = new Date();
       const dataContagemIso = normalizarDataReferenciaIso(
-        params.dataReferencia
+        params.dataReferencia,
+        agoraRegistro
+      );
+      const sincronizarSaldoAoVivo = deveSincronizarSaldoAoVivoNaContagem(
+        dataContagemIso,
+        agoraRegistro
       );
       const criadoEmContagemIso = aplicarMarcadorTurnoEmTimestamp(
-        comporTimestampDataContagemLocal(dataContagemIso, new Date()),
+        comporTimestampDataContagemLocal(dataContagemIso, agoraRegistro),
         params.turno
       );
       const itensReconciliados = atual.produtos.map((p) => {
@@ -2101,31 +2388,48 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           params.contagensPorProduto[p.id] !== undefined
             ? Math.max(0, Math.round(params.contagensPorProduto[p.id]))
             : p.quantidadeAtual;
-        return reconciliarItemInventario(p, fisico);
+        const saldoBaseProduto = sincronizarSaldoAoVivo
+          ? p.quantidadeAtual
+          : obterSaldoAnteriorHistoricoProduto(
+              ultimasConferenciasRef.current,
+              p.id,
+              criadoEmContagemIso
+            ) ?? fisico;
+        return reconciliarItemInventario(
+          sincronizarSaldoAoVivo
+            ? p
+            : { ...p, quantidadeAtual: saldoBaseProduto },
+          fisico
+        );
       });
 
       setSalvandoContagemLote(true);
-      for (const rec of itensReconciliados) {
-        const prod = atual.produtos.find((p) => p.id === rec.produtoId);
-        if (prod && rec.contagemFisica <= prod.estoqueMinimo) {
-          registrarAlertaLocalRecente(prod.id);
+      if (sincronizarSaldoAoVivo) {
+        for (const rec of itensReconciliados) {
+          const prod = atual.produtos.find((p) => p.id === rec.produtoId);
+          if (prod && rec.contagemFisica <= prod.estoqueMinimo) {
+            registrarAlertaLocalRecente(prod.id);
+          }
         }
       }
       try {
-        const resultadosLote = await Promise.all(
-          itensReconciliados.map((rec) => {
+        const resultadosLote = await executarEmLotesConcorrentes(
+          itensReconciliados,
+          LIMITE_CONCORRENCIA_CONTAGEM_LOTE,
+          (rec) => {
             const prod = atual.produtos.find((p) => p.id === rec.produtoId);
             if (!prod) return Promise.resolve(null);
             return registrarContagemDigitadaNoBanco({
               produtoId: prod.id,
               usuarioId: perfilAtivo.id,
               quantidadeDigitada: rec.contagemFisica,
-              saldoAnterior: prod.quantidadeAtual,
+              saldoAnterior: rec.saldoEsperado,
               estoqueMinimo: prod.estoqueMinimo,
               dataReferencia: dataContagemIso,
               criadoEm: criadoEmContagemIso,
+              atualizarSaldoAoVivo: sincronizarSaldoAoVivo,
             });
-          })
+          }
         );
 
         setFalhaRedePendente(false);
@@ -2198,42 +2502,34 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           );
         });
 
-        for (const rec of itensReconciliados) {
-          saldosTempoRealRecentesRef.current.set(
-            rec.produtoId,
-            rec.contagemFisica
-          );
+        if (sincronizarSaldoAoVivo) {
+          for (const rec of itensReconciliados) {
+            saldosTempoRealRecentesRef.current.set(
+              rec.produtoId,
+              rec.contagemFisica
+            );
+          }
         }
 
         const agoraAtualizacaoIso = new Date().toISOString();
 
         setEstado((prev) => ({
           ...prev,
-          produtos: prev.produtos.map((p) => {
-            const rec = itensReconciliados.find((i) => i.produtoId === p.id);
-            if (!rec) return p;
-            const emAlerta = rec.contagemFisica <= p.estoqueMinimo;
-            return {
-              ...p,
-              quantidadeAtual: rec.contagemFisica,
-              solicitacaoReposicaoAberta: emAlerta,
-              nivelAlertaAberto: emAlerta
-                ? rec.contagemFisica === 0
-                  ? 'critico'
-                  : 'atencao'
-                : null,
-              atualizadoEm: agoraAtualizacaoIso,
-            };
-          }),
+          produtos: aplicarContagemLoteEmProdutos(
+            prev.produtos,
+            itensReconciliados,
+            dataContagemIso,
+            agoraAtualizacaoIso,
+            agoraRegistro
+          ),
           inventarios: [registro, ...prev.inventarios].slice(0, 30),
         }));
 
         agendarSincronizacaoTempoReal();
 
-        const rotuloDataSalva =
-          dataContagemIso === dataLocalIso()
-            ? `Hoje, ${formatarDataBr(dataContagemIso)}`
-            : formatarDataBr(dataContagemIso);
+        const rotuloDataSalva = sincronizarSaldoAoVivo
+          ? `Hoje, ${formatarDataBr(dataContagemIso)}`
+          : `${formatarDataBr(dataContagemIso)} · histórico salvo sem alterar saldo de hoje`;
 
         notificar(
           'sucesso',
@@ -2250,13 +2546,17 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           setFalhaRedePendente(true);
           return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Erro ao sincronizar conferência em lote com o Supabase.';
-        notificar('erro', msg);
-        void sincronizarVitrineDoBanco(false);
-        return { ok: false, erro: msg };
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Erro ao sincronizar conferência em lote com o Supabase'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        } else {
+          void sincronizarVitrineDoBanco(false);
+        }
+        notificar('erro', diag.mensagemAmigavel);
+        return { ok: false, erro: diag.mensagemAmigavel };
       } finally {
         setSalvandoContagemLote(false);
       }
@@ -2269,6 +2569,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       agendarSincronizacaoTempoReal,
       notificar,
       sincronizarVitrineDoBanco,
+      revalidarSessaoEAcessoUsuario,
     ]
   );
 
@@ -2428,6 +2729,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       toast,
       permissaoNotificacao,
       modalNotificacaoBloqueadaAberto,
+      autenticarComCredenciais,
       definirSessaoAutenticada,
       logout,
       selecionarAba,
@@ -2466,6 +2768,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       toast,
       permissaoNotificacao,
       modalNotificacaoBloqueadaAberto,
+      autenticarComCredenciais,
       definirSessaoAutenticada,
       logout,
       selecionarAba,

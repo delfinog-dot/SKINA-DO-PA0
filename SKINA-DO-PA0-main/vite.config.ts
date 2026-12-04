@@ -13,7 +13,12 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         injectRegister: 'auto',
         manifest: false,
-        includeAssets: ['manifest.webmanifest'],
+        includeAssets: [
+          'manifest.webmanifest',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'apple-touch-icon.png',
+        ],
         workbox: {
           skipWaiting: true,
           clientsClaim: true,

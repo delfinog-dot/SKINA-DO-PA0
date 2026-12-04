@@ -16,6 +16,8 @@ import type {
   UnidadeControleDb,
 } from '../types/database.ts';
 import {
+  comporTimestampDataContagemLocal,
+  dataEhRetroativa,
   dataLocalIso,
   diaLocalDeIso,
   formatarDataBr,
@@ -415,6 +417,248 @@ export const ROTULO_ORIGEM_PRODUTO: Record<OrigemProdutoDb, string> = {
   revenda: 'Revenda',
 };
 
+export const PREFIXO_CODIGO_SETOR_LEGADO: Partial<
+  Record<CategoriaProdutoVitrine, string>
+> = {
+  tapioca_lanches: 'LAN-',
+  frios: 'FRI-',
+  subprodutos: 'OUT-',
+};
+
+const REGEX_PREFIXO_SETOR_LEGADO = /^(?:LAN-|FRI-|OUT-)/i;
+
+/**
+ * Codifica de forma reversível o sub-setor no codigo_referencia apenas como fallback
+ * para bancos legados onde public.produtos.categoria ainda só aceita 'outros'.
+ */
+export function codificarCodigoReferenciaSetorLegado(
+  codigoPdv: string,
+  categoria: CategoriaProdutoVitrine,
+  sufixoGerado?: string
+): string {
+  const limpo = codigoPdv.trim().replace(REGEX_PREFIXO_SETOR_LEGADO, '');
+  const prefixo = PREFIXO_CODIGO_SETOR_LEGADO[categoria] ?? '';
+  if (limpo) {
+    return `${prefixo}${limpo}`;
+  }
+  const baseGerada =
+    sufixoGerado ?? `VIT-${Date.now().toString(36).toUpperCase()}`;
+  return prefixo ? `${prefixo}${baseGerada}` : baseGerada;
+}
+
+/**
+ * Remove prefixo interno de sub-setor ao exibir o código PDV na UI, a menos que seja código automático.
+ */
+export function decodificarCodigoPdvParaExibicao(
+  codigoReferencia?: string | null
+): string {
+  const bruto = (codigoReferencia ?? '').trim();
+  if (!bruto) return '';
+  const match = bruto.match(/^(LAN-|FRI-|OUT-)(.+)$/i);
+  if (!match) return bruto;
+  const resto = match[2] ?? '';
+  if (/^(?:VIT-|AUTO-)/i.test(resto)) {
+    return bruto;
+  }
+  return resto;
+}
+
+/**
+ * Mapeia categoria da UI para a coluna public.produtos.categoria (1:1 para os 7 setores).
+ */
+export function mapearCategoriaUiParaDb(
+  categoria: CategoriaProdutoVitrine
+): CategoriaProdutoDb {
+  switch (categoria) {
+    case 'forno':
+      return 'panificacao';
+    case 'salgados':
+      return 'salgados_terceirizados';
+    case 'confeitaria':
+      return 'bolos_confeitaria';
+    case 'bebidas':
+      return 'bebidas';
+    case 'tapioca_lanches':
+      return 'tapioca_lanches';
+    case 'frios':
+      return 'frios';
+    default:
+      return 'outros';
+  }
+}
+
+/**
+ * Mapeia public.produtos.categoria de volta para o setor da UI preservando 100% de
+ * fidelidade após reload, troca de perfil (Gestão <-> Balcão) ou sincronização em outro aparelho.
+ */
+export function mapearCategoriaDbParaUi(
+  categoria: CategoriaProdutoDb,
+  origem?: OrigemProdutoDb,
+  nome?: string,
+  codigoReferencia?: string,
+  categoriaLocalSalva?: CategoriaProdutoVitrine
+): CategoriaProdutoVitrine {
+  switch (categoria) {
+    case 'panificacao':
+      return 'forno';
+    case 'salgados_terceirizados':
+      return 'salgados';
+    case 'bolos_confeitaria':
+      return 'confeitaria';
+    case 'bebidas':
+      return 'bebidas';
+    case 'tapioca_lanches':
+      return 'tapioca_lanches';
+    case 'frios':
+      return 'frios';
+    default: {
+      const cod = (codigoReferencia ?? '').trim().toUpperCase();
+      if (cod.startsWith('LAN-')) return 'tapioca_lanches';
+      if (cod.startsWith('FRI-')) return 'frios';
+      if (cod.startsWith('OUT-')) return 'subprodutos';
+
+      if (
+        categoriaLocalSalva === 'tapioca_lanches' ||
+        categoriaLocalSalva === 'frios' ||
+        categoriaLocalSalva === 'subprodutos'
+      ) {
+        return categoriaLocalSalva;
+      }
+      if (origem === 'revenda') {
+        return 'frios';
+      }
+      const nomeLimpo = (nome ?? '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      if (
+        nomeLimpo.includes('tapioca') ||
+        nomeLimpo.includes('misto') ||
+        nomeLimpo.includes('lanche') ||
+        nomeLimpo.includes('sanduiche') ||
+        nomeLimpo.includes('bauru') ||
+        nomeLimpo.includes('hamburguer')
+      ) {
+        return 'tapioca_lanches';
+      }
+      return 'subprodutos';
+    }
+  }
+}
+
+/**
+ * Traduz códigos de erro HTTP/PostgREST/PostgreSQL (401, 403, 42501, PGRST301, 23505, etc.)
+ * em mensagens operacionais claras em português e indica se exige revalidação de sessão/perfil.
+ */
+export interface DiagnosticoErroSupabase {
+  mensagemAmigavel: string;
+  sessaoOuPermissaoInvalida: boolean;
+}
+
+export function diagnosticarErroSupabase(
+  erro: unknown,
+  contextoPadrao: string = 'Não foi possível concluir a operação no banco.'
+): DiagnosticoErroSupabase {
+  if (erro instanceof Error && 'sessaoOuPermissaoInvalida' in erro) {
+    return {
+      mensagemAmigavel: erro.message,
+      sessaoOuPermissaoInvalida: Boolean(
+        (erro as Error & { sessaoOuPermissaoInvalida?: boolean })
+          .sessaoOuPermissaoInvalida
+      ),
+    };
+  }
+
+  const obj =
+    typeof erro === 'object' && erro !== null
+      ? (erro as {
+          code?: string;
+          status?: number;
+          message?: string;
+          details?: string;
+        })
+      : null;
+
+  const codigo = String(obj?.code ?? '').toUpperCase();
+  const status = typeof obj?.status === 'number' ? obj.status : undefined;
+  const msgOriginal =
+    obj?.message ?? (erro instanceof Error ? erro.message : String(erro ?? ''));
+  const msgLower = msgOriginal.toLowerCase();
+
+  if (
+    status === 401 ||
+    codigo === 'PGRST301' ||
+    codigo === 'PGRST302' ||
+    msgLower.includes('jwt expired') ||
+    msgLower.includes('invalid jwt') ||
+    msgLower.includes('auth session missing')
+  ) {
+    return {
+      mensagemAmigavel:
+        'Sua sessão expirou ou foi encerrada. Faça login novamente para continuar.',
+      sessaoOuPermissaoInvalida: true,
+    };
+  }
+
+  if (
+    status === 403 ||
+    codigo === '42501' ||
+    msgLower.includes('row-level security') ||
+    msgLower.includes('permission denied') ||
+    msgLower.includes('insufficient_privilege')
+  ) {
+    return {
+      mensagemAmigavel:
+        'Acesso negado para esta ação. Verifique se seu perfil continua ativo ou possui permissão de Gestão.',
+      sessaoOuPermissaoInvalida: true,
+    };
+  }
+
+  if (
+    codigo === '23505' ||
+    status === 409 ||
+    msgLower.includes('duplicate key value')
+  ) {
+    if (msgLower.includes('codigo_referencia')) {
+      return {
+        mensagemAmigavel:
+          'Já existe outro produto cadastrado na vitrine com este código de referência.',
+        sessaoOuPermissaoInvalida: false,
+      };
+    }
+    return {
+      mensagemAmigavel:
+        'Conflito de atualização simultânea detectado. Sincronizando dados mais recentes.',
+      sessaoOuPermissaoInvalida: false,
+    };
+  }
+
+  if (codigo === '23514' || msgLower.includes('check constraint')) {
+    return {
+      mensagemAmigavel:
+        'Os dados informados violam as regras de limite ou formato da vitrine (0 a 9999).',
+      sessaoOuPermissaoInvalida: false,
+    };
+  }
+
+  return {
+    mensagemAmigavel: msgOriginal ? `${contextoPadrao}: ${msgOriginal}` : contextoPadrao,
+    sessaoOuPermissaoInvalida: false,
+  };
+}
+
+export function criarErroOperacionalSupabase(
+  erro: unknown,
+  contextoPadrao: string
+): Error {
+  const diag = diagnosticarErroSupabase(erro, contextoPadrao);
+  const instancia = new Error(diag.mensagemAmigavel) as Error & {
+    sessaoOuPermissaoInvalida?: boolean;
+  };
+  instancia.sessaoOuPermissaoInvalida = diag.sessaoOuPermissaoInvalida;
+  return instancia;
+}
+
 /**
  * Sincroniza automaticamente a origem operacional a partir do setor escolhido:
  * - Salgados -> 'terceirizado'
@@ -552,7 +796,7 @@ export function normalizarConfiguracaoBandejaProduto(params: {
 
 /**
  * Valida os parâmetros de estoque do produto:
- * estoque_minimo >= 0 e estoque_minimo < estoque_ideal.
+ * inteiros estritos, estoque_minimo >= 0, estoque_ideal >= 1, <= 9999 e estoque_minimo < estoque_ideal.
  */
 export function validarParametrosEstoqueProduto(
   estoqueMinimo: number,
@@ -560,6 +804,12 @@ export function validarParametrosEstoqueProduto(
 ): ValidacaoParametrosEstoque {
   if (!Number.isFinite(estoqueMinimo) || !Number.isFinite(estoqueIdeal)) {
     return { valido: false, erro: 'Informe valores numéricos válidos.' };
+  }
+  if (!Number.isInteger(estoqueMinimo) || !Number.isInteger(estoqueIdeal)) {
+    return {
+      valido: false,
+      erro: `Informe apenas números inteiros válidos para o estoque mínimo e a meta ideal (0 a ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}).`,
+    };
   }
   if (estoqueMinimo < 0) {
     return { valido: false, erro: 'O estoque mínimo não pode ser negativo.' };
@@ -573,10 +823,105 @@ export function validarParametrosEstoqueProduto(
       erro: `Os parâmetros de estoque devem respeitar o limite máximo de ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`,
     };
   }
+  if (estoqueIdeal < 1) {
+    return {
+      valido: false,
+      erro: `A meta ideal deve ser um número inteiro entre 1 e ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`,
+    };
+  }
   if (estoqueMinimo >= estoqueIdeal) {
     return { valido: false, erro: MENSAGEM_MINIMO_MENOR_QUE_META };
   }
   return { valido: true };
+}
+
+export interface ResultadoValidacaoEntradasEstoqueModal {
+  valido: boolean;
+  estoqueMinimo: number | null;
+  estoqueIdeal: number | null;
+  erro?: string;
+}
+
+/**
+ * Valida estritamente as strings digitadas em Mínimo (0..9999) e Meta ideal (1..9999)
+ * antes de converter, rejeitando decimais ('4.9'), notação científica ('2e2') ou sufixos.
+ */
+export function validarEntradasParametrosEstoqueModal(
+  estoqueMinimoTexto: string,
+  estoqueIdealTexto: string
+): ResultadoValidacaoEntradasEstoqueModal {
+  const valMin = validarQuantidadeContagemVitrine(estoqueMinimoTexto);
+  if (!valMin.valido || valMin.quantidade === null) {
+    return {
+      valido: false,
+      estoqueMinimo: null,
+      estoqueIdeal: null,
+      erro: valMin.acimaDoMaximo
+        ? `O estoque mínimo deve respeitar o limite máximo de ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`
+        : `Estoque mínimo inválido: informe um número inteiro entre 0 e ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`,
+    };
+  }
+
+  const valIdeal = validarQuantidadeReposicaoVitrine(estoqueIdealTexto);
+  if (!valIdeal.valido || valIdeal.quantidade === null) {
+    return {
+      valido: false,
+      estoqueMinimo: null,
+      estoqueIdeal: null,
+      erro: valIdeal.acimaDoMaximo
+        ? `A meta ideal deve respeitar o limite máximo de ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`
+        : `Meta ideal inválida: informe um número inteiro entre 1 e ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}.`,
+    };
+  }
+
+  const validacaoRelacao = validarParametrosEstoqueProduto(
+    valMin.quantidade,
+    valIdeal.quantidade
+  );
+  if (!validacaoRelacao.valido) {
+    return {
+      valido: false,
+      estoqueMinimo: null,
+      estoqueIdeal: null,
+      erro: validacaoRelacao.erro ?? MENSAGEM_MINIMO_MENOR_QUE_META,
+    };
+  }
+
+  return {
+    valido: true,
+    estoqueMinimo: valMin.quantidade,
+    estoqueIdeal: valIdeal.quantidade,
+  };
+}
+
+/**
+ * Executa tarefas assíncronas com limite máximo de concorrência simultânea,
+ * preservando a ordem exata de entrada nos resultados (evita rajadas 3*N no lote).
+ */
+export async function executarEmLotesConcorrentes<T, R>(
+  itens: ReadonlyArray<T>,
+  limiteConcorrencia: number,
+  executor: (item: T, indice: number) => Promise<R>
+): Promise<R[]> {
+  if (itens.length === 0) return [];
+  const limite = Math.max(1, Math.floor(limiteConcorrencia));
+  const resultados = new Array<R>(itens.length);
+  let proximoIndice = 0;
+
+  const trabalhador = async (): Promise<void> => {
+    while (proximoIndice < itens.length) {
+      const atual = proximoIndice;
+      proximoIndice += 1;
+      resultados[atual] = await executor(itens[atual]!, atual);
+    }
+  };
+
+  const totalTrabalhadores = Math.min(limite, itens.length);
+  await Promise.all(
+    Array.from({ length: totalTrabalhadores }, () => trabalhador())
+  );
+
+  return resultados;
 }
 
 export function podeGerenciarCatalogoVitrine(
@@ -895,6 +1240,99 @@ export function inicializarFormularioModalProduto(
 }
 
 /**
+ * Indica se a conferência em lote deve atualizar o saldo ao vivo (estoque_vitrine)
+ * e os alertas ativos (alertas_reposicao) do dia corrente.
+ * Contagens retroativas (dataReferencia < hoje) registram apenas o histórico em
+ * conferencias_vitrine, preservando intactos o saldo e os alertas ao vivo de hoje.
+ */
+export function deveSincronizarSaldoAoVivoNaContagem(
+  dataReferencia?: string | null,
+  referenciaHoje: Date = new Date()
+): boolean {
+  if (!dataReferencia || !dataReferencia.trim()) {
+    return true;
+  }
+  const dataIso = normalizarDataReferenciaIso(dataReferencia, referenciaHoje);
+  return !dataEhRetroativa(dataIso, referenciaHoje);
+}
+
+/**
+ * Resolve o saldo anterior de um produto antes de um timestamp específico a partir
+ * do histórico conhecido de conferências (útil para calcular diferenca histórica
+ * precisa em contagens retroativas sem misturar com o saldo ao vivo de hoje).
+ */
+export function obterSaldoAnteriorHistoricoProduto(
+  conferencias: ReadonlyArray<HistoricoConferenciaVitrine>,
+  produtoId: string,
+  antesDeIso: string
+): number | null {
+  const tsAlvo = new Date(antesDeIso).getTime();
+  if (!Number.isFinite(tsAlvo)) {
+    return null;
+  }
+
+  let melhorTs = Number.NEGATIVE_INFINITY;
+  let melhorSaldo: number | null = null;
+
+  for (const conf of conferencias) {
+    const tsConf = new Date(conf.criadoEm).getTime();
+    if (!Number.isFinite(tsConf) || tsConf >= tsAlvo) {
+      continue;
+    }
+    const item = conf.itens.find((i) => i.produtoId === produtoId);
+    if (!item) continue;
+
+    if (tsConf > melhorTs) {
+      melhorTs = tsConf;
+      melhorSaldo = item.quantidadeDigitada;
+    }
+  }
+
+  return melhorSaldo;
+}
+
+/**
+ * Aplica uma contagem em lote na lista de produtos em memória apenas quando a data
+ * da contagem pertence ao dia atual; se for retroativa, preserva 100% dos saldos
+ * e alertas ao vivo da vitrine.
+ */
+export function aplicarContagemLoteEmProdutos(
+  produtos: ProdutoSkina[],
+  itensReconciliados: ReadonlyArray<
+    Pick<ItemReconciliacaoInventario, 'produtoId' | 'contagemFisica'>
+  >,
+  dataReferencia: string,
+  agoraAtualizacaoIso: string = new Date().toISOString(),
+  referenciaHoje: Date = new Date()
+): ProdutoSkina[] {
+  if (!deveSincronizarSaldoAoVivoNaContagem(dataReferencia, referenciaHoje)) {
+    return produtos;
+  }
+
+  const mapaContagem = new Map<string, number>();
+  for (const rec of itensReconciliados) {
+    mapaContagem.set(rec.produtoId, rec.contagemFisica);
+  }
+
+  return produtos.map((p) => {
+    const contagemFisica = mapaContagem.get(p.id);
+    if (contagemFisica === undefined) return p;
+    const emAlerta = contagemFisica <= p.estoqueMinimo;
+    return {
+      ...p,
+      quantidadeAtual: contagemFisica,
+      solicitacaoReposicaoAberta: emAlerta,
+      nivelAlertaAberto: emAlerta
+        ? contagemFisica === 0
+          ? 'critico'
+          : 'atencao'
+        : null,
+      atualizadoEm: agoraAtualizacaoIso,
+    };
+  });
+}
+
+/**
  * Aplica contagem digitada para um produto mantendo unicidade de alerta:
  * abre/mantém alerta se quantidade <= estoqueMinimo e encerra se > estoqueMinimo.
  */
@@ -1086,8 +1524,9 @@ export const ROTULO_TURNO_CONFERENCIA: Record<TurnoConferenciaVitrine, string> =
 
 /**
  * Marcadores determinísticos em milissegundos no TIMESTAMPTZ de public.conferencias_vitrine
- * para preservar o fluxo de turno escolhido (Abertura, Troca de Turno, Fechamento) entre
- * diferentes contas (gestao/balcao), recarregamentos e dispositivos sem alterar as 6 tabelas.
+ * para preservar o fluxo de turno escolhido (Abertura, Troca de Turno, Fechamento) e distinguir
+ * ajustes unitários rápidos feitos nos cards da Vitrine (404ms) entre diferentes contas,
+ * recarregamentos e dispositivos sem alterar as 6 tabelas do Supabase.
  */
 export const MARCADOR_MS_TURNO_CONFERENCIA: Record<
   TurnoConferenciaVitrine,
@@ -1097,6 +1536,8 @@ export const MARCADOR_MS_TURNO_CONFERENCIA: Record<
   troca_turno: 202,
   fechamento: 303,
 };
+
+export const MARCADOR_MS_AJUSTE_AVULSO_VITRINE = 404;
 
 export function aplicarMarcadorTurnoEmTimestamp(
   isoTimestamp: string,
@@ -1108,6 +1549,25 @@ export function aplicarMarcadorTurnoEmTimestamp(
   }
   dt.setUTCMilliseconds(MARCADOR_MS_TURNO_CONFERENCIA[turno]);
   return dt.toISOString();
+}
+
+export function aplicarMarcadorAjusteAvulsoEmTimestamp(
+  isoTimestamp: string = new Date().toISOString()
+): string {
+  const dt = new Date(isoTimestamp);
+  if (Number.isNaN(dt.getTime())) {
+    return isoTimestamp;
+  }
+  dt.setUTCMilliseconds(MARCADOR_MS_AJUSTE_AVULSO_VITRINE);
+  return dt.toISOString();
+}
+
+export function ehTimestampAjusteAvulsoVitrine(isoTimestamp: string): boolean {
+  const dt = new Date(isoTimestamp);
+  if (Number.isNaN(dt.getTime())) {
+    return false;
+  }
+  return dt.getUTCMilliseconds() === MARCADOR_MS_AJUSTE_AVULSO_VITRINE;
 }
 
 export function extrairTurnoDeTimestampConferencia(
@@ -1145,6 +1605,7 @@ export interface LinhaConferenciaParaAgrupar {
   criadoEm: string;
   dataReferencia?: string;
   turno?: TurnoConferenciaVitrine;
+  ajusteAvulso?: boolean;
 }
 
 export interface ItemConferenciaAgrupado {
@@ -1160,6 +1621,7 @@ export interface HistoricoConferenciaVitrine {
   criadoEm: string;
   dataReferencia?: string;
   turno?: TurnoConferenciaVitrine;
+  ajusteAvulso?: boolean;
   responsavelNome: string;
   responsavelPapel?: PapelUsuario;
   totalItens: number;
@@ -1274,6 +1736,7 @@ export function agruparConferenciasPorLote(
     criadoEm: string;
     dataReferencia: string;
     turno?: TurnoConferenciaVitrine;
+    ajusteAvulso: boolean;
     tsReferencia: number;
     responsavelNome: string;
     responsavelPapel?: PapelUsuario;
@@ -1288,21 +1751,34 @@ export function agruparConferenciasPorLote(
     const dataLinha = linha.dataReferencia
       ? diaLocalDeIso(linha.dataReferencia)
       : diaLocalDeIso(linha.criadoEm);
-    const turnoLinha =
-      linha.turno ?? extrairTurnoDeTimestampConferencia(linha.criadoEm);
+    const ehAvulso =
+      Boolean(linha.ajusteAvulso) ||
+      ehTimestampAjusteAvulsoVitrine(linha.criadoEm);
+    const turnoLinha = ehAvulso
+      ? undefined
+      : linha.turno ?? extrairTurnoDeTimestampConferencia(linha.criadoEm);
     const ultimoGrupo = grupos[grupos.length - 1];
 
+    // Se ambos têm marcador explícito de turno, o criado_em do lote é idêntico (tolerância ampla p/ oscilação de rede).
+    // Ajustes avulsos feitos nos cards da Vitrine nunca são fundidos entre si nem misturados com turnos formais.
+    const janelaPermitidaMs =
+      ultimoGrupo?.turno && turnoLinha && ultimoGrupo.turno === turnoLinha
+        ? 60_000
+        : JANELA_AGRUPAMENTO_LOTE_MS;
+
     const pertenceAoMesmoLote =
+      !ehAvulso &&
       Boolean(ultimoGrupo) &&
+      !ultimoGrupo.ajusteAvulso &&
       ultimoGrupo.usuarioId === linha.usuarioId &&
       ultimoGrupo.dataReferencia === dataLinha &&
+      Boolean(ultimoGrupo.turno) === Boolean(turnoLinha) &&
       (!ultimoGrupo.turno ||
         !turnoLinha ||
         ultimoGrupo.turno === turnoLinha) &&
       Number.isFinite(tsLinha) &&
       Number.isFinite(ultimoGrupo.tsReferencia) &&
-      Math.abs(ultimoGrupo.tsReferencia - tsLinha) <=
-        JANELA_AGRUPAMENTO_LOTE_MS &&
+      Math.abs(ultimoGrupo.tsReferencia - tsLinha) <= janelaPermitidaMs &&
       !ultimoGrupo.produtosIds.has(linha.produtoId);
 
     if (pertenceAoMesmoLote && ultimoGrupo) {
@@ -1323,6 +1799,7 @@ export function agruparConferenciasPorLote(
         criadoEm: linha.criadoEm,
         dataReferencia: dataLinha,
         turno: turnoLinha,
+        ajusteAvulso: ehAvulso,
         tsReferencia: tsLinha,
         responsavelNome: linha.responsavelNome,
         responsavelPapel: linha.responsavelPapel,
@@ -1353,6 +1830,7 @@ export function agruparConferenciasPorLote(
       criadoEm: g.criadoEm,
       dataReferencia: g.dataReferencia,
       ...(g.turno ? { turno: g.turno } : {}),
+      ...(g.ajusteAvulso ? { ajusteAvulso: true } : {}),
       responsavelNome: g.responsavelNome,
       ...(g.responsavelPapel ? { responsavelPapel: g.responsavelPapel } : {}),
       totalItens: itensOrdenados.length,
@@ -1550,11 +2028,15 @@ export function agruparHistoricoConferenciasPorDia(
       }
     );
 
+    const ehAvulso =
+      Boolean(conf.ajusteAvulso) || ehTimestampAjusteAvulsoVitrine(conf.criadoEm);
+
     enriquecidosPorId.set(conf.id, {
       id: conf.id,
       usuarioId: conf.usuarioId,
       criadoEm: conf.criadoEm,
       horario: formatarHoraBr(conf.criadoEm),
+      ...(ehAvulso ? {} : { turno: classificarTurnoConferencia(conf) }),
       responsavelNome: conf.responsavelNome,
       responsavelRotulo: formatarRotuloPerfilConferencia(conf.responsavelNome),
       tomPerfil: classificarTomPerfilConferencia(
@@ -1696,6 +2178,13 @@ export function vincularTurnosConhecidosConferencias(
   }
 
   return conferencias.map((conf) => {
+    if (
+      conf.ajusteAvulso ||
+      ehTimestampAjusteAvulsoVitrine(conf.criadoEm)
+    ) {
+      return { ...conf, ajusteAvulso: true, turno: undefined };
+    }
+
     if (conf.turno) return conf;
 
     const turnoTimestamp = extrairTurnoDeTimestampConferencia(conf.criadoEm);
@@ -1867,7 +2356,12 @@ export function consolidarHistoricoPorDiaETurnos(
     };
 
     for (const { conf } of entradasDiaAsc) {
-      const turnoEfetivo = classificarTurnoConferencia(conf);
+      const ehAvulso =
+        Boolean(conf.ajusteAvulso) ||
+        ehTimestampAjusteAvulsoVitrine(conf.criadoEm);
+      const turnoEfetivo = ehAvulso
+        ? undefined
+        : classificarTurnoConferencia(conf);
       const visivelNoFiltro = idsVisiveis.has(conf.id);
 
       const itensComVariacao: ItemConferenciaComVariacao[] = conf.itens.map(
@@ -1897,24 +2391,26 @@ export function consolidarHistoricoPorDiaETurnos(
               });
             }
 
-            const mapaTurno = acumuladorProdutosPorTurno[turnoEfetivo];
-            const atualTurno = mapaTurno.get(item.produtoId);
-            if (atualTurno) {
-              atualTurno.produtoNome = item.produtoNome;
-              atualTurno.unidade = item.unidade;
-              atualTurno.quantidadeDigitada = item.quantidadeDigitada;
-              atualTurno.ocorrenciasNoTurno += 1;
-            } else {
-              mapaTurno.set(item.produtoId, {
-                produtoId: item.produtoId,
-                produtoNome: item.produtoNome,
-                unidade: item.unidade,
-                quantidadeDigitada: item.quantidadeDigitada,
-                temBaseAnteriorAoTurno: anterior !== undefined,
-                saldoAntesDoTurno: anterior ?? 0,
-                primeiroSaldoNoTurno: item.quantidadeDigitada,
-                ocorrenciasNoTurno: 1,
-              });
+            if (turnoEfetivo) {
+              const mapaTurno = acumuladorProdutosPorTurno[turnoEfetivo];
+              const atualTurno = mapaTurno.get(item.produtoId);
+              if (atualTurno) {
+                atualTurno.produtoNome = item.produtoNome;
+                atualTurno.unidade = item.unidade;
+                atualTurno.quantidadeDigitada = item.quantidadeDigitada;
+                atualTurno.ocorrenciasNoTurno += 1;
+              } else {
+                mapaTurno.set(item.produtoId, {
+                  produtoId: item.produtoId,
+                  produtoNome: item.produtoNome,
+                  unidade: item.unidade,
+                  quantidadeDigitada: item.quantidadeDigitada,
+                  temBaseAnteriorAoTurno: anterior !== undefined,
+                  saldoAntesDoTurno: anterior ?? 0,
+                  primeiroSaldoNoTurno: item.quantidadeDigitada,
+                  ocorrenciasNoTurno: 1,
+                });
+              }
             }
           }
 
@@ -1936,7 +2432,7 @@ export function consolidarHistoricoPorDiaETurnos(
           usuarioId: conf.usuarioId,
           criadoEm: conf.criadoEm,
           horario: formatarHoraBr(conf.criadoEm),
-          turno: turnoEfetivo,
+          ...(turnoEfetivo ? { turno: turnoEfetivo } : {}),
           responsavelNome: conf.responsavelNome,
           responsavelRotulo: formatarRotuloPerfilConferencia(
             conf.responsavelNome
@@ -1949,7 +2445,9 @@ export function consolidarHistoricoPorDiaETurnos(
           itens: itensComVariacao,
         };
         registrosVisiveisDiaAsc.push(regExibicao);
-        registrosVisiveisPorTurnoAsc[turnoEfetivo].push(regExibicao);
+        if (turnoEfetivo) {
+          registrosVisiveisPorTurnoAsc[turnoEfetivo].push(regExibicao);
+        }
       }
     }
 
@@ -2041,4 +2539,47 @@ export function consolidarHistoricoPorDiaETurnos(
   }
 
   return diasConsolidadosAsc.reverse();
+}
+
+export function filtrarApenasConferenciasFormaisDeTurno(
+  conferencias: ReadonlyArray<HistoricoConferenciaVitrine>
+): HistoricoConferenciaVitrine[] {
+  return conferencias.filter(
+    (conf) =>
+      !conf.ajusteAvulso && !ehTimestampAjusteAvulsoVitrine(conf.criadoEm)
+  );
+}
+
+/**
+ * Sincroniza a data de referência selecionada na tela de Contagem quando ocorre
+ * virada da meia-noite ou retorno de foco, avançando automaticamente apenas se o
+ * usuário não tiver escolhido manualmente uma data retroativa.
+ */
+export function sincronizarDataReferenciaNaViradaDoDia(params: {
+  dataSelecionadaAtual: string;
+  ultimoHojeConhecido: string;
+  novoHojeIso: string;
+}): { novaDataReferencia: string; novoHojeConhecido: string } {
+  const { dataSelecionadaAtual, ultimoHojeConhecido, novoHojeIso } = params;
+  if (novoHojeIso === ultimoHojeConhecido) {
+    return {
+      novaDataReferencia: dataSelecionadaAtual,
+      novoHojeConhecido: ultimoHojeConhecido,
+    };
+  }
+
+  if (
+    dataSelecionadaAtual === ultimoHojeConhecido ||
+    dataSelecionadaAtual > novoHojeIso
+  ) {
+    return {
+      novaDataReferencia: novoHojeIso,
+      novoHojeConhecido: novoHojeIso,
+    };
+  }
+
+  return {
+    novaDataReferencia: dataSelecionadaAtual,
+    novoHojeConhecido: novoHojeIso,
+  };
 }

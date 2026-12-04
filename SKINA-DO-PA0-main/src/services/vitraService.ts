@@ -9,6 +9,10 @@ import {
 } from '../lib/supabase.ts';
 import {
   agruparConferenciasPorLote,
+  codificarCodigoReferenciaSetorLegado,
+  criarErroOperacionalSupabase,
+  deveSincronizarSaldoAoVivoNaContagem,
+  diagnosticarErroSupabase,
   LIMITE_MAXIMO_QUANTIDADE_VITRINE,
   MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
   MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
@@ -18,6 +22,7 @@ import {
   validarQuantidadeContagemVitrine,
   validarQuantidadeReposicaoVitrine,
   type HistoricoConferenciaVitrine,
+  type LinhaConferenciaParaAgrupar,
   type TurnoConferenciaVitrine,
 } from '../domain/vitraEngine.ts';
 import { comporTimestampDataContagemLocal } from '../utils/dataLocal.ts';
@@ -49,6 +54,7 @@ export interface RegistrarContagemDigitadaParams {
   estoqueMinimo: number;
   dataReferencia?: string;
   criadoEm?: string;
+  atualizarSaldoAoVivo?: boolean;
 }
 
 export interface RegistrarReposicaoParams {
@@ -158,6 +164,8 @@ function calcularPrioridadeOrdenacao(item: ItemVitrineBancoCombinado): number {
   return 3;
 }
 
+export { diagnosticarErroSupabase };
+
 /**
  * a) Consulta o perfil operacional ativo em public.usuarios vinculado ao auth.users.id
  */
@@ -174,8 +182,9 @@ export async function obterPerfilAutenticado(
     .maybeSingle();
 
   if (error) {
-    throw new Error(
-      `Não foi possível consultar o perfil do usuário: ${error.message}`
+    throw criarErroOperacionalSupabase(
+      error,
+      'Não foi possível consultar o perfil do usuário'
     );
   }
 
@@ -206,18 +215,21 @@ export async function carregarVitrineCompleta(): Promise<
   ]);
 
   if (resProdutos.error) {
-    throw new Error(
-      `Falha ao carregar catálogo da vitrine: ${resProdutos.error.message}`
+    throw criarErroOperacionalSupabase(
+      resProdutos.error,
+      'Falha ao carregar catálogo da vitrine'
     );
   }
   if (resEstoques.error) {
-    throw new Error(
-      `Falha ao carregar saldos da vitrine: ${resEstoques.error.message}`
+    throw criarErroOperacionalSupabase(
+      resEstoques.error,
+      'Falha ao carregar saldos da vitrine'
     );
   }
   if (resAlertas.error) {
-    throw new Error(
-      `Falha ao carregar alertas de reposição: ${resAlertas.error.message}`
+    throw criarErroOperacionalSupabase(
+      resAlertas.error,
+      'Falha ao carregar alertas de reposição'
     );
   }
 
@@ -292,25 +304,119 @@ function rotuloCurtoUnidade(unidade: UnidadeControleDb): string {
  * trazendo o nome real do usuário (public.usuarios) e nome/unidade do produto (public.produtos),
  * agrupando automaticamente linhas salvas no mesmo lote (mesmo usuario_id com até 5s de diferença).
  */
+const TAMANHO_PAGINA_CONFERENCIAS = 1000;
+const MAX_PAGINAS_CONFERENCIAS = 12;
+
+export interface OpcoesCarregarConferencias {
+  desdeIso?: string;
+  maxPaginas?: number;
+}
+
 export async function carregarUltimasConferenciasNoBanco(
-  limite: number = 150
+  limite: number = 300,
+  opcoes?: OpcoesCarregarConferencias
 ): Promise<HistoricoConferenciaVitrine[]> {
   const client = exigirSupabaseConfigurado();
-  const limiteLinhas = Math.max(240, Math.min(1000, limite * 8));
+  const maxPaginas = Math.max(
+    1,
+    Math.min(MAX_PAGINAS_CONFERENCIAS, opcoes?.maxPaginas ?? 6)
+  );
+  const metaMinimaLinhas = Math.max(
+    TAMANHO_PAGINA_CONFERENCIAS,
+    limite * 12
+  );
 
-  const { data: comRelacoes, error: errJoin } = await client
-    .from('conferencias_vitrine')
-    .select(
-      'id, produto_id, usuario_id, quantidade_digitada, criado_em, usuarios(nome, papel), produtos(nome, unidade_controle)'
-    )
-    .order('criado_em', { ascending: false })
-    .limit(limiteLinhas);
+  interface LinhaRelacionalBruta {
+    id: string;
+    produto_id: string;
+    usuario_id: string;
+    quantidade_digitada: number;
+    criado_em: string;
+    usuarios?:
+      | { nome: string; papel: PapelUsuarioDb }
+      | Array<{ nome: string; papel: PapelUsuarioDb }>
+      | null;
+    produtos?:
+      | { nome: string; unidade_controle: UnidadeControleDb }
+      | Array<{ nome: string; unidade_controle: UnidadeControleDb }>
+      | null;
+  }
 
-  if (!errJoin && comRelacoes) {
-    const linhasEnriquecidas = comRelacoes.map((c) => {
+  const acumuladasRelacionais: LinhaRelacionalBruta[] = [];
+  let falhaJoinRelacional = false;
+
+  for (let pagina = 0; pagina < maxPaginas; pagina += 1) {
+    const inicio = pagina * TAMANHO_PAGINA_CONFERENCIAS;
+    const fim = inicio + TAMANHO_PAGINA_CONFERENCIAS - 1;
+
+    let query = client
+      .from('conferencias_vitrine')
+      .select(
+        'id, produto_id, usuario_id, quantidade_digitada, criado_em, usuarios(nome, papel), produtos(nome, unidade_controle)'
+      )
+      .order('criado_em', { ascending: false })
+      .order('id', { ascending: false });
+
+    if (opcoes?.desdeIso) {
+      query = query.gte('criado_em', opcoes.desdeIso);
+    }
+
+    const { data: paginaDados, error: errJoin } = await query.range(inicio, fim);
+
+    if (errJoin) {
+      falhaJoinRelacional = true;
+      break;
+    }
+
+    const recebidas = (paginaDados ?? []) as LinhaRelacionalBruta[];
+    acumuladasRelacionais.push(...recebidas);
+
+    if (recebidas.length < TAMANHO_PAGINA_CONFERENCIAS) {
+      break;
+    }
+
+    if (!opcoes?.desdeIso && acumuladasRelacionais.length >= metaMinimaLinhas) {
+      const ultimaDaBorda = recebidas[recebidas.length - 1];
+      if (ultimaDaBorda) {
+        const tsBorda = new Date(ultimaDaBorda.criado_em).getTime();
+        if (Number.isFinite(tsBorda)) {
+          const limiteInferiorBordaIso = new Date(
+            tsBorda - 60_000
+          ).toISOString();
+          const { data: complementoBorda } = await client
+            .from('conferencias_vitrine')
+            .select(
+              'id, produto_id, usuario_id, quantidade_digitada, criado_em, usuarios(nome, papel), produtos(nome, unidade_controle)'
+            )
+            .gte('criado_em', limiteInferiorBordaIso)
+            .lte('criado_em', ultimaDaBorda.criado_em)
+            .order('criado_em', { ascending: false })
+            .order('id', { ascending: false })
+            .range(0, 299);
+
+          if (complementoBorda && complementoBorda.length > 0) {
+            const idsJaLidos = new Set(acumuladasRelacionais.map((r) => r.id));
+            for (const extra of complementoBorda as LinhaRelacionalBruta[]) {
+              if (!idsJaLidos.has(extra.id)) {
+                acumuladasRelacionais.push(extra);
+              }
+            }
+          }
+        }
+      }
+      break;
+    }
+  }
+
+  if (!falhaJoinRelacional) {
+    const vistos = new Set<string>();
+    const linhasEnriquecidas: LinhaConferenciaParaAgrupar[] = [];
+    for (const c of acumuladasRelacionais) {
+      if (vistos.has(c.id)) continue;
+      vistos.add(c.id);
       const u = Array.isArray(c.usuarios) ? c.usuarios[0] : c.usuarios;
       const p = Array.isArray(c.produtos) ? c.produtos[0] : c.produtos;
-      return {
+      linhasEnriquecidas.push({
         id: c.id,
         usuarioId: c.usuario_id,
         responsavelNome: u?.nome ?? 'Equipe Skina do Pão',
@@ -320,31 +426,61 @@ export async function carregarUltimasConferenciasNoBanco(
         unidade: rotuloCurtoUnidade(p?.unidade_controle ?? 'unidade'),
         quantidadeDigitada: c.quantidade_digitada,
         criadoEm: c.criado_em,
-      };
-    });
+      });
+    }
 
     return agruparConferenciasPorLote(linhasEnriquecidas, limite);
   }
 
-  // Fallback resiliente caso o cache de relacionamentos do PostgREST não esteja atualizado
-  const { data: brutas, error: errBrutas } = await client
-    .from('conferencias_vitrine')
-    .select('*')
-    .order('criado_em', { ascending: false })
-    .limit(limiteLinhas);
+  // Fallback resiliente paginado caso o cache de relacionamentos do PostgREST não esteja atualizado
+  const brutasAcumuladas: ConferenciaVitrineRow[] = [];
+  for (let pagina = 0; pagina < maxPaginas; pagina += 1) {
+    const inicio = pagina * TAMANHO_PAGINA_CONFERENCIAS;
+    const fim = inicio + TAMANHO_PAGINA_CONFERENCIAS - 1;
 
-  if (errBrutas) {
-    throw new Error(
-      `Falha ao carregar histórico de conferências: ${errBrutas.message}`
+    let queryBruta = client
+      .from('conferencias_vitrine')
+      .select('*')
+      .order('criado_em', { ascending: false })
+      .order('id', { ascending: false });
+
+    if (opcoes?.desdeIso) {
+      queryBruta = queryBruta.gte('criado_em', opcoes.desdeIso);
+    }
+
+    const { data: paginaBruta, error: errBrutas } = await queryBruta.range(
+      inicio,
+      fim
     );
+
+    if (errBrutas) {
+      throw criarErroOperacionalSupabase(
+        errBrutas,
+        'Falha ao carregar histórico de conferências'
+      );
+    }
+
+    const recebidas = paginaBruta ?? [];
+    brutasAcumuladas.push(...recebidas);
+
+    if (
+      recebidas.length < TAMANHO_PAGINA_CONFERENCIAS ||
+      (!opcoes?.desdeIso && brutasAcumuladas.length >= metaMinimaLinhas)
+    ) {
+      break;
+    }
   }
 
-  if (!brutas || brutas.length === 0) {
+  if (brutasAcumuladas.length === 0) {
     return [];
   }
 
-  const usuarioIds = Array.from(new Set(brutas.map((b) => b.usuario_id)));
-  const produtoIds = Array.from(new Set(brutas.map((b) => b.produto_id)));
+  const usuarioIds = Array.from(
+    new Set(brutasAcumuladas.map((b) => b.usuario_id))
+  );
+  const produtoIds = Array.from(
+    new Set(brutasAcumuladas.map((b) => b.produto_id))
+  );
 
   const [resUsuarios, resProdutos] = await Promise.all([
     client.from('usuarios').select('id, nome, papel').in('id', usuarioIds),
@@ -373,10 +509,14 @@ export async function carregarUltimasConferenciasNoBanco(
     });
   }
 
-  const linhasEnriquecidas = brutas.map((c) => {
+  const vistosBrutas = new Set<string>();
+  const linhasEnriquecidas: LinhaConferenciaParaAgrupar[] = [];
+  for (const c of brutasAcumuladas) {
+    if (vistosBrutas.has(c.id)) continue;
+    vistosBrutas.add(c.id);
     const prod = mapaProdutos.get(c.produto_id);
     const usu = mapaUsuarios.get(c.usuario_id);
-    return {
+    linhasEnriquecidas.push({
       id: c.id,
       usuarioId: c.usuario_id,
       responsavelNome: usu?.nome ?? 'Equipe Skina do Pão',
@@ -386,126 +526,29 @@ export async function carregarUltimasConferenciasNoBanco(
       unidade: rotuloCurtoUnidade(prod?.unidade_controle ?? 'unidade'),
       quantidadeDigitada: c.quantidade_digitada,
       criadoEm: c.criado_em,
-    };
-  });
+    });
+  }
 
   return agruparConferenciasPorLote(linhasEnriquecidas, limite);
 }
 
 /**
- * c) Registra conferência digitada na vitrine, atualiza saldo_atual e sincroniza
- * alertas_reposicao sem duplicidade para o mesmo produto_id.
+ * Sincroniza alertas_reposicao para um produto com base no saldo e no estoque mínimo,
+ * tratando colisões concorrentes (código 23505 no índice parcial único idx_alerta_ativo_unico)
+ * com fallback seguro para UPDATE na linha aberta existente.
  */
-export async function registrarContagemDigitadaNoBanco({
-  produtoId,
-  usuarioId,
-  quantidadeDigitada,
-  saldoAnterior,
-  estoqueMinimo,
-  dataReferencia,
-  criadoEm,
-}: RegistrarContagemDigitadaParams): Promise<{
-  conferencia: ConferenciaVitrineRow;
-}> {
-  const client = exigirSupabaseConfigurado();
+async function sincronizarAlertaPorSaldoNoBanco(params: {
+  client: ReturnType<typeof exigirSupabaseConfigurado>;
+  produtoId: string;
+  usuarioId: string;
+  saldoAtual: number;
+  estoqueMinimo: number;
+  agoraIso: string;
+}): Promise<AlertaReposicaoRow | null> {
+  const { client, produtoId, usuarioId, saldoAtual, estoqueMinimo, agoraIso } =
+    params;
 
-  const validacaoQtd = validarQuantidadeContagemVitrine(
-    Math.round(quantidadeDigitada)
-  );
-  if (!validacaoQtd.valido || validacaoQtd.quantidade === null) {
-    throw new Error(validacaoQtd.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM);
-  }
-
-  const qtdSegura = validacaoQtd.quantidade;
-  const anteriorSeguro = Math.min(
-    LIMITE_MAXIMO_QUANTIDADE_VITRINE,
-    Math.max(0, Math.round(saldoAnterior))
-  );
-  const diferenca = qtdSegura - anteriorSeguro;
-  const agoraIso = new Date().toISOString();
-  const criadoEmConferencia =
-    criadoEm ??
-    (dataReferencia
-      ? comporTimestampDataContagemLocal(dataReferencia)
-      : agoraIso);
-
-  const { data: conferencia, error: errConf } = await client
-    .from('conferencias_vitrine')
-    .insert({
-      produto_id: produtoId,
-      usuario_id: usuarioId,
-      quantidade_digitada: qtdSegura,
-      saldo_anterior: anteriorSeguro,
-      diferenca,
-      criado_em: criadoEmConferencia,
-    })
-    .select('*')
-    .single();
-
-  if (errConf || !conferencia) {
-    throw new Error(
-      `Falha ao registrar conferência da vitrine: ${errConf?.message ?? 'erro desconhecido'}`
-    );
-  }
-
-  const { error: errEstoque } = await client
-    .from('estoque_vitrine')
-    .update({
-      saldo_atual: qtdSegura,
-      atualizado_em: agoraIso,
-    })
-    .eq('produto_id', produtoId);
-
-  if (errEstoque) {
-    throw new Error(
-      `Falha ao atualizar saldo na vitrine: ${errEstoque.message}`
-    );
-  }
-
-  if (qtdSegura <= estoqueMinimo) {
-    const nivel: NivelAlertaDb = qtdSegura === 0 ? 'critico' : 'atencao';
-
-    const { data: alertaAberto, error: errBuscaAlerta } = await client
-      .from('alertas_reposicao')
-      .select('id, nivel')
-      .eq('produto_id', produtoId)
-      .eq('status', 'aberto')
-      .maybeSingle();
-
-    if (errBuscaAlerta) {
-      throw new Error(
-        `Falha ao verificar alerta ativo: ${errBuscaAlerta.message}`
-      );
-    }
-
-    if (alertaAberto) {
-      const { error: errUpdAlerta } = await client
-        .from('alertas_reposicao')
-        .update({ nivel })
-        .eq('id', alertaAberto.id);
-
-      if (errUpdAlerta) {
-        throw new Error(
-          `Falha ao atualizar nível do alerta: ${errUpdAlerta.message}`
-        );
-      }
-    } else {
-      const { error: errInsAlerta } = await client
-        .from('alertas_reposicao')
-        .insert({
-          produto_id: produtoId,
-          nivel,
-          status: 'aberto',
-          aberto_por: usuarioId,
-        });
-
-      if (errInsAlerta) {
-        throw new Error(
-          `Falha ao abrir alerta de reposição: ${errInsAlerta.message}`
-        );
-      }
-    }
-  } else {
+  if (saldoAtual > estoqueMinimo) {
     const { error: errResolve } = await client
       .from('alertas_reposicao')
       .update({
@@ -521,14 +564,225 @@ export async function registrarContagemDigitadaNoBanco({
         `Falha ao encerrar alerta de reposição: ${errResolve.message}`
       );
     }
+    return null;
   }
 
-  return { conferencia };
+  const nivel: NivelAlertaDb = saldoAtual === 0 ? 'critico' : 'atencao';
+
+  const { data: alertaAberto, error: errBuscaAlerta } = await client
+    .from('alertas_reposicao')
+    .select('*')
+    .eq('produto_id', produtoId)
+    .eq('status', 'aberto')
+    .maybeSingle();
+
+  if (errBuscaAlerta) {
+    throw new Error(
+      `Falha ao verificar alerta ativo: ${errBuscaAlerta.message}`
+    );
+  }
+
+  if (alertaAberto) {
+    if (alertaAberto.nivel === nivel) {
+      return alertaAberto;
+    }
+    const { data: atualizado, error: errUpdAlerta } = await client
+      .from('alertas_reposicao')
+      .update({ nivel })
+      .eq('id', alertaAberto.id)
+      .select('*')
+      .maybeSingle();
+
+    if (errUpdAlerta) {
+      throw new Error(
+        `Falha ao atualizar nível do alerta: ${errUpdAlerta.message}`
+      );
+    }
+    return atualizado ?? { ...alertaAberto, nivel };
+  }
+
+  const { data: inserido, error: errInsAlerta } = await client
+    .from('alertas_reposicao')
+    .insert({
+      produto_id: produtoId,
+      nivel,
+      status: 'aberto',
+      aberto_por: usuarioId,
+    })
+    .select('*')
+    .single();
+
+  if (!errInsAlerta && inserido) {
+    return inserido;
+  }
+
+  // Fallback resiliente quando outra sessão abriu alerta para o mesmo produto no mesmo instante (HTTP 409 / 23505)
+  if (errInsAlerta?.code === '23505') {
+    const { data: concorrente, error: errConcorrente } = await client
+      .from('alertas_reposicao')
+      .select('*')
+      .eq('produto_id', produtoId)
+      .eq('status', 'aberto')
+      .maybeSingle();
+
+    if (errConcorrente) {
+      throw new Error(
+        `Falha ao recuperar alerta aberto concorrente: ${errConcorrente.message}`
+      );
+    }
+
+    if (concorrente) {
+      if (concorrente.nivel === nivel || concorrente.nivel === 'critico') {
+        return concorrente;
+      }
+      const { data: atualizadoConc, error: errUpdConc } = await client
+        .from('alertas_reposicao')
+        .update({ nivel })
+        .eq('id', concorrente.id)
+        .select('*')
+        .maybeSingle();
+
+      if (errUpdConc) {
+        throw new Error(
+          `Falha ao sincronizar nível do alerta concorrente: ${errUpdConc.message}`
+        );
+      }
+      return atualizadoConc ?? { ...concorrente, nivel };
+    }
+  }
+
+  throw new Error(
+    `Falha ao abrir alerta de reposição: ${errInsAlerta?.message ?? 'erro desconhecido'}`
+  );
 }
 
 /**
+ * c) Registra conferência digitada na vitrine, atualiza saldo_atual e sincroniza
+ * alertas_reposicao sem duplicidade para o mesmo produto_id.
+ */
+export async function registrarContagemDigitadaNoBanco({
+  produtoId,
+  usuarioId,
+  quantidadeDigitada,
+  saldoAnterior,
+  estoqueMinimo,
+  dataReferencia,
+  criadoEm,
+  atualizarSaldoAoVivo,
+}: RegistrarContagemDigitadaParams): Promise<{
+  conferencia: ConferenciaVitrineRow;
+  saldoAoVivoAtualizado: boolean;
+}> {
+  const client = exigirSupabaseConfigurado();
+
+  const validacaoQtd = validarQuantidadeContagemVitrine(
+    Math.round(quantidadeDigitada)
+  );
+  if (!validacaoQtd.valido || validacaoQtd.quantidade === null) {
+    throw new Error(validacaoQtd.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM);
+  }
+
+  const qtdSegura = validacaoQtd.quantidade;
+  const deveAtualizarAoVivo =
+    atualizarSaldoAoVivo ??
+    deveSincronizarSaldoAoVivoNaContagem(dataReferencia);
+
+  const agoraIso = new Date().toISOString();
+  const criadoEmConferencia =
+    criadoEm ??
+    (dataReferencia
+      ? comporTimestampDataContagemLocal(dataReferencia)
+      : agoraIso);
+
+  let baseSaldoAnterior = saldoAnterior;
+  if (!deveAtualizarAoVivo) {
+    const { data: anteriorRetroativo } = await client
+      .from('conferencias_vitrine')
+      .select('quantidade_digitada')
+      .eq('produto_id', produtoId)
+      .lt('criado_em', criadoEmConferencia)
+      .order('criado_em', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (anteriorRetroativo?.quantidade_digitada !== undefined) {
+      baseSaldoAnterior = anteriorRetroativo.quantidade_digitada;
+    } else {
+      baseSaldoAnterior = qtdSegura;
+    }
+  }
+
+  const anteriorSeguro = Math.min(
+    LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+    Math.max(0, Math.round(baseSaldoAnterior))
+  );
+  const diferenca = qtdSegura - anteriorSeguro;
+
+  const { data: conferencia, error: errConf } = await client
+    .from('conferencias_vitrine')
+    .insert({
+      produto_id: produtoId,
+      usuario_id: usuarioId,
+      quantidade_digitada: qtdSegura,
+      saldo_anterior: anteriorSeguro,
+      diferenca,
+      criado_em: criadoEmConferencia,
+    })
+    .select('*')
+    .single();
+
+  if (errConf || !conferencia) {
+    throw criarErroOperacionalSupabase(
+      errConf,
+      'Falha ao registrar conferência da vitrine'
+    );
+  }
+
+  if (!deveAtualizarAoVivo) {
+    return { conferencia, saldoAoVivoAtualizado: false };
+  }
+
+  const { data: estoqueAtualizado, error: errEstoque } = await client
+    .from('estoque_vitrine')
+    .update({
+      saldo_atual: qtdSegura,
+      atualizado_em: agoraIso,
+    })
+    .eq('produto_id', produtoId)
+    .select('id')
+    .maybeSingle();
+
+  if (errEstoque) {
+    throw criarErroOperacionalSupabase(
+      errEstoque,
+      'Falha ao atualizar saldo na vitrine'
+    );
+  }
+  if (!estoqueAtualizado) {
+    throw new Error(
+      'Registro de saldo da vitrine não encontrado para este produto. Solicite à Gestão revisar o cadastro do item.'
+    );
+  }
+
+  await sincronizarAlertaPorSaldoNoBanco({
+    client,
+    produtoId,
+    usuarioId,
+    saldoAtual: qtdSegura,
+    estoqueMinimo,
+    agoraIso,
+  });
+
+  return { conferencia, saldoAoVivoAtualizado: true };
+}
+
+const MAX_TENTATIVAS_REPOSICAO_OTIMISTA = 5;
+
+/**
  * d) Registra reposição na vitrine vinculando eventual alerta aberto,
- * soma quantidadeReposta ao saldoAtual e resolve o alerta quando novoSaldo > estoqueMinimo.
+ * soma quantidadeReposta ao saldoAtual com controle otimista de concorrência
+ * (.eq('saldo_atual', saldoAtualLido)) para evitar Lost Update e resolve o alerta
+ * quando novoSaldo > estoqueMinimo.
  */
 export async function registrarReposicaoNoBanco({
   produtoId,
@@ -551,20 +805,12 @@ export async function registrarReposicaoNoBanco({
 
   const qtdRepostaSegura = validacaoRepor.quantidade;
 
-  const [{ data: estoqueDb }, { data: alertaAberto, error: errAlertaBusca }] =
-    await Promise.all([
-      client
-        .from('estoque_vitrine')
-        .select('saldo_atual, estoque_minimo')
-        .eq('produto_id', produtoId)
-        .maybeSingle(),
-      client
-        .from('alertas_reposicao')
-        .select('id, nivel')
-        .eq('produto_id', produtoId)
-        .eq('status', 'aberto')
-        .maybeSingle(),
-    ]);
+  const { data: alertaAberto, error: errAlertaBusca } = await client
+    .from('alertas_reposicao')
+    .select('id, nivel')
+    .eq('produto_id', produtoId)
+    .eq('status', 'aberto')
+    .maybeSingle();
 
   if (errAlertaBusca) {
     throw new Error(
@@ -572,22 +818,78 @@ export async function registrarReposicaoNoBanco({
     );
   }
 
-  const saldoBase =
-    estoqueDb?.saldo_atual !== undefined
-      ? Math.max(0, Math.round(estoqueDb.saldo_atual))
-      : Math.max(0, Math.round(saldoAtual));
-  const minimoEfetivo =
-    estoqueDb?.estoque_minimo !== undefined
-      ? estoqueDb.estoque_minimo
-      : estoqueMinimo;
+  let novoSaldoConfirmado: number | null = null;
+  let minimoEfetivo = estoqueMinimo;
 
-  const novoSaldo = saldoBase + qtdRepostaSegura;
-  if (novoSaldo > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+  for (
+    let tentativa = 0;
+    tentativa < MAX_TENTATIVAS_REPOSICAO_OTIMISTA;
+    tentativa += 1
+  ) {
+    const { data: estoqueDb, error: errLeituraEstoque } = await client
+      .from('estoque_vitrine')
+      .select('id, saldo_atual, estoque_minimo')
+      .eq('produto_id', produtoId)
+      .maybeSingle();
+
+    if (errLeituraEstoque) {
+      throw new Error(
+        `Falha ao consultar saldo atual antes da reposição: ${errLeituraEstoque.message}`
+      );
+    }
+
+    if (!estoqueDb) {
+      throw new Error(
+        `Registro de saldo da vitrine não encontrado para este produto (saldo esperado: ${Math.max(
+          0,
+          Math.round(saldoAtual)
+        )}). Solicite à Gestão revisar o cadastro do item.`
+      );
+    }
+
+    const saldoAtualLido = Math.max(0, Math.round(estoqueDb.saldo_atual));
+    minimoEfetivo = estoqueDb.estoque_minimo;
+
+    const candidatoSaldo = saldoAtualLido + qtdRepostaSegura;
+    if (candidatoSaldo > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+      throw new Error(
+        `O saldo na vitrine não pode ultrapassar ${LIMITE_MAXIMO_QUANTIDADE_VITRINE} (saldo atual: ${saldoAtualLido}).`
+      );
+    }
+
+    const agoraTentativaIso = new Date().toISOString();
+    const { data: linhaAtualizada, error: errEstoque } = await client
+      .from('estoque_vitrine')
+      .update({
+        saldo_atual: candidatoSaldo,
+        atualizado_em: agoraTentativaIso,
+      })
+      .eq('produto_id', produtoId)
+      .eq('saldo_atual', estoqueDb.saldo_atual)
+      .select('id, saldo_atual, estoque_minimo')
+      .maybeSingle();
+
+    if (errEstoque) {
+      throw criarErroOperacionalSupabase(
+        errEstoque,
+        'Falha ao atualizar saldo após reposição'
+      );
+    }
+
+    if (linhaAtualizada) {
+      novoSaldoConfirmado = linhaAtualizada.saldo_atual;
+      minimoEfetivo = linhaAtualizada.estoque_minimo;
+      break;
+    }
+    // Conflito concorrente detectado (outra sessão alterou saldo_atual entre o SELECT e o UPDATE):
+    // repete a leitura do novo saldo_atual para somar sem sobrescrever a sessão concorrente.
+  }
+
+  if (novoSaldoConfirmado === null) {
     throw new Error(
-      `O saldo na vitrine não pode ultrapassar ${LIMITE_MAXIMO_QUANTIDADE_VITRINE} (saldo atual: ${saldoBase}).`
+      'Conflito de atualização simultânea no saldo deste produto. Tente confirmar a reposição novamente.'
     );
   }
-  const agoraIso = new Date().toISOString();
 
   const { data: reposicao, error: errRep } = await client
     .from('reposicoes_vitrine')
@@ -601,26 +903,13 @@ export async function registrarReposicaoNoBanco({
     .single();
 
   if (errRep || !reposicao) {
-    throw new Error(
-      `Falha ao registrar reposição na vitrine: ${errRep?.message ?? 'erro desconhecido'}`
+    throw criarErroOperacionalSupabase(
+      errRep,
+      'Falha ao registrar reposição na vitrine'
     );
   }
 
-  const { error: errEstoque } = await client
-    .from('estoque_vitrine')
-    .update({
-      saldo_atual: novoSaldo,
-      atualizado_em: agoraIso,
-    })
-    .eq('produto_id', produtoId);
-
-  if (errEstoque) {
-    throw new Error(
-      `Falha ao atualizar saldo após reposição: ${errEstoque.message}`
-    );
-  }
-
-  if (novoSaldo > minimoEfetivo) {
+  if (novoSaldoConfirmado > minimoEfetivo) {
     const resolvidoEm = new Date().toISOString();
     const { error: errResolve } = await client
       .from('alertas_reposicao')
@@ -638,16 +927,23 @@ export async function registrarReposicaoNoBanco({
       );
     }
   } else if (alertaAberto) {
-    const novoNivel: NivelAlertaDb = novoSaldo === 0 ? 'critico' : 'atencao';
+    const novoNivel: NivelAlertaDb =
+      novoSaldoConfirmado === 0 ? 'critico' : 'atencao';
     if (alertaAberto.nivel !== novoNivel) {
-      await client
+      const { error: errUpdNivel } = await client
         .from('alertas_reposicao')
         .update({ nivel: novoNivel })
         .eq('id', alertaAberto.id);
+
+      if (errUpdNivel) {
+        throw new Error(
+          `Falha ao atualizar nível do alerta após reposição: ${errUpdNivel.message}`
+        );
+      }
     }
   }
 
-  return { reposicao, novoSaldo };
+  return { reposicao, novoSaldo: novoSaldoConfirmado };
 }
 
 /**
@@ -747,15 +1043,15 @@ export async function solicitarReposicaoNoBanco({
   return { alerta: criado, jaExistia: false, nivelElevado: false };
 }
 
-function ehErroRestricaoNotNullCapacidadeBandeja(
+function ehErroConstraintCategoriaSetorLegado(
   erro?: { code?: string; message?: string } | null
 ): boolean {
   if (!erro) return false;
   const msg = (erro.message ?? '').toLowerCase();
-  if (erro.code === '23502' && msg.includes('capacidade_bandeja')) {
-    return true;
-  }
-  return msg.includes('capacidade_bandeja') && msg.includes('not-null');
+  return (
+    (erro.code === '23514' || msg.includes('check constraint')) &&
+    msg.includes('categoria')
+  );
 }
 
 /**
@@ -828,72 +1124,77 @@ export async function cadastrarProdutoVitrineNoBanco(
 
   if (
     errProd &&
-    configBandeja.capacidadeBandeja === null &&
-    ehErroRestricaoNotNullCapacidadeBandeja(errProd)
+    (params.categoria === 'tapioca_lanches' || params.categoria === 'frios') &&
+    ehErroConstraintCategoriaSetorLegado(errProd)
   ) {
-    const tentativaCompativel = await client
+    const codigoSetorCodificado = codificarCodigoReferenciaSetorLegado(
+      codTrim,
+      params.categoria
+    );
+    const tentativaLegada = await client
       .from('produtos')
       .insert({
-        codigo_referencia: codigoFinal,
+        codigo_referencia: codigoSetorCodificado,
         nome: nomeLimpo,
-        categoria: params.categoria,
+        categoria: 'outros',
         origem: params.origem,
         unidade_controle: configBandeja.unidadeControleDb,
+        capacidade_bandeja: configBandeja.capacidadeBandeja,
         ativo: true,
       })
       .select('*')
       .single();
-    produto = tentativaCompativel.data
-      ? { ...tentativaCompativel.data, capacidade_bandeja: null }
-      : null;
-    errProd = tentativaCompativel.error;
+    produto = tentativaLegada.data;
+    errProd = tentativaLegada.error;
   }
 
   if (errProd || !produto) {
-    throw new Error(
-      `Falha ao cadastrar produto: ${errProd?.message ?? 'erro desconhecido'}`
+    throw criarErroOperacionalSupabase(
+      errProd,
+      'Falha ao cadastrar produto'
     );
   }
 
   const { data: estoque, error: errEst } = await client
     .from('estoque_vitrine')
-    .insert({
-      produto_id: produto.id,
-      saldo_atual: saldoInicial,
-      estoque_minimo: minimo,
-      estoque_ideal: ideal,
-    })
+    .upsert(
+      {
+        produto_id: produto.id,
+        saldo_atual: saldoInicial,
+        estoque_minimo: minimo,
+        estoque_ideal: ideal,
+      },
+      { onConflict: 'produto_id' }
+    )
     .select('*')
     .single();
 
   if (errEst || !estoque) {
+    // Rollback lógico imediato para nunca deixar produto órfão sem estoque_vitrine ativo na vitrine
+    const sufixoRollback = `INA-ERR-${Date.now().toString(36).toUpperCase()}-${produto.id
+      .slice(0, 6)
+      .toUpperCase()}`;
+    await client
+      .from('produtos')
+      .update({
+        ativo: false,
+        codigo_referencia: sufixoRollback,
+      })
+      .eq('id', produto.id);
+
     throw new Error(
-      `Falha ao inicializar estoque da vitrine: ${errEst?.message ?? 'erro desconhecido'}`
+      `Falha ao inicializar estoque da vitrine (cadastro revertido com segurança): ${errEst?.message ?? 'erro desconhecido'}`
     );
   }
 
-  let alertaAberto: AlertaReposicaoRow | null = null;
-
-  if (saldoInicial <= minimo) {
-    const nivel: NivelAlertaDb = saldoInicial === 0 ? 'critico' : 'atencao';
-    const { data: alerta, error: errAlerta } = await client
-      .from('alertas_reposicao')
-      .insert({
-        produto_id: produto.id,
-        nivel,
-        status: 'aberto',
-        aberto_por: params.usuarioId,
-      })
-      .select('*')
-      .single();
-
-    if (errAlerta) {
-      throw new Error(
-        `Falha ao criar alerta inicial do produto: ${errAlerta.message}`
-      );
-    }
-    alertaAberto = alerta;
-  }
+  const alertaAberto = await sincronizarAlertaPorSaldoNoBanco({
+    client,
+    produtoId: produto.id,
+    usuarioId: params.usuarioId,
+    saldoAtual: saldoInicial,
+    estoqueMinimo: minimo,
+    agoraIso: new Date().toISOString(),
+  });
 
   return {
     produto,
@@ -974,30 +1275,35 @@ export async function atualizarProdutoVitrineNoBanco(
 
   if (
     errProd &&
-    configBandeja.capacidadeBandeja === null &&
-    ehErroRestricaoNotNullCapacidadeBandeja(errProd)
+    (params.categoria === 'tapioca_lanches' || params.categoria === 'frios') &&
+    ehErroConstraintCategoriaSetorLegado(errProd)
   ) {
-    const tentativaCompativel = await client
+    const codigoSetorCodificado = codificarCodigoReferenciaSetorLegado(
+      codTrim,
+      params.categoria
+    );
+    const tentativaLegada = await client
       .from('produtos')
       .update({
-        codigo_referencia: codigoFinal,
+        codigo_referencia: codigoSetorCodificado,
         nome: nomeLimpo,
-        categoria: params.categoria,
+        categoria: 'outros',
         origem: params.origem,
         unidade_controle: configBandeja.unidadeControleDb,
-        capacidade_bandeja: 1,
+        capacidade_bandeja: configBandeja.capacidadeBandeja,
       })
       .eq('id', params.produtoId)
       .select('*')
       .maybeSingle();
-    produto = tentativaCompativel.data
-      ? { ...tentativaCompativel.data, capacidade_bandeja: null }
-      : null;
-    errProd = tentativaCompativel.error;
+    produto = tentativaLegada.data;
+    errProd = tentativaLegada.error;
   }
 
   if (errProd) {
-    throw new Error(`Falha ao atualizar produto: ${errProd.message}`);
+    throw criarErroOperacionalSupabase(
+      errProd,
+      'Falha ao atualizar produto'
+    );
   }
   if (!produto) {
     throw new Error(
@@ -1007,13 +1313,16 @@ export async function atualizarProdutoVitrineNoBanco(
 
   const { data: estoque, error: errEst } = await client
     .from('estoque_vitrine')
-    .update({
-      saldo_atual: saldoAtual,
-      estoque_minimo: minimo,
-      estoque_ideal: ideal,
-      atualizado_em: agoraIso,
-    })
-    .eq('produto_id', params.produtoId)
+    .upsert(
+      {
+        produto_id: params.produtoId,
+        saldo_atual: saldoAtual,
+        estoque_minimo: minimo,
+        estoque_ideal: ideal,
+        atualizado_em: agoraIso,
+      },
+      { onConflict: 'produto_id' }
+    )
     .select('*')
     .maybeSingle();
 
@@ -1023,49 +1332,14 @@ export async function atualizarProdutoVitrineNoBanco(
     );
   }
 
-  let alertaAberto: AlertaReposicaoRow | null = null;
-
-  const { data: alertaExistente } = await client
-    .from('alertas_reposicao')
-    .select('*')
-    .eq('produto_id', params.produtoId)
-    .eq('status', 'aberto')
-    .maybeSingle();
-
-  if (saldoAtual <= minimo) {
-    const nivel: NivelAlertaDb = saldoAtual === 0 ? 'critico' : 'atencao';
-    if (alertaExistente) {
-      const { data: alertaUpd } = await client
-        .from('alertas_reposicao')
-        .update({ nivel })
-        .eq('id', alertaExistente.id)
-        .select('*')
-        .maybeSingle();
-      alertaAberto = alertaUpd ?? { ...alertaExistente, nivel };
-    } else {
-      const { data: alertaNovo } = await client
-        .from('alertas_reposicao')
-        .insert({
-          produto_id: params.produtoId,
-          nivel,
-          status: 'aberto',
-          aberto_por: params.usuarioId,
-        })
-        .select('*')
-        .maybeSingle();
-      alertaAberto = alertaNovo ?? null;
-    }
-  } else if (alertaExistente) {
-    await client
-      .from('alertas_reposicao')
-      .update({
-        status: 'resolvido',
-        resolvido_por: params.usuarioId,
-        resolvido_em: agoraIso,
-      })
-      .eq('id', alertaExistente.id);
-    alertaAberto = null;
-  }
+  const alertaAberto = await sincronizarAlertaPorSaldoNoBanco({
+    client,
+    produtoId: params.produtoId,
+    usuarioId: params.usuarioId,
+    saldoAtual,
+    estoqueMinimo: minimo,
+    agoraIso,
+  });
 
   return {
     produto,
@@ -1123,8 +1397,9 @@ export async function removerProdutoVitrineNoBanco(
     .select('id');
 
   if (errSoft) {
-    throw new Error(
-      `Falha ao remover produto da vitrine: ${errSoft.message}`
+    throw criarErroOperacionalSupabase(
+      errSoft,
+      'Falha ao remover produto da vitrine'
     );
   }
 

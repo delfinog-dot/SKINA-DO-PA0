@@ -27,7 +27,7 @@ import {
   obterOrigemPadraoPorSetor,
   obterUnidadesPermitidasProduto,
   permiteBandejaProducaoPaes,
-  validarParametrosEstoqueProduto,
+  validarEntradasParametrosEstoqueModal,
   validarQuantidadeContagemVitrine,
 } from '../../domain/vitraEngine.ts';
 
@@ -178,13 +178,20 @@ export function NovoProdutoModal({
       return;
     }
 
-    const minimoNum = Number.parseInt(estoqueMinimo, 10);
-    const idealNum = Number.parseInt(estoqueIdeal, 10);
-    const validacao = validarParametrosEstoqueProduto(minimoNum, idealNum);
-    if (!validacao.valido) {
-      setErro(validacao.erro ?? MENSAGEM_MINIMO_MENOR_QUE_META);
+    const validacaoEstoque = validarEntradasParametrosEstoqueModal(
+      estoqueMinimo,
+      estoqueIdeal
+    );
+    if (
+      !validacaoEstoque.valido ||
+      validacaoEstoque.estoqueMinimo === null ||
+      validacaoEstoque.estoqueIdeal === null
+    ) {
+      setErro(validacaoEstoque.erro ?? MENSAGEM_MINIMO_MENOR_QUE_META);
       return;
     }
+    const minimoNum = validacaoEstoque.estoqueMinimo;
+    const idealNum = validacaoEstoque.estoqueIdeal;
 
     const configBandeja = normalizarConfiguracaoBandejaProduto({
       setor: categoria,

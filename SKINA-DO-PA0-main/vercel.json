@@ -58,5 +58,11 @@
         }
       ]
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/((?!assets/|sw\\.js$|registerSW\\.js$|workbox-.*\\.js$|manifest\\.webmanifest$|.*\\.(?:ico|png|svg|jpg|jpeg|webp|woff|woff2)$).*)",
+      "destination": "/index.html"
+    }
   ]
 }

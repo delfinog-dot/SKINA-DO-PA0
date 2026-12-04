@@ -15,11 +15,11 @@ INSERT INTO public.produtos (
 )
 VALUES
   ('101', 'Pão Francês', 'panificacao', 'producao_propria', 'unidade', 25, TRUE),
-  ('201', 'Coxinha de Frango', 'salgados_terceirizados', 'terceirizado', 'unidade', 15, TRUE),
-  ('202', 'Enroladinho Assado', 'salgados_terceirizados', 'terceirizado', 'unidade', 15, TRUE),
-  ('301', 'Bolo de Cenoura', 'bolos_confeitaria', 'producao_propria', 'unidade', 1, TRUE),
-  ('401', 'Coca-Cola Lata', 'bebidas', 'revenda', 'unidade', 12, TRUE),
-  ('402', 'Água Mineral 500ml', 'bebidas', 'revenda', 'unidade', 12, TRUE)
+  ('201', 'Coxinha de Frango', 'salgados_terceirizados', 'terceirizado', 'unidade', NULL, TRUE),
+  ('202', 'Enroladinho Assado', 'salgados_terceirizados', 'terceirizado', 'unidade', NULL, TRUE),
+  ('301', 'Bolo de Cenoura', 'bolos_confeitaria', 'producao_propria', 'unidade', NULL, TRUE),
+  ('401', 'Coca-Cola Lata', 'bebidas', 'revenda', 'unidade', NULL, TRUE),
+  ('402', 'Água Mineral 500ml', 'bebidas', 'revenda', 'unidade', NULL, TRUE)
 ON CONFLICT (codigo_referencia) DO UPDATE
 SET
   nome = EXCLUDED.nome,

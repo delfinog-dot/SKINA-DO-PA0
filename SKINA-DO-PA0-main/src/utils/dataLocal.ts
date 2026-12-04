@@ -78,6 +78,17 @@ export function dataEhFutura(
   );
 }
 
+/** Indica se a data YYYY-MM-DD escolhida é estritamente anterior ao dia local de hoje. */
+export function dataEhRetroativa(
+  dataYmd?: string | null,
+  referenciaHoje: Date = new Date()
+): boolean {
+  const limpo = (dataYmd ?? '').trim();
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(limpo) && limpo < dataLocalIso(referenciaHoje)
+  );
+}
+
 /**
  * Compõe um timestamp ISO (UTC) preservando exatamente o dia local escolhido (YYYY-MM-DD)
  * combinado com o horário local da gravação (HH:mm:ss.sss), evitando substituir a data

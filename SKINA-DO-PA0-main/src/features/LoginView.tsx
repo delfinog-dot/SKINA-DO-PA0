@@ -14,14 +14,18 @@ import { useBakery } from '../context/BakeryContext.tsx';
 import { NOME_CLIENTE_LOJA, NOME_SISTEMA } from '../data/seedData.ts';
 import {
   MENSAGEM_SUPABASE_NAO_CONFIGURADO,
-  supabase,
   supabaseConfigurado,
 } from '../lib/supabase.ts';
-import { obterPerfilAutenticado } from '../services/vitraService.ts';
 import { ProductIcon } from '../components/ui/ProductIcon.tsx';
 
 function traduzirErroAuth(mensagemOriginal: string): string {
   const msg = mensagemOriginal.toLowerCase();
+  if (
+    msg.includes('não está vinculada ou ativa em public.usuarios') ||
+    msg.includes('configuração ausente:')
+  ) {
+    return mensagemOriginal;
+  }
   if (
     msg.includes('invalid login credentials') ||
     msg.includes('invalid_credentials')
@@ -38,7 +42,7 @@ function traduzirErroAuth(mensagemOriginal: string): string {
 }
 
 export function LoginView() {
-  const { online, carregandoSessao, definirSessaoAutenticada } = useBakery();
+  const { online, carregandoSessao, autenticarComCredenciais } = useBakery();
 
   const [email, setEmail] = useState<string>('');
   const [senha, setSenha] = useState<string>('');
@@ -50,7 +54,7 @@ export function LoginView() {
     e.preventDefault();
     setErro(null);
 
-    if (!supabaseConfigurado || !supabase) {
+    if (!supabaseConfigurado) {
       setErro(MENSAGEM_SUPABASE_NAO_CONFIGURADO);
       return;
     }
@@ -67,40 +71,14 @@ export function LoginView() {
 
     setAutenticando(true);
     try {
-      const { data, error: authError } = await supabase.auth.signInWithPassword(
-        {
-          email: emailLimpo,
-          password: senha,
-        }
-      );
-
-      if (authError || !data.user) {
+      const res = await autenticarComCredenciais(emailLimpo, senha);
+      if (!res.ok) {
         setErro(
           traduzirErroAuth(
-            authError?.message ?? 'Falha na autenticação com o Supabase.'
+            res.erro ?? 'Falha na autenticação com o Supabase.'
           )
         );
-        return;
       }
-
-      const perfilUsuario = await obterPerfilAutenticado(data.user.id);
-
-      if (!perfilUsuario || !perfilUsuario.ativo) {
-        await supabase.auth.signOut();
-        setErro(
-          'Sua conta foi autenticada, mas não está vinculada ou ativa em public.usuarios. Solicite a ativação do acesso à gestão.'
-        );
-        return;
-      }
-
-      await definirSessaoAutenticada(perfilUsuario, data.user.email);
-    } catch (err) {
-      await supabase.auth.signOut().catch(() => undefined);
-      setErro(
-        err instanceof Error
-          ? err.message
-          : 'Erro inesperado ao validar o acesso na vitrine.'
-      );
     } finally {
       setAutenticando(false);
     }

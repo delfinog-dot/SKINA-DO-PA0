@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS public.produtos (
       'salgados_terceirizados',
       'bolos_confeitaria',
       'bebidas',
+      'tapioca_lanches',
+      'frios',
       'outros'
     )
   ),
@@ -46,10 +48,133 @@ CREATE TABLE IF NOT EXISTS public.produtos (
   unidade_controle TEXT NOT NULL DEFAULT 'unidade' CHECK (
     unidade_controle IN ('unidade', 'bandeja', 'duzia', 'kg')
   ),
-  capacidade_bandeja INTEGER NOT NULL DEFAULT 1 CHECK (capacidade_bandeja >= 1),
+  capacidade_bandeja INTEGER,
   ativo BOOLEAN NOT NULL DEFAULT TRUE,
-  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT chk_produtos_bandeja_apenas_paes_proprios CHECK (
+    (
+      unidade_controle <> 'bandeja'
+      OR (categoria = 'panificacao' AND origem = 'producao_propria')
+    )
+    AND (
+      capacidade_bandeja IS NULL
+      OR (
+        categoria = 'panificacao'
+        AND origem = 'producao_propria'
+        AND capacidade_bandeja >= 1
+        AND capacidade_bandeja <= 9999
+      )
+    )
+  )
 );
+
+-- Migração idempotente para bases existentes:
+-- 1) Expande CHECK de public.produtos.categoria para suportar 'tapioca_lanches' e 'frios' sem reclassificar para 'outros';
+-- 2) Libera NULL em capacidade_bandeja, limpa valores residuais fora de produção própria de pães e aplica a constraint.
+DO $$
+DECLARE
+  r RECORD;
+  rc RECORD;
+BEGIN
+  FOR rc IN
+    SELECT c.conname
+    FROM pg_constraint c
+    WHERE c.conrelid = 'public.produtos'::regclass
+      AND c.contype = 'c'
+      AND c.conname <> 'chk_produtos_bandeja_apenas_paes_proprios'
+      AND c.conname <> 'chk_produtos_categoria_setores'
+      AND pg_get_constraintdef(c.oid) ILIKE '%salgados_terceirizados%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.produtos DROP CONSTRAINT IF EXISTS %I', rc.conname);
+  END LOOP;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid = 'public.produtos'::regclass
+      AND conname = 'chk_produtos_categoria_setores'
+  ) THEN
+    ALTER TABLE public.produtos
+      ADD CONSTRAINT chk_produtos_categoria_setores CHECK (
+        categoria IN (
+          'panificacao',
+          'salgados_terceirizados',
+          'bolos_confeitaria',
+          'bebidas',
+          'tapioca_lanches',
+          'frios',
+          'outros'
+        )
+      );
+  END IF;
+
+  ALTER TABLE public.produtos
+    ALTER COLUMN capacidade_bandeja DROP NOT NULL,
+    ALTER COLUMN capacidade_bandeja DROP DEFAULT;
+
+  FOR r IN
+    SELECT c.conname
+    FROM pg_constraint c
+    WHERE c.conrelid = 'public.produtos'::regclass
+      AND c.contype = 'c'
+      AND c.conname <> 'chk_produtos_bandeja_apenas_paes_proprios'
+      AND pg_get_constraintdef(c.oid) ILIKE '%capacidade_bandeja%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.produtos DROP CONSTRAINT IF EXISTS %I', r.conname);
+  END LOOP;
+
+  UPDATE public.produtos
+  SET
+    unidade_controle = CASE
+      WHEN categoria = 'panificacao' AND origem = 'producao_propria'
+        THEN unidade_controle
+      WHEN unidade_controle = 'bandeja'
+        THEN 'unidade'
+      ELSE unidade_controle
+    END,
+    capacidade_bandeja = CASE
+      WHEN categoria = 'panificacao'
+        AND origem = 'producao_propria'
+        AND capacidade_bandeja IS NOT NULL
+        AND capacidade_bandeja BETWEEN 1 AND 9999
+        THEN capacidade_bandeja
+      ELSE NULL
+    END
+  WHERE
+    (
+      NOT (categoria = 'panificacao' AND origem = 'producao_propria')
+      AND (capacidade_bandeja IS NOT NULL OR unidade_controle = 'bandeja')
+    )
+    OR (
+      capacidade_bandeja IS NOT NULL
+      AND (capacidade_bandeja < 1 OR capacidade_bandeja > 9999)
+    );
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid = 'public.produtos'::regclass
+      AND conname = 'chk_produtos_bandeja_apenas_paes_proprios'
+  ) THEN
+    ALTER TABLE public.produtos
+      ADD CONSTRAINT chk_produtos_bandeja_apenas_paes_proprios CHECK (
+        (
+          unidade_controle <> 'bandeja'
+          OR (categoria = 'panificacao' AND origem = 'producao_propria')
+        )
+        AND (
+          capacidade_bandeja IS NULL
+          OR (
+            categoria = 'panificacao'
+            AND origem = 'producao_propria'
+            AND capacidade_bandeja >= 1
+            AND capacidade_bandeja <= 9999
+          )
+        )
+      );
+  END IF;
+END
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_produtos_categoria_ativo
   ON public.produtos (categoria)
@@ -59,10 +184,10 @@ CREATE INDEX IF NOT EXISTS idx_produtos_categoria_ativo
 CREATE TABLE IF NOT EXISTS public.estoque_vitrine (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   produto_id UUID NOT NULL UNIQUE REFERENCES public.produtos (id) ON DELETE CASCADE,
-  saldo_atual INTEGER NOT NULL DEFAULT 0 CHECK (saldo_atual >= 0),
-  estoque_minimo INTEGER NOT NULL DEFAULT 0 CHECK (estoque_minimo >= 0),
+  saldo_atual INTEGER NOT NULL DEFAULT 0 CHECK (saldo_atual >= 0 AND saldo_atual <= 9999),
+  estoque_minimo INTEGER NOT NULL DEFAULT 0 CHECK (estoque_minimo >= 0 AND estoque_minimo <= 9999),
   estoque_ideal INTEGER NOT NULL DEFAULT 1 CHECK (
-    estoque_ideal > 0 AND estoque_ideal >= estoque_minimo
+    estoque_ideal > 0 AND estoque_ideal <= 9999 AND estoque_ideal > estoque_minimo
   ),
   atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -72,10 +197,17 @@ CREATE TABLE IF NOT EXISTS public.conferencias_vitrine (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   produto_id UUID NOT NULL REFERENCES public.produtos (id) ON DELETE CASCADE,
   usuario_id UUID NOT NULL REFERENCES public.usuarios (id) ON DELETE RESTRICT,
-  quantidade_digitada INTEGER NOT NULL CHECK (quantidade_digitada >= 0),
-  saldo_anterior INTEGER NOT NULL CHECK (saldo_anterior >= 0),
+  quantidade_digitada INTEGER NOT NULL CHECK (
+    quantidade_digitada >= 0 AND quantidade_digitada <= 9999
+  ),
+  saldo_anterior INTEGER NOT NULL CHECK (
+    saldo_anterior >= 0 AND saldo_anterior <= 9999
+  ),
   diferenca INTEGER NOT NULL CHECK (diferenca = quantidade_digitada - saldo_anterior),
-  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT chk_conferencia_sem_data_futura CHECK (
+    criado_em <= NOW() + INTERVAL '15 minutes'
+  )
 );
 
 CREATE INDEX IF NOT EXISTS idx_conferencias_produto_criado_em
@@ -109,12 +241,68 @@ CREATE TABLE IF NOT EXISTS public.reposicoes_vitrine (
   produto_id UUID NOT NULL REFERENCES public.produtos (id) ON DELETE CASCADE,
   alerta_id UUID REFERENCES public.alertas_reposicao (id) ON DELETE SET NULL,
   usuario_id UUID NOT NULL REFERENCES public.usuarios (id) ON DELETE RESTRICT,
-  quantidade_reposta INTEGER NOT NULL CHECK (quantidade_reposta > 0),
+  quantidade_reposta INTEGER NOT NULL CHECK (
+    quantidade_reposta > 0 AND quantidade_reposta <= 9999
+  ),
   criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_reposicoes_produto_criado_em
   ON public.reposicoes_vitrine (produto_id, criado_em DESC);
+
+-- Migração idempotente para aplicar teto <= 9999 e bloqueio de data futura em bases existentes
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.estoque_vitrine'::regclass
+      AND conname = 'chk_estoque_vitrine_teto_9999'
+  ) THEN
+    ALTER TABLE public.estoque_vitrine
+      ADD CONSTRAINT chk_estoque_vitrine_teto_9999 CHECK (
+        saldo_atual BETWEEN 0 AND 9999
+        AND estoque_minimo BETWEEN 0 AND 9999
+        AND estoque_ideal BETWEEN 1 AND 9999
+      );
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.conferencias_vitrine'::regclass
+      AND conname = 'chk_conferencias_vitrine_teto_9999'
+  ) THEN
+    ALTER TABLE public.conferencias_vitrine
+      ADD CONSTRAINT chk_conferencias_vitrine_teto_9999 CHECK (
+        quantidade_digitada BETWEEN 0 AND 9999
+        AND saldo_anterior BETWEEN 0 AND 9999
+      );
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.conferencias_vitrine'::regclass
+      AND conname = 'chk_conferencia_sem_data_futura'
+  ) THEN
+    ALTER TABLE public.conferencias_vitrine
+      ADD CONSTRAINT chk_conferencia_sem_data_futura CHECK (
+        criado_em <= NOW() + INTERVAL '15 minutes'
+      ) NOT VALID;
+    ALTER TABLE public.conferencias_vitrine
+      VALIDATE CONSTRAINT chk_conferencia_sem_data_futura;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.reposicoes_vitrine'::regclass
+      AND conname = 'chk_reposicoes_vitrine_teto_9999'
+  ) THEN
+    ALTER TABLE public.reposicoes_vitrine
+      ADD CONSTRAINT chk_reposicoes_vitrine_teto_9999 CHECK (
+        quantidade_reposta BETWEEN 1 AND 9999
+      );
+  END IF;
+END
+$$;
 
 -- ============================================================================
 -- 2. FUNÇÕES AUXILIARES DE AUTORIZAÇÃO SEM RECURSÃO DE RLS
@@ -343,6 +531,42 @@ CREATE POLICY alertas_reposicao_update_equipe ON public.alertas_reposicao
   FOR UPDATE TO authenticated
   USING (public.vitra_eh_equipe())
   WITH CHECK (public.vitra_eh_equipe());
+
+-- Protege campos imutáveis e rastreabilidade de auditoria em public.alertas_reposicao
+CREATE OR REPLACE FUNCTION public.vitra_proteger_auditoria_alertas()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.produto_id IS DISTINCT FROM OLD.produto_id
+     OR NEW.aberto_por IS DISTINCT FROM OLD.aberto_por
+     OR NEW.criado_em IS DISTINCT FROM OLD.criado_em THEN
+    RAISE EXCEPTION 'Não é permitido alterar campos imutáveis de auditoria do alerta.';
+  END IF;
+
+  IF OLD.status = 'resolvido' AND NEW.status <> 'resolvido' THEN
+    RAISE EXCEPTION 'Um alerta resolvido não pode ser reaberto; registre um novo alerta.';
+  END IF;
+
+  IF NEW.status = 'resolvido' AND OLD.status <> 'resolvido' THEN
+    NEW.resolvido_por := COALESCE(public.vitra_usuario_id(), NEW.resolvido_por);
+    NEW.resolvido_em := COALESCE(NEW.resolvido_em, NOW());
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.vitra_proteger_auditoria_alertas() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.vitra_proteger_auditoria_alertas() TO authenticated;
+
+DROP TRIGGER IF EXISTS trg_proteger_auditoria_alertas ON public.alertas_reposicao;
+CREATE TRIGGER trg_proteger_auditoria_alertas
+  BEFORE UPDATE ON public.alertas_reposicao
+  FOR EACH ROW
+  EXECUTE FUNCTION public.vitra_proteger_auditoria_alertas();
 
 DROP POLICY IF EXISTS alertas_reposicao_delete_gestao ON public.alertas_reposicao;
 CREATE POLICY alertas_reposicao_delete_gestao ON public.alertas_reposicao

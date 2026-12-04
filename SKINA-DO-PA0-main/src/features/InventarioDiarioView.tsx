@@ -17,7 +17,9 @@ import {
   consolidarHistoricoPorDiaETurnos,
   contarConferenciasPorPeriodo,
   escolherFiltroPeriodoParaData,
+  filtrarApenasConferenciasFormaisDeTurno,
   filtrarConferenciasPorPeriodo,
+  sincronizarDataReferenciaNaViradaDoDia,
   validarQuantidadeContagemVitrine,
   vincularTurnosConhecidosConferencias,
   type FiltroPeriodoConferencias,
@@ -65,12 +67,49 @@ export function InventarioDiarioView() {
     salvarContagemVitrine,
   } = useBakery();
 
-  const [dataReferencia, setDataReferencia] = useState<string>(() =>
-    dataLocalIso()
-  );
+  const [hojeIso, setHojeIso] = useState<string>(() => dataLocalIso());
+  const ultimoHojeConhecidoRef = useRef<string>(hojeIso);
+  const [dataReferencia, setDataReferencia] = useState<string>(() => hojeIso);
   const [turno, setTurno] = useState<TurnoContagem>('troca_turno');
   const produtoEmFocoRef = useRef<string | null>(null);
   const saldosSincronizadosRef = useRef<Record<string, number>>({});
+
+  // Atualiza automaticamente a data de referência e os filtros na virada da meia-noite ou retorno de foco,
+  // preservando data retroativa quando o operador tiver escolhido manualmente um dia anterior.
+  useEffect(() => {
+    const verificarViradaDoDia = () => {
+      const novoHoje = dataLocalIso();
+      if (novoHoje === ultimoHojeConhecidoRef.current) {
+        return;
+      }
+      const anterior = ultimoHojeConhecidoRef.current;
+      ultimoHojeConhecidoRef.current = novoHoje;
+      setHojeIso(novoHoje);
+      setDataReferencia((atual) =>
+        sincronizarDataReferenciaNaViradaDoDia({
+          dataSelecionadaAtual: atual,
+          ultimoHojeConhecido: anterior,
+          novoHojeIso: novoHoje,
+        }).novaDataReferencia
+      );
+    };
+
+    const handleVisibilidade = () => {
+      if (document.visibilityState === 'visible') {
+        verificarViradaDoDia();
+      }
+    };
+
+    window.addEventListener('focus', verificarViradaDoDia);
+    document.addEventListener('visibilitychange', handleVisibilidade);
+    const timerId = window.setInterval(verificarViradaDoDia, 30_000);
+
+    return () => {
+      window.removeEventListener('focus', verificarViradaDoDia);
+      document.removeEventListener('visibilitychange', handleVisibilidade);
+      window.clearInterval(timerId);
+    };
+  }, []);
 
   const [contagens, setContagens] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {};
@@ -134,6 +173,11 @@ export function InventarioDiarioView() {
     setErroValidacaoContagem(null);
   }, [perfilAtivo?.id]);
 
+  const referenciaHojeMemo = useMemo(() => {
+    const [ano, mes, dia] = hojeIso.split('-').map(Number);
+    return new Date(ano || 2026, (mes || 1) - 1, dia || 1, 12, 0, 0);
+  }, [hojeIso]);
+
   const conferenciasComTurno = useMemo(
     () =>
       vincularTurnosConhecidosConferencias(
@@ -143,24 +187,40 @@ export function InventarioDiarioView() {
     [ultimasConferencias, estado.inventarios]
   );
 
-  const contagensPorPeriodo = useMemo(
-    () => contarConferenciasPorPeriodo(conferenciasComTurno),
+  // Separa checkpoints formais de turno (Abertura / Troca de Turno / Fechamento) dos ajustes avulsos de vitrine,
+  // mantendo todas as movimentações como base de cálculo real de Delta e Saída observada.
+  const conferenciasFormaisTurno = useMemo(
+    () => filtrarApenasConferenciasFormaisDeTurno(conferenciasComTurno),
     [conferenciasComTurno]
   );
 
+  const contagensPorPeriodo = useMemo(
+    () =>
+      contarConferenciasPorPeriodo(
+        conferenciasFormaisTurno,
+        referenciaHojeMemo
+      ),
+    [conferenciasFormaisTurno, referenciaHojeMemo]
+  );
+
   const conferenciasFiltradas = useMemo(
-    () => filtrarConferenciasPorPeriodo(conferenciasComTurno, filtroPeriodo),
-    [conferenciasComTurno, filtroPeriodo]
+    () =>
+      filtrarConferenciasPorPeriodo(
+        conferenciasFormaisTurno,
+        filtroPeriodo,
+        referenciaHojeMemo
+      ),
+    [conferenciasFormaisTurno, filtroPeriodo, referenciaHojeMemo]
   );
 
   const diasConsolidados = useMemo(
     () =>
       consolidarHistoricoPorDiaETurnos(
         conferenciasFiltradas,
-        new Date(),
+        referenciaHojeMemo,
         conferenciasComTurno
       ),
-    [conferenciasFiltradas, conferenciasComTurno]
+    [conferenciasFiltradas, conferenciasComTurno, referenciaHojeMemo]
   );
 
   const alternarFluxoDoDia = (dataIso: string) => {
@@ -280,7 +340,7 @@ export function InventarioDiarioView() {
                 id="cnt-data"
                 type="date"
                 required
-                max={dataLocalIso()}
+                max={hojeIso}
                 disabled={salvandoContagemLote}
                 value={dataReferencia}
                 onChange={(e) => setDataReferencia(e.target.value)}

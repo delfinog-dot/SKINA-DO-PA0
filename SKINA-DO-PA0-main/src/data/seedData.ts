@@ -43,7 +43,7 @@ export function criarProdutosIniciais(agoraIso: string): ProdutoSkina[] {
       top15: true,
       equivalencia: {
         unidadeVenda: 'un',
-        capacidadeBandeja: 15,
+        capacidadeBandeja: null,
         validadeDias: 2,
       },
       estoqueInicial: 24,
@@ -67,7 +67,7 @@ export function criarProdutosIniciais(agoraIso: string): ProdutoSkina[] {
       top15: true,
       equivalencia: {
         unidadeVenda: 'un',
-        capacidadeBandeja: 15,
+        capacidadeBandeja: null,
         validadeDias: 2,
       },
       estoqueInicial: 20,
@@ -91,7 +91,7 @@ export function criarProdutosIniciais(agoraIso: string): ProdutoSkina[] {
       top15: true,
       equivalencia: {
         unidadeVenda: 'un',
-        capacidadeBandeja: 1,
+        capacidadeBandeja: null,
         validadeDias: 4,
       },
       estoqueInicial: 8,
@@ -115,7 +115,7 @@ export function criarProdutosIniciais(agoraIso: string): ProdutoSkina[] {
       top15: true,
       equivalencia: {
         unidadeVenda: 'un',
-        capacidadeBandeja: 12,
+        capacidadeBandeja: null,
         validadeDias: 90,
       },
       estoqueInicial: 24,
@@ -139,7 +139,7 @@ export function criarProdutosIniciais(agoraIso: string): ProdutoSkina[] {
       top15: true,
       equivalencia: {
         unidadeVenda: 'un',
-        capacidadeBandeja: 12,
+        capacidadeBandeja: null,
         validadeDias: 180,
       },
       estoqueInicial: 30,

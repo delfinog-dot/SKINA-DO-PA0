@@ -12,6 +12,8 @@ import {
   agruparConferenciasPorLote,
   agruparHistoricoConferenciasPorDia,
   aplicarContagemDigitadaEmLista,
+  aplicarContagemLoteEmProdutos,
+  aplicarMarcadorAjusteAvulsoEmTimestamp,
   aplicarMarcadorTurnoEmTimestamp,
   aplicarReposicaoEmLista,
   buscarProdutosPreditivo,
@@ -20,27 +22,38 @@ import {
   classificarStatusVitrine,
   classificarTipoReposicao,
   classificarTurnoConferencia,
+  codificarCodigoReferenciaSetorLegado,
   consolidarHistoricoPorDiaETurnos,
   contarConferenciasPorPeriodo,
+  decodificarCodigoPdvParaExibicao,
   descreverSugestaoAlertaReposicao,
+  deveSincronizarSaldoAoVivoNaContagem,
+  ehTimestampAjusteAvulsoVitrine,
   escolherFiltroPeriodoParaData,
+  executarEmLotesConcorrentes,
   extrairQuantidadeReposicaoInput,
   extrairTurnoDeTimestampConferencia,
+  filtrarApenasConferenciasFormaisDeTurno,
   filtrarConferenciasPorPeriodo,
   formatarRotuloDiaConsolidadoBr,
   gerarTextoListaWhatsApp,
   inicializarFormularioModalProduto,
+  mapearCategoriaDbParaUi,
+  mapearCategoriaUiParaDb,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
   normalizarConfiguracaoBandejaProduto,
   obterAlertasReposicao,
   obterOrigemPadraoPorSetor,
+  obterSaldoAnteriorHistoricoProduto,
   obterUnidadesPermitidasProduto,
   permiteBandejaProducaoPaes,
   podeGerenciarCatalogoVitrine,
   reconciliarItemInventario,
   removerProdutoDeLista,
   resolverInputReposicaoCard,
+  sincronizarDataReferenciaNaViradaDoDia,
+  validarEntradasParametrosEstoqueModal,
   validarParametrosEstoqueProduto,
   validarQuantidadeContagemVitrine,
   validarQuantidadeReposicaoVitrine,
@@ -49,6 +62,7 @@ import {
 import { criarEstadoInicial } from '../data/seedData.ts';
 import {
   dataEhFutura,
+  dataEhRetroativa,
   comporTimestampDataContagemLocal,
   diaLocalDeIso,
   formatarDataContagemConfirmacaoBr,
@@ -1871,4 +1885,491 @@ test('Fluxos por turno (Abertura, Troca de Turno e Fechamento) preservam agrupam
     ]
   );
   assert.equal(vinculadoPorIdCache[0]?.turno, 'abertura');
+});
+
+test('Lote 1 [BUG-01]: contagem retroativa registra histórico sem sobrescrever saldo atual nem alertas de hoje', () => {
+  const referenciaHoje = new Date(2026, 11, 4, 10, 30, 0, 0); // 04/12/2026
+  assert.equal(dataEhRetroativa('2026-12-03', referenciaHoje), true);
+  assert.equal(dataEhRetroativa('2026-12-04', referenciaHoje), false);
+  assert.equal(
+    deveSincronizarSaldoAoVivoNaContagem('2026-12-03', referenciaHoje),
+    false
+  );
+  assert.equal(
+    deveSincronizarSaldoAoVivoNaContagem('2026-12-04', referenciaHoje),
+    true
+  );
+
+  const estadoInicial = criarEstadoInicial();
+  // Simula vitrine ao vivo de hoje: Pão Francês abastecido (90 un, sem alerta) e Coxinha crítica (2 un, alerta aberto)
+  const produtosHoje = estadoInicial.produtos.map((p) => {
+    if (p.id === 'pao-frances') {
+      return {
+        ...p,
+        quantidadeAtual: 90,
+        solicitacaoReposicaoAberta: false,
+        nivelAlertaAberto: null,
+      };
+    }
+    if (p.id === 'coxinha-frango') {
+      return {
+        ...p,
+        quantidadeAtual: 2,
+        solicitacaoReposicaoAberta: true,
+        nivelAlertaAberto: 'atencao' as const,
+      };
+    }
+    return p;
+  });
+
+  // Lote retroativo de ontem (03/12/2026) com Pão Francês zerado (0) e Coxinha cheia (25)
+  const itensRetroativos = [
+    { produtoId: 'pao-frances', contagemFisica: 0 },
+    { produtoId: 'coxinha-frango', contagemFisica: 25 },
+  ];
+
+  const aposRetroativa = aplicarContagemLoteEmProdutos(
+    produtosHoje,
+    itensRetroativos,
+    '2026-12-03',
+    '2026-12-04T15:30:00.000Z',
+    referenciaHoje
+  );
+
+  // Saldo e alertas ao vivo de hoje permanecem 100% intactos
+  const paoAposRetro = aposRetroativa.find((p) => p.id === 'pao-frances')!;
+  const coxinhaAposRetro = aposRetroativa.find(
+    (p) => p.id === 'coxinha-frango'
+  )!;
+  assert.equal(paoAposRetro.quantidadeAtual, 90);
+  assert.equal(paoAposRetro.solicitacaoReposicaoAberta, false);
+  assert.equal(coxinhaAposRetro.quantidadeAtual, 2);
+  assert.equal(coxinhaAposRetro.solicitacaoReposicaoAberta, true);
+
+  // Quando a contagem é de hoje (04/12/2026), atualiza normalmente saldo e alertas
+  const aposHoje = aplicarContagemLoteEmProdutos(
+    produtosHoje,
+    itensRetroativos,
+    '2026-12-04',
+    '2026-12-04T15:30:00.000Z',
+    referenciaHoje
+  );
+  const paoAposHoje = aposHoje.find((p) => p.id === 'pao-frances')!;
+  const coxinhaAposHoje = aposHoje.find((p) => p.id === 'coxinha-frango')!;
+  assert.equal(paoAposHoje.quantidadeAtual, 0);
+  assert.equal(paoAposHoje.solicitacaoReposicaoAberta, true);
+  assert.equal(paoAposHoje.nivelAlertaAberto, 'critico');
+  assert.equal(coxinhaAposHoje.quantidadeAtual, 25);
+  assert.equal(coxinhaAposHoje.solicitacaoReposicaoAberta, false);
+
+  // Calcula saldo anterior histórico antes do timestamp retroativo sem misturar com o saldo de hoje
+  const historicoConhecido = [
+    {
+      id: 'conf-hoje-abertura',
+      usuarioId: 'u1',
+      criadoEm: '2026-12-04T10:00:00.101Z',
+      dataReferencia: '2026-12-04',
+      responsavelNome: 'Gestão',
+      totalItens: 1,
+      resumoItens: 'Pão Francês: 90',
+      itens: [
+        {
+          produtoId: 'pao-frances',
+          produtoNome: 'Pão Francês',
+          unidade: 'un',
+          quantidadeDigitada: 90,
+        },
+      ],
+    },
+    {
+      id: 'conf-ontem-abertura',
+      usuarioId: 'u1',
+      criadoEm: '2026-12-03T10:00:00.101Z',
+      dataReferencia: '2026-12-03',
+      responsavelNome: 'Gestão',
+      totalItens: 1,
+      resumoItens: 'Pão Francês: 42',
+      itens: [
+        {
+          produtoId: 'pao-frances',
+          produtoNome: 'Pão Francês',
+          unidade: 'un',
+          quantidadeDigitada: 42,
+        },
+      ],
+    },
+  ];
+  assert.equal(
+    obterSaldoAnteriorHistoricoProduto(
+      historicoConhecido,
+      'pao-frances',
+      '2026-12-03T21:00:00.303Z'
+    ),
+    42
+  );
+});
+
+test('Lote 1 [BUG-04]: seedData e schema mantêm capacidadeBandeja null fora de produção própria de pães', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  const estado = criarEstadoInicial();
+  for (const prod of estado.produtos) {
+    if (permiteBandejaProducaoPaes(prod.categoria, prod.origem)) {
+      assert.equal(prod.equivalencia.capacidadeBandeja, 25);
+    } else {
+      assert.equal(
+        prod.equivalencia.capacidadeBandeja,
+        null,
+        `Produto ${prod.nome} fora de pães próprios deve ter capacidadeBandeja null`
+      );
+    }
+  }
+
+  // Pão próprio sem capacidade informada preserva null sem virar 1
+  const paoSemCap = normalizarConfiguracaoBandejaProduto({
+    setor: 'panificacao',
+    origem: 'producao_propria',
+    unidade: 'unidade',
+    capacidadeBandeja: null,
+  });
+  assert.equal(paoSemCap.valido, true);
+  assert.equal(paoSemCap.capacidadeBandeja, null);
+
+  const raizProjeto = path.resolve(import.meta.dirname, '../..');
+  const schemaSql = fs.readFileSync(
+    path.join(raizProjeto, 'src/db/schema_vitrine.sql'),
+    'utf8'
+  );
+  const seedSql = fs.readFileSync(
+    path.join(raizProjeto, 'src/db/seed_vitrine.sql'),
+    'utf8'
+  );
+  const vercelJson = JSON.parse(
+    fs.readFileSync(path.join(raizProjeto, 'vercel.json'), 'utf8')
+  ) as { rewrites?: Array<{ source: string; destination: string }> };
+
+  assert.equal(
+    schemaSql.includes('chk_produtos_bandeja_apenas_paes_proprios'),
+    true
+  );
+  assert.equal(
+    schemaSql.includes('ALTER COLUMN capacidade_bandeja DROP NOT NULL'),
+    true
+  );
+  assert.equal(
+    seedSql.includes(
+      "('201', 'Coxinha de Frango', 'salgados_terceirizados', 'terceirizado', 'unidade', NULL, TRUE)"
+    ),
+    true
+  );
+  assert.equal(Array.isArray(vercelJson.rewrites), true);
+  assert.equal(vercelJson.rewrites?.[0]?.destination, '/index.html');
+});
+
+test('Lote 2 [BUG-03]: validarParametrosEstoqueProduto e validarEntradasParametrosEstoqueModal exigem inteiros estritos e rejeitam decimais, notação científica e sufixos', () => {
+  // Números fracionários devem falhar mesmo quando 0 <= min < ideal <= 9999
+  assert.equal(validarParametrosEstoqueProduto(4.9, 15).valido, false);
+  assert.equal(validarParametrosEstoqueProduto(4, 15.8).valido, false);
+  assert.equal(validarParametrosEstoqueProduto(2.5, 10.7).valido, false);
+  assert.equal(validarParametrosEstoqueProduto(0, 1).valido, true);
+  assert.equal(validarParametrosEstoqueProduto(9998, 9999).valido, true);
+
+  // Entradas de texto do NovoProdutoModal rejeitam truncamento silencioso de parseInt
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('4.9', '15').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('4', '15.8').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('2e2', '500').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('4', '2e2').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('10un', '25').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('', '15').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('4', '').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('4', '0').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('-1', '15').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('15', '15').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('10000', '10001').valido,
+    false
+  );
+  assert.equal(
+    validarEntradasParametrosEstoqueModal('10', '10000').valido,
+    false
+  );
+
+  const ok = validarEntradasParametrosEstoqueModal('  0 ', ' 25 ');
+  assert.equal(ok.valido, true);
+  assert.equal(ok.estoqueMinimo, 0);
+  assert.equal(ok.estoqueIdeal, 25);
+});
+
+test('Lote 2 [CONC-03]: executarEmLotesConcorrentes respeita o limite simultâneo máximo e preserva a ordem dos resultados', async () => {
+  const itens = Array.from({ length: 18 }, (_, i) => i + 1);
+  let emExecucaoAgora = 0;
+  let picoSimultaneo = 0;
+
+  const resultados = await executarEmLotesConcorrentes(
+    itens,
+    5,
+    async (valor) => {
+      emExecucaoAgora += 1;
+      if (emExecucaoAgora > picoSimultaneo) {
+        picoSimultaneo = emExecucaoAgora;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 6));
+      emExecucaoAgora -= 1;
+      return valor * 10;
+    }
+  );
+
+  assert.equal(
+    picoSimultaneo <= 5,
+    true,
+    `Concorrência máxima observada (${picoSimultaneo}) excedeu o limite 5`
+  );
+  assert.equal(picoSimultaneo, 5);
+  assert.deepEqual(
+    resultados,
+    itens.map((v) => v * 10)
+  );
+  assert.deepEqual(
+    await executarEmLotesConcorrentes([], 5, async (x) => x),
+    []
+  );
+});
+
+test('Lote 3 [BUG-05]: setores tapioca_lanches, frios e subprodutos persistem após reload, troca de perfil e com código PDV customizado', () => {
+  // 1) Mapeamento direto 1:1 com a coluna public.produtos.categoria atualizada
+  for (const setor of [
+    'forno',
+    'salgados',
+    'tapioca_lanches',
+    'confeitaria',
+    'frios',
+    'bebidas',
+    'subprodutos',
+  ] as const) {
+    const dbCat = mapearCategoriaUiParaDb(setor);
+    const uiRecarregada = mapearCategoriaDbParaUi(
+      dbCat,
+      obterOrigemPadraoPorSetor(setor),
+      'Queijo Coalho Especial', // nome sem palavra "tapioca"/"lanche"
+      '501' // código PDV manual sem prefixo LAN-
+    );
+    assert.equal(
+      uiRecarregada,
+      setor,
+      `Setor ${setor} (DB: ${dbCat}) deveria ser restaurado fielmente após reload/troca de perfil`
+    );
+  }
+
+  // 2) Fallback reversível em bancos legados onde categoria ainda é 'outros'
+  const codLancheLegado = codificarCodigoReferenciaSetorLegado(
+    '501',
+    'tapioca_lanches'
+  );
+  assert.equal(codLancheLegado, 'LAN-501');
+  assert.equal(decodificarCodigoPdvParaExibicao(codLancheLegado), '501');
+  assert.equal(
+    mapearCategoriaDbParaUi(
+      'outros',
+      'producao_propria',
+      'Queijo Coalho Assado',
+      codLancheLegado
+    ),
+    'tapioca_lanches'
+  );
+
+  const codFriosLegado = codificarCodigoReferenciaSetorLegado('610', 'frios');
+  assert.equal(codFriosLegado, 'FRI-610');
+  assert.equal(decodificarCodigoPdvParaExibicao(codFriosLegado), '610');
+  assert.equal(
+    mapearCategoriaDbParaUi(
+      'outros',
+      'producao_propria',
+      'Manteiga Aviação',
+      codFriosLegado
+    ),
+    'frios'
+  );
+});
+
+test('Lote 3 [BUG-06, BUG-07, CONC-06]: agruparHistoricoConferenciasPorDia inclui turno e ajustes avulsos da vitrine não poluem checkpoints formais de turno', () => {
+  const referenciaHoje = new Date(2026, 11, 4, 16, 0, 0); // 04/12/2026
+
+  const tsAbertura = aplicarMarcadorTurnoEmTimestamp(
+    comporTimestampDataContagemLocal(
+      '2026-12-04',
+      new Date(2026, 11, 4, 7, 30, 10)
+    ),
+    'abertura'
+  );
+  // Dois ajustes unitários rápidos nos cards da Vitrine 2s depois e 4s depois
+  const tsAvulsoPao = aplicarMarcadorAjusteAvulsoEmTimestamp(
+    comporTimestampDataContagemLocal(
+      '2026-12-04',
+      new Date(2026, 11, 4, 7, 30, 12)
+    )
+  );
+  const tsAvulsoCoxinha = aplicarMarcadorAjusteAvulsoEmTimestamp(
+    comporTimestampDataContagemLocal(
+      '2026-12-04',
+      new Date(2026, 11, 4, 7, 30, 14)
+    )
+  );
+  // Lote formal de Troca de Turno com 2 itens que demoraram 12s entre si por oscilação de rede 4G
+  const tsTrocaItem1 = aplicarMarcadorTurnoEmTimestamp(
+    comporTimestampDataContagemLocal(
+      '2026-12-04',
+      new Date(2026, 11, 4, 14, 10, 0)
+    ),
+    'troca_turno'
+  );
+  const tsTrocaItem2 = aplicarMarcadorTurnoEmTimestamp(
+    comporTimestampDataContagemLocal(
+      '2026-12-04',
+      new Date(2026, 11, 4, 14, 10, 12)
+    ),
+    'troca_turno'
+  );
+
+  assert.equal(ehTimestampAjusteAvulsoVitrine(tsAvulsoPao), true);
+  assert.equal(ehTimestampAjusteAvulsoVitrine(tsAbertura), false);
+
+  const lotes = agruparConferenciasPorLote(
+    [
+      {
+        id: 'tr-2',
+        usuarioId: 'u-gestao',
+        responsavelNome: 'Gestão',
+        produtoId: 'coxinha',
+        produtoNome: 'Coxinha',
+        unidade: 'un',
+        quantidadeDigitada: 6,
+        criadoEm: tsTrocaItem2,
+      },
+      {
+        id: 'tr-1',
+        usuarioId: 'u-gestao',
+        responsavelNome: 'Gestão',
+        produtoId: 'pao',
+        produtoNome: 'Pão Francês',
+        unidade: 'un',
+        quantidadeDigitada: 15,
+        criadoEm: tsTrocaItem1,
+      },
+      {
+        id: 'av-2',
+        usuarioId: 'u-gestao',
+        responsavelNome: 'Gestão',
+        produtoId: 'coxinha',
+        produtoNome: 'Coxinha',
+        unidade: 'un',
+        quantidadeDigitada: 10,
+        criadoEm: tsAvulsoCoxinha,
+      },
+      {
+        id: 'av-1',
+        usuarioId: 'u-gestao',
+        responsavelNome: 'Gestão',
+        produtoId: 'pao',
+        produtoNome: 'Pão Francês',
+        unidade: 'un',
+        quantidadeDigitada: 22,
+        criadoEm: tsAvulsoPao,
+      },
+      {
+        id: 'ab-1',
+        usuarioId: 'u-gestao',
+        responsavelNome: 'Gestão',
+        produtoId: 'pao',
+        produtoNome: 'Pão Francês',
+        unidade: 'un',
+        quantidadeDigitada: 30,
+        criadoEm: tsAbertura,
+      },
+    ],
+    50
+  );
+
+  // Lote formal de Troca de Turno manteve os 2 itens juntos mesmo com 12s de diferença,
+  // e os 2 ajustes avulsos não se fundiram entre si nem entraram no lote de Abertura!
+  const formais = filtrarApenasConferenciasFormaisDeTurno(
+    vincularTurnosConhecidosConferencias(lotes, [])
+  );
+  assert.equal(formais.length, 2);
+  assert.equal(formais[0]?.turno, 'troca_turno');
+  assert.equal(formais[0]?.totalItens, 2);
+  assert.equal(formais[1]?.turno, 'abertura');
+  assert.equal(formais[1]?.totalItens, 1);
+
+  // BUG-06: agruparHistoricoConferenciasPorDia preserva turno nos registros formais e omite nos avulsos
+  const agrupadoPorDia = agruparHistoricoConferenciasPorDia(
+    lotes,
+    referenciaHoje
+  );
+  const regTroca = agrupadoPorDia[0]?.registros.find((r) => r.id === 'tr-2');
+  const regAvulso = agrupadoPorDia[0]?.registros.find((r) => r.id === 'av-1');
+  assert.equal(regTroca?.turno, 'troca_turno');
+  assert.equal(regAvulso?.turno, undefined);
+
+  // Consolidado da aba Contagem conta apenas os 2 checkpoints formais (Abertura + Troca),
+  // mas considera os ajustes intermediários na base completa de Delta
+  const diasConsolidados = consolidarHistoricoPorDiaETurnos(
+    formais,
+    referenciaHoje,
+    lotes
+  );
+  assert.equal(diasConsolidados[0]?.totalCheckpoints, 2);
+  assert.equal(diasConsolidados[0]?.turnos[0]?.totalCheckpoints, 1); // Abertura
+  assert.equal(diasConsolidados[0]?.turnos[1]?.totalCheckpoints, 1); // Troca de Turno
+  assert.equal(diasConsolidados[0]?.turnos[2]?.possuiRegistros, false); // Fechamento
+});
+
+test('Lote 3 [BUG-09]: sincronizarDataReferenciaNaViradaDoDia avança hoje automaticamente e preserva datas retroativas escolhidas', () => {
+  // Estava na data padrão de ontem ('2026-12-03') e virou meia-noite para '2026-12-04' -> avança!
+  const avancou = sincronizarDataReferenciaNaViradaDoDia({
+    dataSelecionadaAtual: '2026-12-03',
+    ultimoHojeConhecido: '2026-12-03',
+    novoHojeIso: '2026-12-04',
+  });
+  assert.equal(avancou.novaDataReferencia, '2026-12-04');
+  assert.equal(avancou.novoHojeConhecido, '2026-12-04');
+
+  // Operador escolheu manualmente data retroativa ('2026-11-30') em '2026-12-03' e virou para '2026-12-04' -> preserva '2026-11-30'!
+  const preservouRetroativa = sincronizarDataReferenciaNaViradaDoDia({
+    dataSelecionadaAtual: '2026-11-30',
+    ultimoHojeConhecido: '2026-12-03',
+    novoHojeIso: '2026-12-04',
+  });
+  assert.equal(preservouRetroativa.novaDataReferencia, '2026-11-30');
+  assert.equal(preservouRetroativa.novoHojeConhecido, '2026-12-04');
 });

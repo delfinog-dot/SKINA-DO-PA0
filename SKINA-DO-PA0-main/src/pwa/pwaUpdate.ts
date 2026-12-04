@@ -19,7 +19,9 @@ const ouvintes = new Set<() => void>();
 let inicializado = false;
 let verificandoAtualizacao = false;
 let recarregandoPagina = false;
+let reloadDisparado = false;
 let timerAutoReload: number | null = null;
+let timerIntervaloVerificacaoSw: number | null = null;
 let swRegistrationAtual: ServiceWorkerRegistration | undefined;
 let swScriptUrlAtual = '/sw.js';
 let dispararUpdateSw: ((reloadPage?: boolean) => Promise<void>) | null = null;
@@ -93,11 +95,27 @@ function sinalizarNovaVersaoDisponivel(): void {
   agendarAutoReloadSeOcioso();
 }
 
+function executarReloadUnico(): void {
+  if (typeof window === 'undefined' || reloadDisparado) return;
+  reloadDisparado = true;
+  window.location.reload();
+}
+
 export function aplicarAtualizacaoPwa(): void {
   if (typeof window === 'undefined' || recarregandoPagina) return;
   recarregandoPagina = true;
   limparTimerAutoReload();
   definirEstado({ novaVersaoDisponivel: true, atualizando: true });
+
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener(
+      'controllerchange',
+      () => {
+        executarReloadUnico();
+      },
+      { once: true }
+    );
+  }
 
   try {
     swRegistrationAtual?.waiting?.postMessage({ type: 'SKIP_WAITING' });
@@ -107,15 +125,15 @@ export function aplicarAtualizacaoPwa(): void {
 
   if (dispararUpdateSw) {
     void dispararUpdateSw(true).finally(() => {
-      window.location.reload();
+      executarReloadUnico();
     });
     window.setTimeout(() => {
-      window.location.reload();
-    }, 80);
+      executarReloadUnico();
+    }, 600);
     return;
   }
 
-  window.location.reload();
+  executarReloadUnico();
 }
 
 export async function verificarAtualizacaoServiceWorker(): Promise<void> {
@@ -185,7 +203,10 @@ export function iniciarAtualizacaoAutomaticaPwa(): void {
 
       void verificarAtualizacaoServiceWorker();
 
-      window.setInterval(() => {
+      if (timerIntervaloVerificacaoSw !== null) {
+        window.clearInterval(timerIntervaloVerificacaoSw);
+      }
+      timerIntervaloVerificacaoSw = window.setInterval(() => {
         if (document.visibilityState === 'visible') {
           void verificarAtualizacaoServiceWorker();
         }

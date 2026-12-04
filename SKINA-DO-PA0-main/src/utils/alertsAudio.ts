@@ -28,7 +28,11 @@ export async function solicitarPermissaoNotificacao(): Promise<StatusPermissaoNo
   }
 }
 
-/** Dispara notificação nativa local no celular/navegador se autorizada. */
+/**
+ * Dispara notificação nativa local no celular/navegador se autorizada.
+ * Prioriza ServiceWorkerRegistration.showNotification() (obrigatório no Chrome Android / PWA)
+ * e usa o construtor new Notification(...) apenas como fallback em navegadores desktop sem SW ativo.
+ */
 export function dispararNotificacaoNativa(
   titulo: string,
   corpo: string,
@@ -41,10 +45,50 @@ export function dispararNotificacaoNativa(
   ) {
     return false;
   }
+
+  const tagFinal = tag ?? 'vitra-reposicao';
+
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => {
+        if (reg && typeof reg.showNotification === 'function') {
+          return reg.showNotification(titulo, {
+            body: corpo,
+            tag: tagFinal,
+            silent: false,
+            icon: '/pwa-192x192.png',
+            badge: '/pwa-192x192.png',
+          });
+        }
+        try {
+          new Notification(titulo, {
+            body: corpo,
+            tag: tagFinal,
+            silent: false,
+          });
+        } catch {
+          // Navegador móvel sem SW registrado ainda
+        }
+      })
+      .catch(() => {
+        try {
+          new Notification(titulo, {
+            body: corpo,
+            tag: tagFinal,
+            silent: false,
+          });
+        } catch {
+          // Ignora falha silenciosamente
+        }
+      });
+    return true;
+  }
+
   try {
     new Notification(titulo, {
       body: corpo,
-      tag: tag ?? 'vitra-reposicao',
+      tag: tagFinal,
       silent: false,
     });
     return true;

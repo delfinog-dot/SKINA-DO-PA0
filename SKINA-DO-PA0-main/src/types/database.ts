@@ -10,6 +10,8 @@ export type CategoriaProdutoDb =
   | 'salgados_terceirizados'
   | 'bolos_confeitaria'
   | 'bebidas'
+  | 'tapioca_lanches'
+  | 'frios'
   | 'outros';
 
 export type OrigemProdutoDb = 'producao_propria' | 'terceirizado' | 'revenda';
