@@ -1,0 +1,2870 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type {
+  CategoriaProdutoVitrine,
+  EstadoVitra,
+  IconeProduto,
+  ItemVitrineView,
+  MovimentacaoVitrine,
+  PapelUsuario,
+  PerfilUsuario,
+  ProdutoSkina,
+  RegistroInventarioDiario,
+  UnidadeVitrine,
+} from '../types/bakery.ts';
+import type {
+  CategoriaProdutoDb,
+  NivelAlertaDb,
+  OrigemProdutoDb,
+  UnidadeControleDb,
+  UsuarioRow,
+} from '../types/database.ts';
+import {
+  supabase,
+  supabaseConfigurado,
+} from '../lib/supabase.ts';
+import {
+  assinarVitrineTempoReal,
+  atualizarProdutoVitrineNoBanco,
+  cadastrarProdutoVitrineNoBanco,
+  carregarUltimasConferenciasNoBanco,
+  carregarVitrineCompleta,
+  notificarMudancaVitrineBroadcast,
+  obterPerfilAutenticado,
+  registrarContagemDigitadaNoBanco,
+  registrarReposicaoNoBanco,
+  removerProdutoVitrineNoBanco,
+  solicitarReposicaoNoBanco,
+} from '../services/vitraService.ts';
+import type {
+  HistoricoConferenciaVitrine,
+  ItemVitrineBancoCombinado,
+} from '../services/vitraService.ts';
+import {
+  aplicarContagemDigitadaEmLista,
+  aplicarContagemLoteEmProdutos,
+  aplicarMarcadorAjusteAvulsoEmTimestamp,
+  aplicarMarcadorTurnoEmTimestamp,
+  aplicarReposicaoEmLista,
+  calcularQuantidadeSugeridaReposicao,
+  classificarStatusVitrine,
+  decodificarCodigoPdvParaExibicao,
+  deveSincronizarSaldoAoVivoNaContagem,
+  diagnosticarErroSupabase,
+  executarEmLotesConcorrentes,
+  gerarTextoListaWhatsApp,
+  gerarUrlEnviarWhatsApp,
+  LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+  mapearCategoriaDbParaUi,
+  mapearCategoriaUiParaDb,
+  MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+  MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
+  MENSAGEM_LIMITE_MAXIMO_REPOSICAO,
+  montarTextoNotificacaoAlerta,
+  montarVisaoVitrine,
+  normalizarConfiguracaoBandejaProduto,
+  obterAlertasReposicao,
+  obterOrigemPadraoPorSetor,
+  obterSaldoAnteriorHistoricoProduto,
+  permiteBandejaProducaoPaes,
+  reconciliarItemInventario,
+  removerProdutoDeLista,
+  validarParametrosEstoqueProduto,
+  validarQuantidadeContagemVitrine,
+  validarQuantidadeReposicaoVitrine,
+  vincularTurnosConhecidosConferencias,
+  type ReferenciaTurnoConferencia,
+} from '../domain/vitraEngine.ts';
+import {
+  comporTimestampDataContagemLocal,
+  dataEhFutura,
+  dataLocalIso,
+  formatarDataBr,
+  normalizarDataReferenciaIso,
+} from '../utils/dataLocal.ts';
+import {
+  dispararNotificacaoNativa,
+  obterStatusNotificacao,
+  solicitarPermissaoNotificacao,
+  tocarAvisoSonoroDiscreto,
+} from '../utils/alertsAudio.ts';
+import type { StatusPermissaoNotificacao } from '../utils/alertsAudio.ts';
+
+const STORAGE_AUDIO_KEY = 'vitra_skina_som_alertas_v5';
+const STORAGE_TURNOS_CONFERENCIAS_KEY = 'vitra_skina_turnos_conferencias_v1';
+const STORAGE_COLD_START_CACHE_KEY = 'vitra_skina_cold_start_v1';
+const LIMITE_CONCORRENCIA_CONTAGEM_LOTE = 5;
+const TTL_PODAR_ALERTA_MS = 12_000;
+const LIMITE_CHAVES_MAPA_ALERTAS = 100;
+export const MENSAGEM_SEM_CONEXAO =
+  'Sem conexão com a internet — as alterações não foram sincronizadas';
+
+export type AbaSistema = 'vitrine' | 'estoque' | 'contagem';
+
+export interface ToastMensagem {
+  id: string;
+  tipo: 'sucesso' | 'alerta' | 'erro';
+  texto: string;
+  produtoId?: string;
+  ehAlertaReposicao?: boolean;
+}
+
+export interface ResumoVitrineContagem {
+  criticos: number;
+  atencao: number;
+  abastecidos: number;
+  total: number;
+}
+
+export interface NovoProdutoManualParams {
+  nome: string;
+  categoria: CategoriaProdutoVitrine;
+  codigoPdv: string;
+  codigoBarras?: string;
+  unidade: UnidadeVitrine;
+  saldoInicial: number;
+  estoqueMinimo: number;
+  estoqueIdeal: number;
+  capacidadeBandeja: number | null;
+  origemProduto: OrigemProdutoDb;
+}
+
+export interface ResultadoOperacaoVitrine<T = undefined> {
+  ok: boolean;
+  erro?: string;
+  dados?: T;
+}
+
+interface BakeryContextValue {
+  estado: EstadoVitra;
+  online: boolean;
+  semConexaoSincronizacao: boolean;
+  carregandoSessao: boolean;
+  carregandoVitrine: boolean;
+  produtosEmOperacao: Record<string, boolean>;
+  salvandoContagemLote: boolean;
+  perfilAtivo: PerfilUsuario | null;
+  abaAtiva: AbaSistema;
+  abasPermitidas: AbaSistema[];
+  itensVitrine: ItemVitrineView[];
+  resumoVitrine: ResumoVitrineContagem;
+  alertasReposicao: ItemVitrineView[];
+  filaRetirarVitrine: ItemVitrineView[];
+  filaPedirCompra: ItemVitrineView[];
+  ultimasConferencias: HistoricoConferenciaVitrine[];
+  alertaTempoRealDestaqueId: string | null;
+  toast: ToastMensagem | null;
+  permissaoNotificacao: StatusPermissaoNotificacao;
+  modalNotificacaoBloqueadaAberto: boolean;
+
+  // Sessão real Supabase Auth
+  autenticarComCredenciais: (
+    email: string,
+    senha: string
+  ) => Promise<ResultadoOperacaoVitrine>;
+  definirSessaoAutenticada: (
+    usuarioDb: UsuarioRow,
+    email?: string
+  ) => Promise<void>;
+  logout: () => Promise<void>;
+  selecionarAba: (aba: AbaSistema) => void;
+
+  // Alertas móveis + som
+  ativarAlertasCelular: () => Promise<void>;
+  fecharModalNotificacaoBloqueada: () => void;
+  alternarSomAlertas: () => void;
+  limparToast: () => void;
+  notificar: (tipo: ToastMensagem['tipo'], texto: string) => void;
+
+  // Operações exclusivas da Vitrine (somente por ação explícita; sem simulação offline)
+  cadastrarProdutoManual: (
+    params: NovoProdutoManualParams
+  ) => Promise<ResultadoOperacaoVitrine>;
+  editarProdutoManual: (
+    produtoId: string,
+    params: NovoProdutoManualParams
+  ) => Promise<ResultadoOperacaoVitrine>;
+  removerProdutoVitrine: (produtoId: string) => Promise<ResultadoOperacaoVitrine>;
+  atualizarQuantidadeDireta: (
+    produtoId: string,
+    novaQuantidade: number
+  ) => Promise<ResultadoOperacaoVitrine>;
+  reporProduto: (
+    produtoId: string,
+    quantidade?: number,
+    origem?: 'vitrine' | 'alerta'
+  ) => Promise<ResultadoOperacaoVitrine>;
+  solicitarReposicao: (
+    produtoId: string,
+    nivel?: NivelAlertaDb
+  ) => Promise<ResultadoOperacaoVitrine>;
+  copiarListaReposicaoWhatsApp: () => Promise<boolean>;
+  enviarListaReposicaoWhatsApp: () => Promise<boolean>;
+
+  // Contagem Digitada / Balanço em Lote (com suporte a seleção de setores e descrição)
+  salvarContagemVitrine: (params: {
+    dataReferencia: string;
+    turno: 'abertura' | 'troca_turno' | 'fechamento';
+    contagensPorProduto: Record<string, number>;
+    descricao?: string;
+    setoresSelecionados?: CategoriaProdutoVitrine[];
+    produtoIdsIncluidos?: ReadonlyArray<string>;
+  }) => Promise<ResultadoOperacaoVitrine<RegistroInventarioDiario>>;
+}
+
+const BakeryContext = createContext<BakeryContextValue | null>(null);
+
+function abasParaPapel(_papel: PapelUsuario): AbaSistema[] {
+  return ['vitrine', 'estoque', 'contagem'];
+}
+
+function rotuloFuncaoPorPapel(papel: PapelUsuario): string {
+  switch (papel) {
+    case 'gestao':
+      return 'Gestão';
+    case 'producao':
+      return 'Produção';
+    default:
+      return 'Balcão & Vitrine';
+  }
+}
+
+function mapearUsuarioDbParaPerfil(
+  usuario: UsuarioRow,
+  email?: string
+): PerfilUsuario {
+  return {
+    id: usuario.id,
+    authUserId: usuario.auth_user_id,
+    email,
+    nome: usuario.nome,
+    papel: usuario.papel,
+    funcao: rotuloFuncaoPorPapel(usuario.papel),
+  };
+}
+
+function mapearUnidadeDbParaUi(unidade: UnidadeControleDb): UnidadeVitrine {
+  if (unidade === 'bandeja') return 'bdj';
+  return 'un';
+}
+
+function mapearUnidadeUiParaDb(unidade: UnidadeVitrine): UnidadeControleDb {
+  if (unidade === 'bdj') return 'bandeja';
+  return 'unidade';
+}
+
+function escolherIconePorProduto(
+  nome: string,
+  categoria: CategoriaProdutoDb
+): IconeProduto {
+  const n = nome
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (n.includes('queijo') && n.includes('pao')) return 'pao_queijo';
+  if (n.includes('coxinha')) return 'coxinha';
+  if (n.includes('enroladinho')) return 'enroladinho';
+  if (n.includes('croissant')) return 'croissant';
+  if (n.includes('bolo')) return 'bolo';
+  if (n.includes('pao doce') || n.includes('rosca') || n.includes('sonho')) {
+    return 'pao_doce';
+  }
+  if (n.includes('cafe')) return 'cafe';
+  if (categoria === 'salgados_terceirizados') return 'coxinha';
+  if (categoria === 'bolos_confeitaria') return 'bolo';
+  if (categoria === 'bebidas') return 'suco';
+  if (categoria === 'tapioca_lanches') return 'misto';
+  if (categoria === 'frios') return 'queijo';
+  if (categoria === 'outros') return 'torrada';
+  return 'pao_frances';
+}
+
+function mapearCombinadoBancoParaProdutoUi(
+  item: ItemVitrineBancoCombinado,
+  categoriaLocalSalva?: CategoriaProdutoVitrine
+): ProdutoSkina {
+  const origemFinal: ProdutoSkina['origem'] =
+    item.produto.categoria === 'salgados_terceirizados'
+      ? 'terceirizado'
+      : item.produto.origem;
+  const permiteBandeja = permiteBandejaProducaoPaes(
+    item.produto.categoria,
+    origemFinal
+  );
+  const unidade = permiteBandeja
+    ? mapearUnidadeDbParaUi(item.produto.unidade_controle)
+    : 'un';
+  const capacidade =
+    permiteBandeja &&
+    item.produto.capacidade_bandeja !== null &&
+    item.produto.capacidade_bandeja >= 1
+      ? item.produto.capacidade_bandeja
+      : null;
+  const alertaAbertoAtivo =
+    item.alertaAberto?.status === 'aberto' ? item.alertaAberto : null;
+
+  const codigoExibicao = decodificarCodigoPdvParaExibicao(
+    item.produto.codigo_referencia
+  );
+  const codigoBarrasInferido = /^\d{8,14}$/.test(codigoExibicao)
+    ? codigoExibicao
+    : '';
+
+  return {
+    id: item.produto.id,
+    codigoPdv: codigoExibicao,
+    codigoBarras: codigoBarrasInferido,
+    nome: item.produto.nome,
+    apelidos: [item.produto.nome.toLowerCase()],
+    categoria: mapearCategoriaDbParaUi(
+      item.produto.categoria,
+      origemFinal,
+      item.produto.nome,
+      item.produto.codigo_referencia,
+      categoriaLocalSalva
+    ),
+    origem: origemFinal,
+    icone: escolherIconePorProduto(item.produto.nome, item.produto.categoria),
+    unidade,
+    top15: true,
+    equivalencia: {
+      unidadeVenda: unidade,
+      capacidadeBandeja: capacidade,
+    },
+    estoqueInicial: item.estoque.saldo_atual,
+    quantidadeAtual: item.estoque.saldo_atual,
+    estoqueMinimo: item.estoque.estoque_minimo,
+    estoqueIdeal: item.estoque.estoque_ideal,
+    loteReposicaoPadrao: Math.max(1, capacidade ?? 1),
+    solicitacaoReposicaoAberta: alertaAbertoAtivo !== null,
+    nivelAlertaAberto: alertaAbertoAtivo?.nivel ?? null,
+    atualizadoEm: item.estoque.atualizado_em,
+  };
+}
+
+function ehErroDeRede(erro: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return true;
+  }
+  const msg =
+    erro instanceof Error ? erro.message.toLowerCase() : String(erro).toLowerCase();
+  return (
+    msg.includes('failed to fetch') ||
+    msg.includes('fetch failed') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('load failed') ||
+    msg.includes('err_internet_disconnected') ||
+    msg.includes('offline')
+  );
+}
+
+function carregarPreferenciaSom(): boolean {
+  try {
+    const salvo = localStorage.getItem(STORAGE_AUDIO_KEY);
+    if (salvo === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function carregarReferenciasTurnoSalvas(): ReferenciaTurnoConferencia[] {
+  try {
+    const bruto = localStorage.getItem(STORAGE_TURNOS_CONFERENCIAS_KEY);
+    if (!bruto) return [];
+    const parsed: unknown = JSON.parse(bruto);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is ReferenciaTurnoConferencia =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as ReferenciaTurnoConferencia).dataReferencia ===
+            'string' &&
+          typeof (item as ReferenciaTurnoConferencia).registradoEm ===
+            'string' &&
+          ((item as ReferenciaTurnoConferencia).turno === 'abertura' ||
+            (item as ReferenciaTurnoConferencia).turno === 'troca_turno' ||
+            (item as ReferenciaTurnoConferencia).turno === 'fechamento')
+      )
+      .slice(0, 200);
+  } catch {
+    return [];
+  }
+}
+
+function persistirReferenciasTurnoSalvas(
+  lista: ReadonlyArray<ReferenciaTurnoConferencia>
+): void {
+  try {
+    localStorage.setItem(
+      STORAGE_TURNOS_CONFERENCIAS_KEY,
+      JSON.stringify(lista.slice(0, 200))
+    );
+  } catch {
+    // ignora falha de quota em modo privado
+  }
+}
+
+interface SnapshotColdStartOffline {
+  authUserId: string;
+  perfil: PerfilUsuario;
+  produtos: ProdutoSkina[];
+  ultimasConferencias: HistoricoConferenciaVitrine[];
+  salvoEm: string;
+}
+
+function carregarSnapshotColdStartOffline(
+  authUserId: string
+): SnapshotColdStartOffline | null {
+  try {
+    const bruto = localStorage.getItem(STORAGE_COLD_START_CACHE_KEY);
+    if (!bruto) return null;
+    const parsed: unknown = JSON.parse(bruto);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const snap = parsed as SnapshotColdStartOffline;
+    if (
+      snap.authUserId !== authUserId ||
+      !snap.perfil ||
+      typeof snap.perfil.id !== 'string' ||
+      !Array.isArray(snap.produtos)
+    ) {
+      return null;
+    }
+    return {
+      ...snap,
+      ultimasConferencias: Array.isArray(snap.ultimasConferencias)
+        ? snap.ultimasConferencias
+        : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function persistirSnapshotColdStartOffline(
+  snap: SnapshotColdStartOffline
+): void {
+  try {
+    localStorage.setItem(
+      STORAGE_COLD_START_CACHE_KEY,
+      JSON.stringify({
+        ...snap,
+        ultimasConferencias: snap.ultimasConferencias.slice(0, 80),
+      })
+    );
+  } catch {
+    // ignora erro de quota em modo privado
+  }
+}
+
+function limparSnapshotColdStartOffline(): void {
+  try {
+    localStorage.removeItem(STORAGE_COLD_START_CACHE_KEY);
+  } catch {
+    // ignora erro em modo privado
+  }
+}
+
+function podarMapaTimestampsAntigos(
+  mapa: Map<string, number>,
+  agora: number,
+  ttlMs: number = TTL_PODAR_ALERTA_MS
+): void {
+  if (mapa.size < LIMITE_CHAVES_MAPA_ALERTAS) return;
+  for (const [chave, ts] of mapa.entries()) {
+    if (agora - ts > ttlMs) {
+      mapa.delete(chave);
+    }
+  }
+}
+
+export function BakeryProvider({ children }: { children: React.ReactNode }) {
+  const [estado, setEstado] = useState<EstadoVitra>(() => ({
+    produtos: [],
+    movimentacoes: [],
+    inventarios: [],
+    somAlertasAtivo: carregarPreferenciaSom(),
+  }));
+  const [perfilAtivo, setPerfilAtivo] = useState<PerfilUsuario | null>(null);
+  const [carregandoSessao, setCarregandoSessao] = useState<boolean>(
+    () => supabaseConfigurado
+  );
+  const [carregandoVitrine, setCarregandoVitrine] = useState<boolean>(false);
+  const [produtosEmOperacao, setProdutosEmOperacao] = useState<
+    Record<string, boolean>
+  >({});
+  const [salvandoContagemLote, setSalvandoContagemLote] =
+    useState<boolean>(false);
+  const [ultimasConferencias, setUltimasConferencias] = useState<
+    HistoricoConferenciaVitrine[]
+  >([]);
+  const [alertaTempoRealDestaqueId, setAlertaTempoRealDestaqueId] = useState<
+    string | null
+  >(null);
+  const [abaAtiva, setAbaAtiva] = useState<AbaSistema>('vitrine');
+  const [toast, setToast] = useState<ToastMensagem | null>(null);
+  const [permissaoNotificacao, setPermissaoNotificacao] =
+    useState<StatusPermissaoNotificacao>(obterStatusNotificacao);
+  const [modalNotificacaoBloqueadaAberto, setModalNotificacaoBloqueadaAberto] =
+    useState<boolean>(false);
+  const [online, setOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [falhaRedePendente, setFalhaRedePendente] = useState<boolean>(false);
+
+  const estadoRef = useRef<EstadoVitra>(estado);
+  estadoRef.current = estado;
+
+  const perfilRef = useRef<PerfilUsuario | null>(perfilAtivo);
+  perfilRef.current = perfilAtivo;
+
+  const ultimasConferenciasRef = useRef<HistoricoConferenciaVitrine[]>(
+    ultimasConferencias
+  );
+  ultimasConferenciasRef.current = ultimasConferencias;
+
+  const syncSeqRef = useRef<number>(0);
+  const ultimaSeqAplicadaRef = useRef<number>(0);
+  const syncDebounceTimerRef = useRef<number | null>(null);
+  const authUserIdSincronizadoRef = useRef<string | null>(null);
+  const authUserIdEmCarregamentoRef = useRef<string | null>(null);
+  const promiseTransicaoSessaoRef = useRef<Promise<UsuarioRow | null> | null>(
+    null
+  );
+  const loginManualEmCursoRef = useRef<boolean>(false);
+  const referenciasTurnoRef = useRef<ReferenciaTurnoConferencia[]>(
+    carregarReferenciasTurnoSalvas()
+  );
+
+  const registrarReferenciaTurnoConhecida = useCallback(
+    (novaRef: ReferenciaTurnoConferencia) => {
+      const semDuplicados = referenciasTurnoRef.current.filter(
+        (atual) =>
+          !(
+            (novaRef.id && atual.id === novaRef.id) ||
+            (atual.dataReferencia === novaRef.dataReferencia &&
+              atual.registradoEm === novaRef.registradoEm &&
+              atual.turno === novaRef.turno)
+          )
+      );
+      const atualizadas = [novaRef, ...semDuplicados].slice(0, 200);
+      referenciasTurnoRef.current = atualizadas;
+      persistirReferenciasTurnoSalvas(atualizadas);
+    },
+    []
+  );
+  const alertasLocaisRecentesRef = useRef<Map<string, number>>(new Map());
+  const alertasRemotosRecentesRef = useRef<Map<string, number>>(new Map());
+  const saldosTempoRealRecentesRef = useRef<Map<string, number>>(new Map());
+  const produtosOcupadosSyncRef = useRef<Set<string>>(new Set());
+  const categoriasLocaisPorProdutoRef = useRef<
+    Map<string, CategoriaProdutoVitrine>
+  >(new Map());
+
+  const registrarAlertaLocalRecente = useCallback((chave: string) => {
+    const agora = Date.now();
+    podarMapaTimestampsAntigos(alertasLocaisRecentesRef.current, agora);
+    alertasLocaisRecentesRef.current.set(chave, agora);
+  }, []);
+
+  const foiAlertaGeradoLocalmente = useCallback((chave: string): boolean => {
+    const ts = alertasLocaisRecentesRef.current.get(chave);
+    if (!ts) return false;
+    if (Date.now() - ts > 6000) {
+      alertasLocaisRecentesRef.current.delete(chave);
+      return false;
+    }
+    return true;
+  }, []);
+
+  const podeDispararNotificacaoRemota = useCallback(
+    (chave: string): boolean => {
+      const agora = Date.now();
+      podarMapaTimestampsAntigos(alertasRemotosRecentesRef.current, agora);
+      const ultimo = alertasRemotosRecentesRef.current.get(chave);
+      if (ultimo && agora - ultimo < 3000) {
+        return false;
+      }
+      alertasRemotosRecentesRef.current.set(chave, agora);
+      return true;
+    },
+    []
+  );
+
+  const marcarProdutoOcupado = useCallback(
+    (produtoId: string, ocupado: boolean) => {
+      if (ocupado) {
+        produtosOcupadosSyncRef.current.add(produtoId);
+      } else {
+        produtosOcupadosSyncRef.current.delete(produtoId);
+      }
+      setProdutosEmOperacao((prev) => {
+        if (!ocupado) {
+          const next = { ...prev };
+          delete next[produtoId];
+          return next;
+        }
+        return { ...prev, [produtoId]: true };
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_AUDIO_KEY,
+        String(estado.somAlertasAtivo)
+      );
+    } catch {
+      // ignora erro de armazenamento da preferência de áudio
+    }
+  }, [estado.somAlertasAtivo]);
+
+  const notificar = useCallback(
+    (
+      tipo: ToastMensagem['tipo'],
+      texto: string,
+      opcoes?: { produtoId?: string; ehAlertaReposicao?: boolean }
+    ) => {
+      if (texto === MENSAGEM_SEM_CONEXAO) {
+        return;
+      }
+      setToast({
+        id: `t-${Date.now()}-${Math.random()}`,
+        tipo,
+        texto,
+        ...(opcoes?.produtoId ? { produtoId: opcoes.produtoId } : {}),
+        ...(opcoes?.ehAlertaReposicao ? { ehAlertaReposicao: true } : {}),
+      });
+    },
+    []
+  );
+
+  const limparToast = useCallback(() => setToast(null), []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    if (!alertaTempoRealDestaqueId) return;
+    const timer = window.setTimeout(
+      () => setAlertaTempoRealDestaqueId(null),
+      8000
+    );
+    return () => window.clearTimeout(timer);
+  }, [alertaTempoRealDestaqueId]);
+
+  const dispararAlertaCritico = useCallback(
+    (titulo: string, corpo: string, tag?: string) => {
+      notificar('alerta', `${titulo} — ${corpo}`);
+      if (estadoRef.current.somAlertasAtivo) {
+        tocarAvisoSonoroDiscreto();
+      }
+      if (obterStatusNotificacao() === 'granted') {
+        dispararNotificacaoNativa(titulo, corpo, tag);
+      }
+    },
+    [notificar]
+  );
+
+  const notificarAlertaProduto = useCallback(
+    (item: ProdutoSkina, nivel?: NivelAlertaDb | null) => {
+      const { titulo, corpo: body } = montarTextoNotificacaoAlerta(
+        item,
+        nivel
+      );
+      notificar('alerta', `${titulo} — ${body}`, {
+        produtoId: item.id,
+        ehAlertaReposicao: true,
+      });
+      if (estadoRef.current.somAlertasAtivo) {
+        tocarAvisoSonoroDiscreto();
+      }
+      if (obterStatusNotificacao() === 'granted') {
+        dispararNotificacaoNativa(titulo, body, `vitra-alerta-${item.id}`);
+      }
+    },
+    [notificar]
+  );
+
+  const revalidarSessaoEAcessoUsuario = useCallback(async () => {
+    if (!supabaseConfigurado || !supabase) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.user) {
+        limparSnapshotColdStartOffline();
+        setPerfilAtivo(null);
+        authUserIdSincronizadoRef.current = null;
+        perfilRef.current = null;
+        notificar(
+          'alerta',
+          'Sua sessão expirou. Faça login novamente para continuar.'
+        );
+        return;
+      }
+
+      const usuarioDb = await obterPerfilAutenticado(session.user.id);
+      if (!usuarioDb || !usuarioDb.ativo) {
+        limparSnapshotColdStartOffline();
+        authUserIdSincronizadoRef.current = null;
+        perfilRef.current = null;
+        setPerfilAtivo(null);
+        setUltimasConferencias([]);
+        setEstado((prev) => ({
+          ...prev,
+          produtos: [],
+          movimentacoes: [],
+          inventarios: [],
+        }));
+        await supabase.auth.signOut().catch(() => undefined);
+        notificar(
+          'erro',
+          'Seu acesso foi desativado pela Gestão. Faça login com uma conta ativa.'
+        );
+        return;
+      }
+
+      if (
+        perfilRef.current &&
+        (perfilRef.current.papel !== usuarioDb.papel ||
+          perfilRef.current.nome !== usuarioDb.nome)
+      ) {
+        const atualizado = mapearUsuarioDbParaPerfil(
+          usuarioDb,
+          session.user.email
+        );
+        perfilRef.current = atualizado;
+        setPerfilAtivo(atualizado);
+      }
+    } catch {
+      // Silencioso em oscilação de rede durante revalidação
+    }
+  }, [notificar]);
+
+  const sincronizarVitrineDoBanco = useCallback(
+    async (mostrarLoader: boolean = false) => {
+      if (!supabaseConfigurado) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setOnline(false);
+        setFalhaRedePendente(true);
+        return;
+      }
+
+      const seq = ++syncSeqRef.current;
+
+      if (mostrarLoader) {
+        setCarregandoVitrine(true);
+      }
+
+      try {
+        const [listaCombinada, historicoConferencias] = await Promise.all([
+          carregarVitrineCompleta(),
+          carregarUltimasConferenciasNoBanco(400, { maxPaginas: 8 }),
+        ]);
+        if (seq < ultimaSeqAplicadaRef.current) {
+          return;
+        }
+        ultimaSeqAplicadaRef.current = seq;
+
+        const produtosMapeados = listaCombinada.map((comb) =>
+          mapearCombinadoBancoParaProdutoUi(
+            comb,
+            categoriasLocaisPorProdutoRef.current.get(comb.produto.id)
+          )
+        );
+        for (const p of produtosMapeados) {
+          saldosTempoRealRecentesRef.current.set(p.id, p.quantidadeAtual);
+        }
+        const historicoComTurnos = vincularTurnosConhecidosConferencias(
+          historicoConferencias,
+          [...referenciasTurnoRef.current, ...estadoRef.current.inventarios]
+        );
+        setEstado((prev) => ({
+          ...prev,
+          produtos: produtosMapeados,
+        }));
+        setUltimasConferencias(historicoComTurnos);
+        setFalhaRedePendente(false);
+
+        if (perfilRef.current?.authUserId) {
+          persistirSnapshotColdStartOffline({
+            authUserId: perfilRef.current.authUserId,
+            perfil: perfilRef.current,
+            produtos: produtosMapeados,
+            ultimasConferencias: historicoComTurnos,
+            salvoEm: new Date().toISOString(),
+          });
+        }
+
+        // Se a leitura retornou 0 produtos de repente, confere se a conta continua ativa (RLS filtra tudo quando inativo)
+        if (produtosMapeados.length === 0 && perfilRef.current) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+      } catch (err) {
+        if (ehErroDeRede(err)) {
+          setFalhaRedePendente(true);
+        } else {
+          const diag = diagnosticarErroSupabase(
+            err,
+            'Não foi possível carregar os itens da vitrine'
+          );
+          notificar('erro', diag.mensagemAmigavel);
+          if (diag.sessaoOuPermissaoInvalida) {
+            void revalidarSessaoEAcessoUsuario();
+          }
+        }
+      } finally {
+        if (mostrarLoader && seq === syncSeqRef.current) {
+          setCarregandoVitrine(false);
+        }
+      }
+    },
+    [notificar, revalidarSessaoEAcessoUsuario]
+  );
+
+  const agendarSincronizacaoTempoReal = useCallback(() => {
+    if (syncDebounceTimerRef.current !== null) {
+      window.clearTimeout(syncDebounceTimerRef.current);
+    }
+    syncDebounceTimerRef.current = window.setTimeout(() => {
+      syncDebounceTimerRef.current = null;
+      void sincronizarVitrineDoBanco(false);
+    }, 120);
+  }, [sincronizarVitrineDoBanco]);
+
+  useEffect(() => {
+    return () => {
+      if (syncDebounceTimerRef.current !== null) {
+        window.clearTimeout(syncDebounceTimerRef.current);
+        syncDebounceTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Monitoramento real de online / offline + retorno de foco na aba (sem polling)
+  useEffect(() => {
+    const handleOnline = () => {
+      setOnline(true);
+      if (perfilRef.current && supabaseConfigurado) {
+        void sincronizarVitrineDoBanco(false);
+      } else {
+        setFalhaRedePendente(false);
+      }
+    };
+    const handleOffline = () => {
+      setOnline(false);
+      setFalhaRedePendente(true);
+    };
+    const handleVisibilityChange = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        perfilRef.current &&
+        supabaseConfigurado
+      ) {
+        void sincronizarVitrineDoBanco(false);
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [sincronizarVitrineDoBanco]);
+
+  const limparEstadoSessaoLocal = useCallback(
+    (limparCategoriasLocais: boolean = false) => {
+      if (syncDebounceTimerRef.current !== null) {
+        window.clearTimeout(syncDebounceTimerRef.current);
+        syncDebounceTimerRef.current = null;
+      }
+      const seqInvalida = ++syncSeqRef.current;
+      ultimaSeqAplicadaRef.current = seqInvalida;
+      authUserIdSincronizadoRef.current = null;
+      authUserIdEmCarregamentoRef.current = null;
+      promiseTransicaoSessaoRef.current = null;
+      perfilRef.current = null;
+      saldosTempoRealRecentesRef.current.clear();
+      alertasLocaisRecentesRef.current.clear();
+      alertasRemotosRecentesRef.current.clear();
+      produtosOcupadosSyncRef.current.clear();
+      if (limparCategoriasLocais) {
+        categoriasLocaisPorProdutoRef.current.clear();
+      }
+      setCarregandoVitrine(false);
+      setProdutosEmOperacao({});
+      setPerfilAtivo(null);
+      setAbaAtiva('vitrine');
+      setUltimasConferencias([]);
+      setEstado((prev) => ({
+        ...prev,
+        produtos: [],
+        movimentacoes: [],
+        inventarios: [],
+      }));
+    },
+    []
+  );
+
+  /**
+   * Centraliza e deduplica o carregamento de sessão autenticada (boot, onAuthStateChange e login manual)
+   * para um mesmo authUserId, evitando queries duplicadas e tratando usuário inativo sem corridas.
+   */
+  const carregarOuDeduplicarSessaoUsuario = useCallback(
+    async (
+      authUserId: string,
+      email?: string,
+      opcoes?: { emitirBoasVindas?: boolean; perfilPreValidado?: UsuarioRow }
+    ): Promise<UsuarioRow | null> => {
+      if (!supabase) return null;
+
+      if (
+        authUserIdSincronizadoRef.current === authUserId &&
+        perfilRef.current
+      ) {
+        if (opcoes?.emitirBoasVindas) {
+          notificar(
+            'sucesso',
+            `Skina do Pão · Bem-vindo(a), ${perfilRef.current.nome}.`
+          );
+        }
+        return {
+          id: perfilRef.current.id,
+          auth_user_id: perfilRef.current.authUserId,
+          nome: perfilRef.current.nome,
+          papel: perfilRef.current.papel,
+          ativo: true,
+          criado_em: '',
+        };
+      }
+
+      if (
+        authUserIdEmCarregamentoRef.current === authUserId &&
+        promiseTransicaoSessaoRef.current
+      ) {
+        const resultadoEmVoo = await promiseTransicaoSessaoRef.current;
+        if (resultadoEmVoo && opcoes?.emitirBoasVindas && perfilRef.current) {
+          notificar(
+            'sucesso',
+            `Skina do Pão · Bem-vindo(a), ${perfilRef.current.nome}.`
+          );
+        }
+        return resultadoEmVoo;
+      }
+
+      authUserIdEmCarregamentoRef.current = authUserId;
+      if (syncDebounceTimerRef.current !== null) {
+        window.clearTimeout(syncDebounceTimerRef.current);
+        syncDebounceTimerRef.current = null;
+      }
+      const seqBase = ++syncSeqRef.current;
+      ultimaSeqAplicadaRef.current = seqBase;
+
+      saldosTempoRealRecentesRef.current.clear();
+      alertasLocaisRecentesRef.current.clear();
+      alertasRemotosRecentesRef.current.clear();
+      produtosOcupadosSyncRef.current.clear();
+      setProdutosEmOperacao({});
+      setUltimasConferencias([]);
+      setEstado((prev) => ({
+        ...prev,
+        produtos: [],
+        movimentacoes: [],
+        inventarios: [],
+      }));
+      setCarregandoVitrine(true);
+
+      const tarefa = (async (): Promise<UsuarioRow | null> => {
+        try {
+          const usuarioDb =
+            opcoes?.perfilPreValidado ??
+            (await obterPerfilAutenticado(authUserId));
+
+          if (authUserIdEmCarregamentoRef.current !== authUserId) {
+            return null;
+          }
+
+          if (!usuarioDb || !usuarioDb.ativo) {
+            limparEstadoSessaoLocal(false);
+            await supabase.auth.signOut().catch(() => undefined);
+            return null;
+          }
+
+          const novoPerfil = mapearUsuarioDbParaPerfil(usuarioDb, email);
+          authUserIdSincronizadoRef.current = authUserId;
+          perfilRef.current = novoPerfil;
+          setPerfilAtivo(novoPerfil);
+          setAbaAtiva('vitrine');
+
+          await sincronizarVitrineDoBanco(true);
+          return usuarioDb;
+        } catch (err) {
+          if (
+            ehErroDeRede(err) &&
+            authUserIdEmCarregamentoRef.current === authUserId
+          ) {
+            setFalhaRedePendente(true);
+            const cacheOffline = carregarSnapshotColdStartOffline(authUserId);
+            if (cacheOffline) {
+              authUserIdSincronizadoRef.current = authUserId;
+              perfilRef.current = cacheOffline.perfil;
+              setPerfilAtivo(cacheOffline.perfil);
+              setAbaAtiva('vitrine');
+              setUltimasConferencias(cacheOffline.ultimasConferencias);
+              setEstado((prev) => ({
+                ...prev,
+                produtos: cacheOffline.produtos,
+              }));
+              setCarregandoVitrine(false);
+              return {
+                id: cacheOffline.perfil.id,
+                auth_user_id: cacheOffline.perfil.authUserId,
+                nome: cacheOffline.perfil.nome,
+                papel: cacheOffline.perfil.papel,
+                ativo: true,
+                criado_em: '',
+              };
+            }
+          }
+          if (authUserIdEmCarregamentoRef.current === authUserId) {
+            authUserIdEmCarregamentoRef.current = null;
+            authUserIdSincronizadoRef.current = null;
+            perfilRef.current = null;
+            setCarregandoVitrine(false);
+            setPerfilAtivo(null);
+          }
+          throw err;
+        } finally {
+          if (authUserIdEmCarregamentoRef.current === authUserId) {
+            authUserIdEmCarregamentoRef.current = null;
+            promiseTransicaoSessaoRef.current = null;
+          }
+        }
+      })();
+
+      promiseTransicaoSessaoRef.current = tarefa;
+      const resultado = await tarefa;
+
+      if (resultado && opcoes?.emitirBoasVindas && perfilRef.current) {
+        notificar(
+          'sucesso',
+          `Skina do Pão · Bem-vindo(a), ${perfilRef.current.nome}.`
+        );
+      }
+
+      return resultado;
+    },
+    [limparEstadoSessaoLocal, sincronizarVitrineDoBanco, notificar]
+  );
+
+  // Gerenciamento da sessão real via getSession() e onAuthStateChange()
+  useEffect(() => {
+    if (!supabaseConfigurado || !supabase) {
+      setCarregandoSessao(false);
+      return;
+    }
+
+    let cancelado = false;
+    const client = supabase;
+
+    void (async () => {
+      try {
+        const {
+          data: { session },
+        } = await client.auth.getSession();
+
+        if (cancelado) return;
+
+        if (session?.user && !loginManualEmCursoRef.current) {
+          await carregarOuDeduplicarSessaoUsuario(
+            session.user.id,
+            session.user.email
+          );
+        }
+      } catch (err) {
+        if (!cancelado) {
+          if (ehErroDeRede(err)) {
+            setFalhaRedePendente(true);
+          }
+          setPerfilAtivo(null);
+        }
+      } finally {
+        if (!cancelado) {
+          setCarregandoSessao(false);
+        }
+      }
+    })();
+
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        if (!loginManualEmCursoRef.current) {
+          limparEstadoSessaoLocal(false);
+        }
+        return;
+      }
+
+      if (
+        (event === 'INITIAL_SESSION' ||
+          event === 'SIGNED_IN' ||
+          event === 'TOKEN_REFRESHED' ||
+          event === 'USER_UPDATED') &&
+        session?.user
+      ) {
+        if (loginManualEmCursoRef.current) {
+          return;
+        }
+        if (
+          authUserIdSincronizadoRef.current === session.user.id ||
+          authUserIdEmCarregamentoRef.current === session.user.id
+        ) {
+          return;
+        }
+
+        void carregarOuDeduplicarSessaoUsuario(
+          session.user.id,
+          session.user.email
+        ).catch((err) => {
+          if (!cancelado && ehErroDeRede(err)) {
+            setFalhaRedePendente(true);
+          }
+        });
+      }
+    });
+
+    return () => {
+      cancelado = true;
+      subscription.unsubscribe();
+    };
+  }, [carregarOuDeduplicarSessaoUsuario, limparEstadoSessaoLocal]);
+
+  // Assinatura Realtime (Postgres Changes + Broadcast) em estoque_vitrine, alertas_reposicao e produtos
+  const perfilAtivoId = perfilAtivo?.id ?? null;
+
+  useEffect(() => {
+    if (!supabaseConfigurado || !perfilAtivoId) return;
+
+    const cancelarAssinatura = assinarVitrineTempoReal({
+      onEstoqueChange: (payload) => {
+        if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+          const prodId = payload.new.produto_id;
+          const novoSaldo = payload.new.saldo_atual;
+          const novoMinimo = payload.new.estoque_minimo;
+          const novoIdeal = payload.new.estoque_ideal;
+          saldosTempoRealRecentesRef.current.set(prodId, novoSaldo);
+
+          setEstado((prev) => ({
+            ...prev,
+            produtos: prev.produtos.map((p) => {
+              if (p.id !== prodId) return p;
+              const encerrouPorSaldo = novoSaldo > novoMinimo;
+              return {
+                ...p,
+                quantidadeAtual: novoSaldo,
+                estoqueMinimo: novoMinimo,
+                estoqueIdeal: novoIdeal,
+                ...(encerrouPorSaldo
+                  ? {
+                      solicitacaoReposicaoAberta: false,
+                      nivelAlertaAberto: null,
+                    }
+                  : {}),
+                atualizadoEm: payload.new.atualizado_em,
+              };
+            }),
+          }));
+        } else if (payload.eventType === 'DELETE' && payload.old?.produto_id) {
+          saldosTempoRealRecentesRef.current.delete(payload.old.produto_id);
+        }
+      },
+      onProdutoChange: (payload) => {
+        const idRemovido =
+          payload.eventType === 'DELETE'
+            ? payload.old?.id
+            : payload.eventType === 'UPDATE' && payload.new.ativo === false
+            ? payload.new.id
+            : null;
+        if (idRemovido) {
+          saldosTempoRealRecentesRef.current.delete(idRemovido);
+          setAlertaTempoRealDestaqueId((prev) =>
+            prev === idRemovido ? null : prev
+          );
+          setToast((atual) =>
+            atual?.produtoId === idRemovido ? null : atual
+          );
+          setEstado((prev) => ({
+            ...prev,
+            produtos: removerProdutoDeLista(prev.produtos, idRemovido),
+          }));
+        }
+      },
+      onAlertaChange: (payload) => {
+        if (payload.eventType === 'DELETE' && payload.old?.produto_id) {
+          const idResolvido = payload.old.produto_id;
+          setAlertaTempoRealDestaqueId((prev) =>
+            prev === idResolvido ? null : prev
+          );
+          setToast((atual) =>
+            atual?.ehAlertaReposicao && atual.produtoId === idResolvido
+              ? null
+              : atual
+          );
+          setEstado((prev) => ({
+            ...prev,
+            produtos: prev.produtos.map((p) =>
+              p.id === idResolvido
+                ? {
+                    ...p,
+                    solicitacaoReposicaoAberta: false,
+                    nivelAlertaAberto: null,
+                  }
+                : p
+            ),
+          }));
+          return;
+        }
+
+        if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+          const novo = payload.new;
+          if (novo.status === 'resolvido') {
+            setAlertaTempoRealDestaqueId((prev) =>
+              prev === novo.produto_id ? null : prev
+            );
+            setToast((atual) =>
+              atual?.ehAlertaReposicao && atual.produtoId === novo.produto_id
+                ? null
+                : atual
+            );
+            setEstado((prev) => ({
+              ...prev,
+              produtos: prev.produtos.map((p) =>
+                p.id === novo.produto_id
+                  ? {
+                      ...p,
+                      solicitacaoReposicaoAberta: false,
+                      nivelAlertaAberto: null,
+                    }
+                  : p
+              ),
+            }));
+            return;
+          }
+
+          const elevouParaCritico =
+            payload.eventType === 'UPDATE' &&
+            novo.status === 'aberto' &&
+            novo.nivel === 'critico' &&
+            payload.old?.nivel !== 'critico';
+
+          if (
+            (payload.eventType === 'INSERT' && novo.status === 'aberto') ||
+            elevouParaCritico
+          ) {
+            setAlertaTempoRealDestaqueId(novo.produto_id);
+            const chaveAlerta = elevouParaCritico
+              ? `${novo.produto_id}-critico`
+              : novo.produto_id;
+            if (
+              !foiAlertaGeradoLocalmente(novo.produto_id) &&
+              podeDispararNotificacaoRemota(chaveAlerta)
+            ) {
+              const prod = estadoRef.current.produtos.find(
+                (p) => p.id === novo.produto_id
+              );
+              if (prod) {
+                const saldoRecente =
+                  saldosTempoRealRecentesRef.current.get(prod.id) ??
+                  prod.quantidadeAtual;
+                notificarAlertaProduto(
+                  {
+                    ...prod,
+                    quantidadeAtual: saldoRecente,
+                    solicitacaoReposicaoAberta: true,
+                    nivelAlertaAberto: novo.nivel,
+                  },
+                  novo.nivel
+                );
+              } else {
+                dispararAlertaCritico(
+                  novo.nivel === 'critico'
+                    ? 'Urgente · Alerta na Vitrine'
+                    : 'Atenção · Alerta na Vitrine',
+                  'Um produto entrou em alerta de reposição na vitrine.',
+                  `vitra-alerta-${novo.produto_id}`
+                );
+              }
+            }
+          }
+        }
+      },
+      onBroadcastChange: (payload) => {
+        if (payload.acao === 'produto_removido' && payload.produtoId) {
+          const idRemovido = payload.produtoId;
+          saldosTempoRealRecentesRef.current.delete(idRemovido);
+          setAlertaTempoRealDestaqueId((prev) =>
+            prev === idRemovido ? null : prev
+          );
+          setToast((atual) =>
+            atual?.produtoId === idRemovido ? null : atual
+          );
+          setEstado((prev) => ({
+            ...prev,
+            produtos: removerProdutoDeLista(prev.produtos, idRemovido),
+          }));
+          return;
+        }
+        if (
+          payload.acao === 'contagem' &&
+          payload.turno &&
+          payload.dataReferencia &&
+          payload.registradoEm
+        ) {
+          registrarReferenciaTurnoConhecida({
+            dataReferencia: payload.dataReferencia,
+            turno: payload.turno,
+            registradoEm: payload.registradoEm,
+          });
+          return;
+        }
+        if (payload.acao === 'reposicao' && payload.produtoId) {
+          setAlertaTempoRealDestaqueId((prev) =>
+            prev === payload.produtoId ? null : prev
+          );
+          setToast((atual) =>
+            atual?.ehAlertaReposicao && atual.produtoId === payload.produtoId
+              ? null
+              : atual
+          );
+          return;
+        }
+        if (payload.acao === 'alerta') {
+          const prod = estadoRef.current.produtos.find(
+            (p) =>
+              (payload.produtoId && p.id === payload.produtoId) ||
+              (payload.produtoNome &&
+                p.nome.toLowerCase() === payload.produtoNome.toLowerCase())
+          );
+          const idAlvo = prod?.id ?? payload.produtoId ?? null;
+          if (idAlvo) {
+            setAlertaTempoRealDestaqueId(idAlvo);
+          }
+          const nivelBroadcast =
+            payload.nivel ?? prod?.nivelAlertaAberto ?? 'atencao';
+          const chaveDedup =
+            idAlvo ?? payload.produtoNome ?? 'alerta-broadcast';
+          if (
+            !foiAlertaGeradoLocalmente(chaveDedup) &&
+            podeDispararNotificacaoRemota(chaveDedup)
+          ) {
+            if (prod) {
+              const saldoRecente =
+                saldosTempoRealRecentesRef.current.get(prod.id) ??
+                prod.quantidadeAtual;
+              notificarAlertaProduto(
+                {
+                  ...prod,
+                  quantidadeAtual: saldoRecente,
+                  solicitacaoReposicaoAberta: true,
+                  nivelAlertaAberto: nivelBroadcast,
+                },
+                nivelBroadcast
+              );
+            } else {
+              const nomeProduto = payload.produtoNome ?? 'Produto da vitrine';
+              dispararAlertaCritico(
+                `Alerta na Vitrine · ${nomeProduto}`,
+                `${nomeProduto} precisa de atenção na vitrine.`,
+                idAlvo ? `vitra-alerta-${idAlvo}` : undefined
+              );
+            }
+          }
+        }
+      },
+      onSyncNecessario: () => {
+        agendarSincronizacaoTempoReal();
+      },
+    });
+
+    return () => {
+      cancelarAssinatura?.();
+    };
+  }, [
+    perfilAtivoId,
+    agendarSincronizacaoTempoReal,
+    dispararAlertaCritico,
+    notificarAlertaProduto,
+    foiAlertaGeradoLocalmente,
+    podeDispararNotificacaoRemota,
+    registrarReferenciaTurnoConhecida,
+  ]);
+
+  const definirSessaoAutenticada = useCallback(
+    async (usuarioDb: UsuarioRow, email?: string) => {
+      const authId = usuarioDb.auth_user_id ?? usuarioDb.id;
+      await carregarOuDeduplicarSessaoUsuario(authId, email, {
+        emitirBoasVindas: true,
+        perfilPreValidado: usuarioDb,
+      });
+    },
+    [carregarOuDeduplicarSessaoUsuario]
+  );
+
+  const autenticarComCredenciais = useCallback(
+    async (
+      email: string,
+      senha: string
+    ): Promise<ResultadoOperacaoVitrine> => {
+      if (!supabaseConfigurado || !supabase) {
+        return {
+          ok: false,
+          erro: 'Configuração ausente: defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no arquivo .env.local e reinicie o servidor.',
+        };
+      }
+
+      loginManualEmCursoRef.current = true;
+      try {
+        const { data, error: authError } =
+          await supabase.auth.signInWithPassword({
+            email: email.trim().toLowerCase(),
+            password: senha,
+          });
+
+        if (authError || !data.user) {
+          return {
+            ok: false,
+            erro: authError?.message ?? 'Falha na autenticação com o Supabase.',
+          };
+        }
+
+        const perfilUsuario = await obterPerfilAutenticado(data.user.id);
+        if (!perfilUsuario || !perfilUsuario.ativo) {
+          limparEstadoSessaoLocal(false);
+          await supabase.auth.signOut().catch(() => undefined);
+          return {
+            ok: false,
+            erro: 'Sua conta foi autenticada, mas não está vinculada ou ativa em public.usuarios. Solicite a ativação do acesso à gestão.',
+          };
+        }
+
+        await carregarOuDeduplicarSessaoUsuario(data.user.id, data.user.email, {
+          emitirBoasVindas: true,
+          perfilPreValidado: perfilUsuario,
+        });
+        return { ok: true };
+      } catch (err) {
+        limparEstadoSessaoLocal(false);
+        await supabase.auth.signOut().catch(() => undefined);
+        return {
+          ok: false,
+          erro:
+            err instanceof Error
+              ? err.message
+              : 'Erro inesperado ao validar o acesso na vitrine.',
+        };
+      } finally {
+        loginManualEmCursoRef.current = false;
+      }
+    },
+    [carregarOuDeduplicarSessaoUsuario, limparEstadoSessaoLocal]
+  );
+
+  const logout = useCallback(async () => {
+    limparSnapshotColdStartOffline();
+    setToast(null);
+    setAlertaTempoRealDestaqueId(null);
+    limparEstadoSessaoLocal(true);
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => undefined);
+    }
+  }, [limparEstadoSessaoLocal]);
+
+  const abasPermitidas = useMemo<AbaSistema[]>(() => {
+    if (!perfilAtivo) return ['vitrine'];
+    return abasParaPapel(perfilAtivo.papel);
+  }, [perfilAtivo]);
+
+  const selecionarAba = useCallback(
+    (aba: AbaSistema) => {
+      if (!perfilAtivo) return;
+      if (!abasParaPapel(perfilAtivo.papel).includes(aba)) return;
+      setAbaAtiva(aba);
+      if (aba === 'contagem' && supabaseConfigurado) {
+        void sincronizarVitrineDoBanco(false);
+      }
+    },
+    [perfilAtivo, sincronizarVitrineDoBanco]
+  );
+
+  // === Alertas móveis + som ===
+  const ativarAlertasCelular = useCallback(async () => {
+    const statusAtual = obterStatusNotificacao();
+    if (statusAtual === 'unsupported') {
+      notificar(
+        'alerta',
+        'Este navegador não suporta notificações nativas. O alerta visual e sonoro na tela continua ativo.'
+      );
+      return;
+    }
+    if (statusAtual === 'denied') {
+      setPermissaoNotificacao('denied');
+      setModalNotificacaoBloqueadaAberto(true);
+      return;
+    }
+    const resultado = await solicitarPermissaoNotificacao();
+    setPermissaoNotificacao(resultado);
+    if (resultado === 'granted') {
+      notificar(
+        'sucesso',
+        'Alertas ativados! Você receberá aviso quando a vitrine atingir nível crítico.'
+      );
+      dispararNotificacaoNativa(
+        'Vitra · Skina do Pão',
+        'Alertas de vitrine em tempo real ativados.'
+      );
+    } else if (resultado === 'denied') {
+      setModalNotificacaoBloqueadaAberto(true);
+    }
+  }, [notificar]);
+
+  const fecharModalNotificacaoBloqueada = useCallback(() => {
+    setModalNotificacaoBloqueadaAberto(false);
+  }, []);
+
+  const alternarSomAlertas = useCallback(() => {
+    setEstado((prev) => {
+      const novoValor = !prev.somAlertasAtivo;
+      if (novoValor) tocarAvisoSonoroDiscreto();
+      return { ...prev, somAlertasAtivo: novoValor };
+    });
+  }, []);
+
+  const verificarConexaoAntesDeGravar = useCallback((): boolean => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setOnline(false);
+      setFalhaRedePendente(true);
+      return false;
+    }
+    if (!online) {
+      setFalhaRedePendente(true);
+      return false;
+    }
+    return true;
+  }, [online]);
+
+  // === Contagem direta na vitrine (confirma no Supabase antes de marcar sincronizado) ===
+  const atualizarQuantidadeDireta = useCallback(
+    async (
+      produtoId: string,
+      novaQuantidade: number
+    ): Promise<ResultadoOperacaoVitrine> => {
+      if (!perfilAtivo) {
+        return { ok: false, erro: 'Sessão expirada. Faça login novamente.' };
+      }
+      if (!verificarConexaoAntesDeGravar()) {
+        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+
+      const prod = estadoRef.current.produtos.find((p) => p.id === produtoId);
+      if (!prod) {
+        return { ok: false, erro: 'Produto não encontrado na vitrine.' };
+      }
+
+      const validacaoContagem = validarQuantidadeContagemVitrine(
+        Math.round(novaQuantidade)
+      );
+      if (!validacaoContagem.valido || validacaoContagem.quantidade === null) {
+        const msgLimite =
+          validacaoContagem.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM;
+        notificar('erro', msgLimite);
+        return { ok: false, erro: msgLimite };
+      }
+
+      const qtdLimpa = validacaoContagem.quantidade;
+      const saldoAnterior = prod.quantidadeAtual;
+
+      marcarProdutoOcupado(produtoId, true);
+      if (qtdLimpa <= prod.estoqueMinimo) {
+        registrarAlertaLocalRecente(prod.id);
+      }
+      try {
+        const criadoEmAvulsoIso = aplicarMarcadorAjusteAvulsoEmTimestamp(
+          new Date().toISOString()
+        );
+        await registrarContagemDigitadaNoBanco({
+          produtoId: prod.id,
+          usuarioId: perfilAtivo.id,
+          quantidadeDigitada: qtdLimpa,
+          saldoAnterior,
+          estoqueMinimo: prod.estoqueMinimo,
+          criadoEm: criadoEmAvulsoIso,
+          atualizarSaldoAoVivo: true,
+        });
+
+        void notificarMudancaVitrineBroadcast({
+          acao: 'contagem',
+          produtoId: prod.id,
+          produtoNome: prod.nome,
+        });
+
+        setFalhaRedePendente(false);
+        const agoraIso = new Date().toISOString();
+        const hoje = dataLocalIso();
+        const novoStatus = classificarStatusVitrine(
+          qtdLimpa,
+          prod.estoqueMinimo,
+          prod.estoqueIdeal
+        );
+
+        const mov: MovimentacaoVitrine = {
+          id: `mov-${Date.now()}`,
+          tipo: 'ajuste_contagem',
+          produtoId: prod.id,
+          produtoNome: prod.nome,
+          quantidadeUnidades: qtdLimpa - saldoAnterior,
+          saldoApos: qtdLimpa,
+          motivo: 'Contagem digitada na vitrine',
+          responsavel: perfilAtivo.nome,
+          dataReferencia: hoje,
+          registradoEm: agoraIso,
+        };
+
+        setEstado((prev) => ({
+          ...prev,
+          produtos: aplicarContagemDigitadaEmLista(
+            prev.produtos,
+            produtoId,
+            qtdLimpa,
+            agoraIso
+          ),
+          movimentacoes: [mov, ...prev.movimentacoes].slice(0, 120),
+        }));
+
+        saldosTempoRealRecentesRef.current.set(prod.id, qtdLimpa);
+        agendarSincronizacaoTempoReal();
+
+        if (novoStatus === 'critico') {
+          const nivelCalculado: NivelAlertaDb =
+            qtdLimpa === 0 ? 'critico' : 'atencao';
+          notificarAlertaProduto(
+            {
+              ...prod,
+              quantidadeAtual: qtdLimpa,
+              solicitacaoReposicaoAberta: true,
+              nivelAlertaAberto: nivelCalculado,
+            },
+            nivelCalculado
+          );
+        } else {
+          notificar(
+            'sucesso',
+            `${prod.nome} atualizado para ${qtdLimpa} ${prod.unidade}.`
+          );
+        }
+
+        return { ok: true };
+      } catch (err) {
+        if (ehErroDeRede(err)) {
+          setFalhaRedePendente(true);
+          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+        }
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Falha ao salvar contagem no Supabase'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        notificar('erro', diag.mensagemAmigavel);
+        return { ok: false, erro: diag.mensagemAmigavel };
+      } finally {
+        marcarProdutoOcupado(produtoId, false);
+      }
+    },
+    [
+      perfilAtivo,
+      verificarConexaoAntesDeGravar,
+      marcarProdutoOcupado,
+      registrarAlertaLocalRecente,
+      agendarSincronizacaoTempoReal,
+      notificarAlertaProduto,
+      notificar,
+      revalidarSessaoEAcessoUsuario,
+    ]
+  );
+
+  // === Cadastro Manual de Produto na Vitrine (restrito ao papel 'gestao') ===
+  const cadastrarProdutoManual = useCallback(
+    async (
+      params: NovoProdutoManualParams
+    ): Promise<ResultadoOperacaoVitrine> => {
+      if (!perfilAtivo) {
+        return { ok: false, erro: 'Sessão expirada. Faça login novamente.' };
+      }
+      if (perfilAtivo.papel !== 'gestao') {
+        return {
+          ok: false,
+          erro: 'Apenas a gestão pode cadastrar novos produtos na vitrine.',
+        };
+      }
+      if (!verificarConexaoAntesDeGravar()) {
+        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+
+      const nomeLimpo = params.nome.trim();
+      if (!nomeLimpo) {
+        return { ok: false, erro: 'Informe o nome do produto.' };
+      }
+      if (params.codigoPdv.trim() === '99') {
+        return {
+          ok: false,
+          erro: 'Código 99 (Produto Diverso) não é permitido. Use um código específico.',
+        };
+      }
+
+      const validacaoSaldoInicial = validarQuantidadeContagemVitrine(
+        Math.round(params.saldoInicial)
+      );
+      if (
+        !validacaoSaldoInicial.valido ||
+        validacaoSaldoInicial.quantidade === null
+      ) {
+        return {
+          ok: false,
+          erro: validacaoSaldoInicial.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
+        };
+      }
+
+      const validacaoEstoque = validarParametrosEstoqueProduto(
+        params.estoqueMinimo,
+        params.estoqueIdeal
+      );
+      if (!validacaoEstoque.valido) {
+        return { ok: false, erro: validacaoEstoque.erro };
+      }
+
+      const codigoParaBanco = params.codigoPdv.trim();
+
+      const origemFinal: OrigemProdutoDb =
+        params.categoria === 'salgados'
+          ? 'terceirizado'
+          : params.origemProduto || obterOrigemPadraoPorSetor(params.categoria);
+
+      const configBandeja = normalizarConfiguracaoBandejaProduto({
+        setor: params.categoria,
+        origem: origemFinal,
+        unidade: mapearUnidadeUiParaDb(params.unidade),
+        capacidadeBandeja: params.capacidadeBandeja,
+      });
+      if (!configBandeja.valido) {
+        return {
+          ok: false,
+          erro: configBandeja.erro ?? MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+        };
+      }
+
+      try {
+        const criado = await cadastrarProdutoVitrineNoBanco({
+          usuarioId: perfilAtivo.id,
+          papelUsuario: perfilAtivo.papel,
+          codigoReferencia: codigoParaBanco,
+          nome: nomeLimpo,
+          categoria: mapearCategoriaUiParaDb(params.categoria),
+          origem: origemFinal,
+          unidadeControle: configBandeja.unidadeControleDb,
+          capacidadeBandeja: configBandeja.capacidadeBandeja,
+          saldoAtual: validacaoSaldoInicial.quantidade,
+          estoqueMinimo: params.estoqueMinimo,
+          estoqueIdeal: params.estoqueIdeal,
+        });
+
+        categoriasLocaisPorProdutoRef.current.set(
+          criado.produto.id,
+          params.categoria
+        );
+
+        if (criado.alertaAberto) {
+          registrarAlertaLocalRecente(criado.produto.id);
+        }
+
+        void notificarMudancaVitrineBroadcast({
+          acao: 'produto',
+          produtoId: criado.produto.id,
+          produtoNome: nomeLimpo,
+        });
+
+        setFalhaRedePendente(false);
+        const novoProdutoUi = mapearCombinadoBancoParaProdutoUi(
+          criado,
+          params.categoria
+        );
+
+        setEstado((prev) => ({
+          ...prev,
+          produtos: [
+            novoProdutoUi,
+            ...prev.produtos.filter((p) => p.id !== novoProdutoUi.id),
+          ],
+        }));
+
+        saldosTempoRealRecentesRef.current.set(
+          novoProdutoUi.id,
+          novoProdutoUi.quantidadeAtual
+        );
+        agendarSincronizacaoTempoReal();
+
+        if (novoProdutoUi.quantidadeAtual <= novoProdutoUi.estoqueMinimo) {
+          const nivelInicial: NivelAlertaDb =
+            novoProdutoUi.quantidadeAtual === 0 ? 'critico' : 'atencao';
+          notificarAlertaProduto(
+            novoProdutoUi,
+            novoProdutoUi.nivelAlertaAberto ?? nivelInicial
+          );
+        } else {
+          notificar(
+            'sucesso',
+            `Produto "${nomeLimpo}" cadastrado na vitrine com ${novoProdutoUi.quantidadeAtual} ${novoProdutoUi.unidade}.`
+          );
+        }
+
+        return { ok: true };
+      } catch (err) {
+        if (ehErroDeRede(err)) {
+          setFalhaRedePendente(true);
+          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+        }
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Erro ao cadastrar produto na vitrine'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        return { ok: false, erro: diag.mensagemAmigavel };
+      }
+    },
+    [
+      perfilAtivo,
+      verificarConexaoAntesDeGravar,
+      registrarAlertaLocalRecente,
+      agendarSincronizacaoTempoReal,
+      notificarAlertaProduto,
+      notificar,
+      revalidarSessaoEAcessoUsuario,
+    ]
+  );
+
+  // === Edição de Produto na Vitrine (restrito ao papel 'gestao') ===
+  const editarProdutoManual = useCallback(
+    async (
+      produtoId: string,
+      params: NovoProdutoManualParams
+    ): Promise<ResultadoOperacaoVitrine> => {
+      if (!perfilAtivo) {
+        return { ok: false, erro: 'Sessão expirada. Faça login novamente.' };
+      }
+      if (perfilAtivo.papel !== 'gestao') {
+        return {
+          ok: false,
+          erro: 'Apenas a gestão pode editar produtos na vitrine.',
+        };
+      }
+      if (!verificarConexaoAntesDeGravar()) {
+        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+
+      const nomeLimpo = params.nome.trim();
+      if (!nomeLimpo) {
+        return { ok: false, erro: 'Informe o nome do produto.' };
+      }
+      if (params.codigoPdv.trim() === '99') {
+        return {
+          ok: false,
+          erro: 'Código 99 (Produto Diverso) não é permitido. Use um código específico.',
+        };
+      }
+
+      const validacaoSaldoEdicao = validarQuantidadeContagemVitrine(
+        Math.round(params.saldoInicial)
+      );
+      if (
+        !validacaoSaldoEdicao.valido ||
+        validacaoSaldoEdicao.quantidade === null
+      ) {
+        return {
+          ok: false,
+          erro: validacaoSaldoEdicao.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
+        };
+      }
+
+      const validacaoEstoque = validarParametrosEstoqueProduto(
+        params.estoqueMinimo,
+        params.estoqueIdeal
+      );
+      if (!validacaoEstoque.valido) {
+        return { ok: false, erro: validacaoEstoque.erro };
+      }
+
+      const origemFinal: OrigemProdutoDb =
+        params.categoria === 'salgados'
+          ? 'terceirizado'
+          : params.origemProduto || obterOrigemPadraoPorSetor(params.categoria);
+
+      const configBandeja = normalizarConfiguracaoBandejaProduto({
+        setor: params.categoria,
+        origem: origemFinal,
+        unidade: mapearUnidadeUiParaDb(params.unidade),
+        capacidadeBandeja: params.capacidadeBandeja,
+      });
+      if (!configBandeja.valido) {
+        return {
+          ok: false,
+          erro: configBandeja.erro ?? MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
+        };
+      }
+
+      marcarProdutoOcupado(produtoId, true);
+      try {
+        const atualizado = await atualizarProdutoVitrineNoBanco({
+          produtoId,
+          usuarioId: perfilAtivo.id,
+          papelUsuario: perfilAtivo.papel,
+          codigoReferencia: params.codigoPdv,
+          nome: nomeLimpo,
+          categoria: mapearCategoriaUiParaDb(params.categoria),
+          origem: origemFinal,
+          unidadeControle: configBandeja.unidadeControleDb,
+          capacidadeBandeja: configBandeja.capacidadeBandeja,
+          saldoAtual: validacaoSaldoEdicao.quantidade,
+          estoqueMinimo: params.estoqueMinimo,
+          estoqueIdeal: params.estoqueIdeal,
+        });
+
+        categoriasLocaisPorProdutoRef.current.set(produtoId, params.categoria);
+
+        void notificarMudancaVitrineBroadcast({
+          acao: 'produto',
+          produtoId,
+          produtoNome: nomeLimpo,
+        });
+
+        setFalhaRedePendente(false);
+        const produtoAtualizadoUi = mapearCombinadoBancoParaProdutoUi(
+          atualizado,
+          params.categoria
+        );
+
+        setEstado((prev) => ({
+          ...prev,
+          produtos: prev.produtos.map((p) =>
+            p.id === produtoId ? produtoAtualizadoUi : p
+          ),
+        }));
+
+        saldosTempoRealRecentesRef.current.set(
+          produtoAtualizadoUi.id,
+          produtoAtualizadoUi.quantidadeAtual
+        );
+        agendarSincronizacaoTempoReal();
+
+        notificar('sucesso', `"${nomeLimpo}" atualizado na vitrine.`);
+        return { ok: true };
+      } catch (err) {
+        if (ehErroDeRede(err)) {
+          setFalhaRedePendente(true);
+          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+        }
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Erro ao atualizar produto na vitrine'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        return { ok: false, erro: diag.mensagemAmigavel };
+      } finally {
+        marcarProdutoOcupado(produtoId, false);
+      }
+    },
+    [
+      perfilAtivo,
+      verificarConexaoAntesDeGravar,
+      marcarProdutoOcupado,
+      agendarSincronizacaoTempoReal,
+      notificar,
+      revalidarSessaoEAcessoUsuario,
+    ]
+  );
+
+  // === Remoção de Produto da Vitrine (restrito ao papel 'gestao') ===
+  const removerProdutoVitrine = useCallback(
+    async (produtoId: string): Promise<ResultadoOperacaoVitrine> => {
+      if (!perfilAtivo) {
+        return { ok: false, erro: 'Sessão expirada. Faça login novamente.' };
+      }
+      if (perfilAtivo.papel !== 'gestao') {
+        return {
+          ok: false,
+          erro: 'Apenas a gestão pode remover produtos da vitrine.',
+        };
+      }
+      if (!verificarConexaoAntesDeGravar()) {
+        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+
+      const prod = estadoRef.current.produtos.find((p) => p.id === produtoId);
+      if (!prod) {
+        return { ok: false, erro: 'Produto não encontrado na vitrine.' };
+      }
+
+      marcarProdutoOcupado(produtoId, true);
+      try {
+        await removerProdutoVitrineNoBanco({
+          produtoId,
+          usuarioId: perfilAtivo.id,
+          papelUsuario: perfilAtivo.papel,
+        });
+
+        void notificarMudancaVitrineBroadcast({
+          acao: 'produto_removido',
+          produtoId,
+          produtoNome: prod.nome,
+        });
+
+        setFalhaRedePendente(false);
+        saldosTempoRealRecentesRef.current.delete(produtoId);
+        setAlertaTempoRealDestaqueId((prev) =>
+          prev === produtoId ? null : prev
+        );
+        setEstado((prev) => ({
+          ...prev,
+          produtos: removerProdutoDeLista(prev.produtos, produtoId),
+        }));
+
+        agendarSincronizacaoTempoReal();
+        notificar('sucesso', `"${prod.nome}" removido da vitrine.`);
+        return { ok: true };
+      } catch (err) {
+        if (ehErroDeRede(err)) {
+          setFalhaRedePendente(true);
+          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+        }
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Erro ao remover produto da vitrine'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        notificar('erro', diag.mensagemAmigavel);
+        return { ok: false, erro: diag.mensagemAmigavel };
+      } finally {
+        marcarProdutoOcupado(produtoId, false);
+      }
+    },
+    [
+      perfilAtivo,
+      verificarConexaoAntesDeGravar,
+      marcarProdutoOcupado,
+      agendarSincronizacaoTempoReal,
+      notificar,
+      revalidarSessaoEAcessoUsuario,
+    ]
+  );
+
+  // === Reposição rápida (confirma no Supabase antes de alterar o saldo) ===
+  const reporProduto = useCallback(
+    async (
+      produtoId: string,
+      quantidade?: number,
+      origem: 'vitrine' | 'alerta' = 'vitrine'
+    ): Promise<ResultadoOperacaoVitrine> => {
+      if (!perfilAtivo) {
+        return { ok: false, erro: 'Sessão expirada. Faça login novamente.' };
+      }
+      if (!verificarConexaoAntesDeGravar()) {
+        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+
+      if (produtosOcupadosSyncRef.current.has(produtoId)) {
+        return { ok: false, erro: 'Reposição já em andamento para este item.' };
+      }
+
+      const prod = estadoRef.current.produtos.find((p) => p.id === produtoId);
+      if (!prod) {
+        return { ok: false, erro: 'Produto não encontrado na vitrine.' };
+      }
+
+      const qtdCandidata =
+        quantidade !== undefined
+          ? Math.round(quantidade)
+          : calcularQuantidadeSugeridaReposicao(prod);
+      const validacaoRepor = validarQuantidadeReposicaoVitrine(qtdCandidata);
+      if (
+        (origem === 'vitrine' && quantidade === undefined) ||
+        !validacaoRepor.valido ||
+        validacaoRepor.quantidade === null
+      ) {
+        const msgQtd =
+          validacaoRepor.erro ?? MENSAGEM_LIMITE_MAXIMO_REPOSICAO;
+        notificar('erro', msgQtd);
+        return { ok: false, erro: msgQtd };
+      }
+
+      const qtd = validacaoRepor.quantidade;
+      if (prod.quantidadeAtual + qtd > LIMITE_MAXIMO_QUANTIDADE_VITRINE) {
+        const msgMaxSaldo = `O saldo na vitrine não pode ultrapassar ${LIMITE_MAXIMO_QUANTIDADE_VITRINE} ${prod.unidade}.`;
+        notificar('erro', msgMaxSaldo);
+        return { ok: false, erro: msgMaxSaldo };
+      }
+      const saldoAnterior = prod.quantidadeAtual;
+
+      marcarProdutoOcupado(produtoId, true);
+      try {
+        const { novoSaldo } = await registrarReposicaoNoBanco({
+          produtoId: prod.id,
+          usuarioId: perfilAtivo.id,
+          quantidadeReposta: qtd,
+          saldoAtual: saldoAnterior,
+          estoqueMinimo: prod.estoqueMinimo,
+        });
+
+        void notificarMudancaVitrineBroadcast({
+          acao: 'reposicao',
+          produtoId: prod.id,
+          produtoNome: prod.nome,
+        });
+
+        setFalhaRedePendente(false);
+        const agoraIso = new Date().toISOString();
+        const hoje = dataLocalIso();
+
+        const mov: MovimentacaoVitrine = {
+          id: `rep-${Date.now()}`,
+          tipo: 'reposicao',
+          produtoId: prod.id,
+          produtoNome: prod.nome,
+          quantidadeUnidades: qtd,
+          saldoApos: novoSaldo,
+          motivo:
+            origem === 'alerta'
+              ? 'Reposição confirmada via Alerta de Vitrine'
+              : 'Reposição registrada na Vitrine',
+          responsavel: perfilAtivo.nome,
+          dataReferencia: hoje,
+          registradoEm: agoraIso,
+        };
+
+        saldosTempoRealRecentesRef.current.set(prod.id, novoSaldo);
+
+        setEstado((prev) => ({
+          ...prev,
+          produtos: aplicarReposicaoEmLista(
+            prev.produtos,
+            produtoId,
+            qtd,
+            agoraIso,
+            novoSaldo
+          ),
+          movimentacoes: [mov, ...prev.movimentacoes].slice(0, 120),
+        }));
+
+        if (
+          novoSaldo > prod.estoqueMinimo &&
+          alertaTempoRealDestaqueId === prod.id
+        ) {
+          setAlertaTempoRealDestaqueId(null);
+        }
+
+        agendarSincronizacaoTempoReal();
+
+        notificar(
+          'sucesso',
+          `${prod.nome} reposto (+${qtd} ${prod.unidade}). Saldo atual: ${novoSaldo} ${prod.unidade}.`
+        );
+
+        return { ok: true };
+      } catch (err) {
+        if (ehErroDeRede(err)) {
+          setFalhaRedePendente(true);
+          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+        }
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Falha ao gravar reposição no Supabase'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        notificar('erro', diag.mensagemAmigavel);
+        return { ok: false, erro: diag.mensagemAmigavel };
+      } finally {
+        marcarProdutoOcupado(produtoId, false);
+      }
+    },
+    [
+      perfilAtivo,
+      alertaTempoRealDestaqueId,
+      verificarConexaoAntesDeGravar,
+      marcarProdutoOcupado,
+      agendarSincronizacaoTempoReal,
+      notificar,
+      revalidarSessaoEAcessoUsuario,
+    ]
+  );
+
+  // === Sinalização manual de reposição pelo balcão (persistida em alertas_reposicao) ===
+  const solicitarReposicao = useCallback(
+    async (
+      produtoId: string,
+      nivel: NivelAlertaDb = 'atencao'
+    ): Promise<ResultadoOperacaoVitrine> => {
+      if (!perfilAtivo) {
+        return { ok: false, erro: 'Sessão expirada. Faça login novamente.' };
+      }
+      if (!verificarConexaoAntesDeGravar()) {
+        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+
+      const prod = estadoRef.current.produtos.find((p) => p.id === produtoId);
+      if (!prod) {
+        return { ok: false, erro: 'Produto não encontrado na vitrine.' };
+      }
+
+      marcarProdutoOcupado(produtoId, true);
+      registrarAlertaLocalRecente(prod.id);
+      try {
+        const { alerta, jaExistia, nivelElevado } =
+          await solicitarReposicaoNoBanco({
+            produtoId: prod.id,
+            usuarioId: perfilAtivo.id,
+            nivel,
+          });
+
+        setFalhaRedePendente(false);
+        const agoraIso = new Date().toISOString();
+        setEstado((prev) => ({
+          ...prev,
+          produtos: prev.produtos.map((p) =>
+            p.id === produtoId
+              ? {
+                  ...p,
+                  solicitacaoReposicaoAberta: alerta.status === 'aberto',
+                  nivelAlertaAberto: alerta.nivel,
+                  atualizadoEm: agoraIso,
+                }
+              : p
+          ),
+        }));
+
+        if (jaExistia) {
+          setAlertaTempoRealDestaqueId(prod.id);
+          notificar(
+            'alerta',
+            `${prod.nome} já está pendente em Pedir para repor.`
+          );
+          agendarSincronizacaoTempoReal();
+          return { ok: true };
+        }
+
+        const nivelFinal: NivelAlertaDb =
+          nivel === 'critico' || nivelElevado ? 'critico' : alerta.nivel;
+
+        void notificarMudancaVitrineBroadcast({
+          acao: 'alerta',
+          produtoId: prod.id,
+          produtoNome: prod.nome,
+          abertoPor: perfilAtivo.id,
+          nivel: nivelFinal,
+        });
+
+        setAlertaTempoRealDestaqueId(prod.id);
+
+        notificarAlertaProduto(
+          {
+            ...prod,
+            solicitacaoReposicaoAberta: true,
+            nivelAlertaAberto: nivelFinal,
+          },
+          nivelFinal
+        );
+
+        agendarSincronizacaoTempoReal();
+        return { ok: true };
+      } catch (err) {
+        alertasLocaisRecentesRef.current.delete(prod.id);
+        if (ehErroDeRede(err)) {
+          setFalhaRedePendente(true);
+          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+        }
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Falha ao sinalizar alerta no Supabase'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        }
+        notificar('erro', diag.mensagemAmigavel);
+        return { ok: false, erro: diag.mensagemAmigavel };
+      } finally {
+        marcarProdutoOcupado(produtoId, false);
+      }
+    },
+    [
+      perfilAtivo,
+      verificarConexaoAntesDeGravar,
+      marcarProdutoOcupado,
+      registrarAlertaLocalRecente,
+      agendarSincronizacaoTempoReal,
+      notificarAlertaProduto,
+      notificar,
+      revalidarSessaoEAcessoUsuario,
+    ]
+  );
+
+  // === Contagem Digitada / Balanço em Lote (suporta todos os produtos ou setores selecionados) ===
+  const salvarContagemVitrine = useCallback(
+    async (params: {
+      dataReferencia: string;
+      turno: 'abertura' | 'troca_turno' | 'fechamento';
+      contagensPorProduto: Record<string, number>;
+      descricao?: string;
+      setoresSelecionados?: CategoriaProdutoVitrine[];
+      produtoIdsIncluidos?: ReadonlyArray<string>;
+    }): Promise<ResultadoOperacaoVitrine<RegistroInventarioDiario>> => {
+      if (!perfilAtivo) {
+        return { ok: false, erro: 'Sessão expirada. Faça login novamente.' };
+      }
+      if (!verificarConexaoAntesDeGravar()) {
+        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+
+      const atual = estadoRef.current;
+      if (dataEhFutura(params.dataReferencia)) {
+        const msgFutura =
+          'A data da contagem não pode ser posterior a hoje. Escolha hoje ou uma data anterior.';
+        notificar('erro', msgFutura);
+        return { ok: false, erro: msgFutura };
+      }
+
+      const conjuntoIdsIncluidos =
+        params.produtoIdsIncluidos && params.produtoIdsIncluidos.length > 0
+          ? new Set(params.produtoIdsIncluidos)
+          : null;
+      const produtosAlvo = conjuntoIdsIncluidos
+        ? atual.produtos.filter((p) => conjuntoIdsIncluidos.has(p.id))
+        : atual.produtos;
+
+      if (produtosAlvo.length === 0) {
+        const msgVazio =
+          'Selecione ao menos um setor com produtos para salvar a conferência.';
+        notificar('alerta', msgVazio);
+        return { ok: false, erro: msgVazio };
+      }
+
+      for (const p of produtosAlvo) {
+        const bruto = params.contagensPorProduto[p.id];
+        if (bruto !== undefined) {
+          const validacaoItem = validarQuantidadeContagemVitrine(
+            Math.round(bruto)
+          );
+          if (!validacaoItem.valido) {
+            const msgItem = `${p.nome}: ${
+              validacaoItem.erro ?? MENSAGEM_LIMITE_MAXIMO_CONTAGEM
+            }`;
+            notificar('erro', msgItem);
+            return { ok: false, erro: msgItem };
+          }
+        }
+      }
+
+      const agoraRegistro = new Date();
+      const dataContagemIso = normalizarDataReferenciaIso(
+        params.dataReferencia,
+        agoraRegistro
+      );
+      const sincronizarSaldoAoVivo = deveSincronizarSaldoAoVivoNaContagem(
+        dataContagemIso,
+        agoraRegistro
+      );
+      const criadoEmContagemIso = aplicarMarcadorTurnoEmTimestamp(
+        comporTimestampDataContagemLocal(dataContagemIso, agoraRegistro),
+        params.turno
+      );
+      const itensReconciliados = produtosAlvo.map((p) => {
+        const fisico =
+          params.contagensPorProduto[p.id] !== undefined
+            ? Math.max(0, Math.round(params.contagensPorProduto[p.id]))
+            : p.quantidadeAtual;
+        const saldoBaseProduto = sincronizarSaldoAoVivo
+          ? p.quantidadeAtual
+          : obterSaldoAnteriorHistoricoProduto(
+              ultimasConferenciasRef.current,
+              p.id,
+              criadoEmContagemIso
+            ) ?? fisico;
+        return reconciliarItemInventario(
+          sincronizarSaldoAoVivo
+            ? p
+            : { ...p, quantidadeAtual: saldoBaseProduto },
+          fisico
+        );
+      });
+
+      setSalvandoContagemLote(true);
+      if (sincronizarSaldoAoVivo) {
+        for (const rec of itensReconciliados) {
+          const prod = atual.produtos.find((p) => p.id === rec.produtoId);
+          if (prod && rec.contagemFisica <= prod.estoqueMinimo) {
+            registrarAlertaLocalRecente(prod.id);
+          }
+        }
+      }
+      try {
+        const resultadosLote = await executarEmLotesConcorrentes(
+          itensReconciliados,
+          LIMITE_CONCORRENCIA_CONTAGEM_LOTE,
+          (rec) => {
+            const prod = atual.produtos.find((p) => p.id === rec.produtoId);
+            if (!prod) return Promise.resolve(null);
+            return registrarContagemDigitadaNoBanco({
+              produtoId: prod.id,
+              usuarioId: perfilAtivo.id,
+              quantidadeDigitada: rec.contagemFisica,
+              saldoAnterior: rec.saldoEsperado,
+              estoqueMinimo: prod.estoqueMinimo,
+              dataReferencia: dataContagemIso,
+              criadoEm: criadoEmContagemIso,
+              atualizarSaldoAoVivo: sincronizarSaldoAoVivo,
+            });
+          }
+        );
+
+        setFalhaRedePendente(false);
+        const criadoEmBanco =
+          resultadosLote.find((r) => r?.conferencia?.criado_em)?.conferencia
+            .criado_em ?? criadoEmContagemIso;
+
+        const idsConferenciasSalvas = resultadosLote
+          .map((r) => r?.conferencia?.id)
+          .filter((id): id is string => Boolean(id));
+
+        const descricaoLimpa = params.descricao?.trim() || undefined;
+        const setoresLimpos =
+          params.setoresSelecionados && params.setoresSelecionados.length > 0
+            ? [...params.setoresSelecionados]
+            : undefined;
+
+        const registro: RegistroInventarioDiario = {
+          id: `cnt-${Date.now()}`,
+          dataReferencia: dataContagemIso,
+          turno: params.turno,
+          responsavel: perfilAtivo.nome,
+          ...(descricaoLimpa ? { descricao: descricaoLimpa } : {}),
+          ...(setoresLimpos ? { setoresSelecionados: setoresLimpos } : {}),
+          itens: itensReconciliados,
+          totalDivergenciaNegativa: 0,
+          registradoEm: criadoEmBanco,
+        };
+
+        const primeiroIdConferencia =
+          idsConferenciasSalvas[0] ?? registro.id;
+
+        registrarReferenciaTurnoConhecida({
+          id: primeiroIdConferencia,
+          conferenciaIds: idsConferenciasSalvas,
+          dataReferencia: dataContagemIso,
+          turno: params.turno,
+          registradoEm: criadoEmBanco,
+          ...(descricaoLimpa ? { descricao: descricaoLimpa } : {}),
+          ...(setoresLimpos ? { setoresSelecionados: setoresLimpos } : {}),
+        });
+
+        void notificarMudancaVitrineBroadcast({
+          acao: 'contagem',
+          dataReferencia: dataContagemIso,
+          turno: params.turno,
+          registradoEm: criadoEmBanco,
+        });
+
+        const itensConferenciaOrdenados = [...itensReconciliados]
+          .map((rec) => ({
+            produtoId: rec.produtoId,
+            produtoNome: rec.produtoNome,
+            unidade: rec.unidade,
+            quantidadeDigitada: rec.contagemFisica,
+          }))
+          .sort((a, b) => a.produtoNome.localeCompare(b.produtoNome, 'pt-BR'));
+
+        const conferenciaImediata: HistoricoConferenciaVitrine = {
+          id: primeiroIdConferencia,
+          usuarioId: perfilAtivo.id,
+          criadoEm: criadoEmBanco,
+          dataReferencia: dataContagemIso,
+          turno: params.turno,
+          ...(descricaoLimpa ? { descricao: descricaoLimpa } : {}),
+          ...(setoresLimpos ? { setoresSelecionados: setoresLimpos } : {}),
+          responsavelNome: perfilAtivo.nome,
+          responsavelPapel: perfilAtivo.papel,
+          totalItens: itensConferenciaOrdenados.length,
+          itens: itensConferenciaOrdenados,
+          resumoItens: itensConferenciaOrdenados
+            .map((item) => `${item.produtoNome}: ${item.quantidadeDigitada}`)
+            .join(' · '),
+        };
+
+        setUltimasConferencias((prev) => {
+          const idsNovos = new Set(idsConferenciasSalvas);
+          const semDuplicados = prev.filter((c) => !idsNovos.has(c.id));
+          return [conferenciaImediata, ...semDuplicados].sort(
+            (a, b) =>
+              new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+          );
+        });
+
+        if (sincronizarSaldoAoVivo) {
+          for (const rec of itensReconciliados) {
+            saldosTempoRealRecentesRef.current.set(
+              rec.produtoId,
+              rec.contagemFisica
+            );
+          }
+        }
+
+        const agoraAtualizacaoIso = new Date().toISOString();
+
+        setEstado((prev) => ({
+          ...prev,
+          produtos: aplicarContagemLoteEmProdutos(
+            prev.produtos,
+            itensReconciliados,
+            dataContagemIso,
+            agoraAtualizacaoIso,
+            agoraRegistro
+          ),
+          inventarios: [registro, ...prev.inventarios].slice(0, 30),
+        }));
+
+        agendarSincronizacaoTempoReal();
+
+        const rotuloDataSalva = sincronizarSaldoAoVivo
+          ? `Hoje, ${formatarDataBr(dataContagemIso)}`
+          : `${formatarDataBr(dataContagemIso)} · histórico salvo sem alterar saldo de hoje`;
+
+        notificar(
+          'sucesso',
+          `Contagem sincronizada (${rotuloDataSalva} · ${
+            itensReconciliados.length
+          } ${
+            itensReconciliados.length === 1 ? 'item salvo' : 'itens salvos'
+          }).`
+        );
+
+        return { ok: true, dados: registro };
+      } catch (err) {
+        if (ehErroDeRede(err)) {
+          setFalhaRedePendente(true);
+          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+        }
+        const diag = diagnosticarErroSupabase(
+          err,
+          'Erro ao sincronizar conferência em lote com o Supabase'
+        );
+        if (diag.sessaoOuPermissaoInvalida) {
+          void revalidarSessaoEAcessoUsuario();
+        } else {
+          void sincronizarVitrineDoBanco(false);
+        }
+        notificar('erro', diag.mensagemAmigavel);
+        return { ok: false, erro: diag.mensagemAmigavel };
+      } finally {
+        setSalvandoContagemLote(false);
+      }
+    },
+    [
+      perfilAtivo,
+      verificarConexaoAntesDeGravar,
+      registrarAlertaLocalRecente,
+      registrarReferenciaTurnoConhecida,
+      agendarSincronizacaoTempoReal,
+      notificar,
+      sincronizarVitrineDoBanco,
+      revalidarSessaoEAcessoUsuario,
+    ]
+  );
+
+  const itensVitrine = useMemo(
+    () => montarVisaoVitrine(estado.produtos),
+    [estado.produtos]
+  );
+
+  // Limpa ou recalcula imediatamente qualquer aviso de alerta na tela quando o item
+  // volta para status OK (abastecido) ou tem o saldo alterado via ação local ou Realtime.
+  useEffect(() => {
+    if (alertaTempoRealDestaqueId) {
+      const itemDestacado = itensVitrine.find(
+        (i) => i.id === alertaTempoRealDestaqueId
+      );
+      if (
+        !itemDestacado ||
+        (itemDestacado.status === 'abastecido' &&
+          !itemDestacado.solicitacaoReposicaoAberta)
+      ) {
+        setAlertaTempoRealDestaqueId(null);
+      }
+    }
+
+    if (!toast?.ehAlertaReposicao || !toast.produtoId) return;
+
+    const itemAviso = itensVitrine.find((i) => i.id === toast.produtoId);
+    if (
+      !itemAviso ||
+      (itemAviso.status !== 'critico' && !itemAviso.solicitacaoReposicaoAberta)
+    ) {
+      setToast(null);
+      return;
+    }
+
+    const { titulo, corpo } = montarTextoNotificacaoAlerta(
+      itemAviso,
+      itemAviso.nivelAlertaAberto
+    );
+    const textoAtualizado = `${titulo} — ${corpo}`;
+    if (textoAtualizado !== toast.texto) {
+      setToast((atual) =>
+        atual && atual.id === toast.id
+          ? { ...atual, texto: textoAtualizado }
+          : atual
+      );
+    }
+  }, [itensVitrine, toast, alertaTempoRealDestaqueId]);
+
+  const resumoVitrine = useMemo<ResumoVitrineContagem>(() => {
+    let criticos = 0;
+    let atencao = 0;
+    let abastecidos = 0;
+    for (const item of itensVitrine) {
+      if (item.status === 'critico') criticos += 1;
+      else if (item.status === 'atencao') atencao += 1;
+      else abastecidos += 1;
+    }
+    return { criticos, atencao, abastecidos, total: itensVitrine.length };
+  }, [itensVitrine]);
+
+  const alertasReposicao = useMemo(
+    () => obterAlertasReposicao(estado.produtos),
+    [estado.produtos]
+  );
+
+  const filaRetirarVitrine = useMemo(
+    () =>
+      alertasReposicao.filter((i) => i.tipoAcaoReposicao === 'retirar_vitrine'),
+    [alertasReposicao]
+  );
+
+  const filaPedirCompra = useMemo(
+    () =>
+      alertasReposicao.filter((i) => i.tipoAcaoReposicao === 'pedir_compra'),
+    [alertasReposicao]
+  );
+
+  const copiarListaReposicaoWhatsApp = useCallback(async (): Promise<boolean> => {
+    const texto = gerarTextoListaWhatsApp(alertasReposicao, new Date());
+
+    const copiarViaTextareaFallback = (conteudo: string): boolean => {
+      if (typeof document === 'undefined') return false;
+      const textarea = document.createElement('textarea');
+      textarea.value = conteudo;
+      textarea.setAttribute('readonly', 'true');
+      textarea.style.position = 'fixed';
+      textarea.style.top = '-9999px';
+      textarea.style.left = '-9999px';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      let copiado = false;
+      try {
+        copiado = document.execCommand('copy');
+      } catch {
+        copiado = false;
+      } finally {
+        document.body.removeChild(textarea);
+      }
+      return copiado;
+    };
+
+    let sucesso = false;
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      try {
+        await navigator.clipboard.writeText(texto);
+        sucesso = true;
+      } catch {
+        sucesso = copiarViaTextareaFallback(texto);
+      }
+    } else {
+      sucesso = copiarViaTextareaFallback(texto);
+    }
+
+    if (sucesso) {
+      notificar(
+        'sucesso',
+        'Lista de reposição copiada para colar no WhatsApp.'
+      );
+      return true;
+    }
+
+    notificar(
+      'erro',
+      'Não foi possível copiar automaticamente. Permita o acesso à área de transferência.'
+    );
+    return false;
+  }, [alertasReposicao, notificar]);
+
+  const enviarListaReposicaoWhatsApp = useCallback(async (): Promise<boolean> => {
+    const texto = gerarTextoListaWhatsApp(alertasReposicao, new Date());
+    const url = gerarUrlEnviarWhatsApp(texto);
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === 'function'
+      ) {
+        await navigator.clipboard.writeText(texto).catch(() => undefined);
+      }
+      if (typeof window !== 'undefined') {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      notificar(
+        'sucesso',
+        'Abrindo pedido de reposição no WhatsApp (texto também copiado).'
+      );
+      return true;
+    } catch {
+      return copiarListaReposicaoWhatsApp();
+    }
+  }, [alertasReposicao, notificar, copiarListaReposicaoWhatsApp]);
+
+  const semConexaoSincronizacao = !online || falhaRedePendente;
+
+  const value = useMemo<BakeryContextValue>(
+    () => ({
+      estado,
+      online,
+      semConexaoSincronizacao,
+      carregandoSessao,
+      carregandoVitrine,
+      produtosEmOperacao,
+      salvandoContagemLote,
+      perfilAtivo,
+      abaAtiva,
+      abasPermitidas,
+      itensVitrine,
+      resumoVitrine,
+      alertasReposicao,
+      filaRetirarVitrine,
+      filaPedirCompra,
+      ultimasConferencias,
+      alertaTempoRealDestaqueId,
+      toast,
+      permissaoNotificacao,
+      modalNotificacaoBloqueadaAberto,
+      autenticarComCredenciais,
+      definirSessaoAutenticada,
+      logout,
+      selecionarAba,
+      ativarAlertasCelular,
+      fecharModalNotificacaoBloqueada,
+      alternarSomAlertas,
+      limparToast,
+      notificar,
+      cadastrarProdutoManual,
+      editarProdutoManual,
+      removerProdutoVitrine,
+      atualizarQuantidadeDireta,
+      reporProduto,
+      solicitarReposicao,
+      copiarListaReposicaoWhatsApp,
+      enviarListaReposicaoWhatsApp,
+      salvarContagemVitrine,
+    }),
+    [
+      estado,
+      online,
+      semConexaoSincronizacao,
+      carregandoSessao,
+      carregandoVitrine,
+      produtosEmOperacao,
+      salvandoContagemLote,
+      perfilAtivo,
+      abaAtiva,
+      abasPermitidas,
+      itensVitrine,
+      resumoVitrine,
+      alertasReposicao,
+      filaRetirarVitrine,
+      filaPedirCompra,
+      ultimasConferencias,
+      alertaTempoRealDestaqueId,
+      toast,
+      permissaoNotificacao,
+      modalNotificacaoBloqueadaAberto,
+      autenticarComCredenciais,
+      definirSessaoAutenticada,
+      logout,
+      selecionarAba,
+      ativarAlertasCelular,
+      fecharModalNotificacaoBloqueada,
+      alternarSomAlertas,
+      limparToast,
+      notificar,
+      cadastrarProdutoManual,
+      editarProdutoManual,
+      removerProdutoVitrine,
+      atualizarQuantidadeDireta,
+      reporProduto,
+      solicitarReposicao,
+      copiarListaReposicaoWhatsApp,
+      enviarListaReposicaoWhatsApp,
+      salvarContagemVitrine,
+    ]
+  );
+
+  return (
+    <BakeryContext.Provider value={value}>{children}</BakeryContext.Provider>
+  );
+}
+
+export function useBakery(): BakeryContextValue {
+  const ctx = useContext(BakeryContext);
+  if (!ctx) {
+    throw new Error('useBakery deve ser usado dentro de <BakeryProvider>');
+  }
+  return ctx;
+}

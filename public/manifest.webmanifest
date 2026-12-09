@@ -1,0 +1,26 @@
+{
+  "name": "Vitra | Skina do Pão",
+  "short_name": "Vitra",
+  "description": "Vitra — Controle de vitrine, contagem digitada, alertas em tempo real e reposição rápida para a padaria Skina do Pão.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F2E9DF",
+  "theme_color": "#3D281E",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
