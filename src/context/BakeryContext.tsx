@@ -156,7 +156,6 @@ interface BakeryContextValue {
   itensVitrine: ItemVitrineView[];
   resumoVitrine: ResumoVitrineContagem;
   alertasReposicao: ItemVitrineView[];
-  filaRetirarVitrine: ItemVitrineView[];
   filaPedirCompra: ItemVitrineView[];
   ultimasConferencias: HistoricoConferenciaVitrine[];
   alertaTempoRealDestaqueId: string | null;
@@ -2678,17 +2677,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     [estado.produtos]
   );
 
-  const filaRetirarVitrine = useMemo(
-    () =>
-      alertasReposicao.filter((i) => i.tipoAcaoReposicao === 'retirar_vitrine'),
-    [alertasReposicao]
-  );
-
-  const filaPedirCompra = useMemo(
-    () =>
-      alertasReposicao.filter((i) => i.tipoAcaoReposicao === 'pedir_compra'),
-    [alertasReposicao]
-  );
+  // Fila única "Pedir para Repor" contendo todos os produtos pendentes
+  const filaPedirCompra = alertasReposicao;
 
   const copiarListaReposicaoWhatsApp = useCallback(async (): Promise<boolean> => {
     const texto = gerarTextoListaWhatsApp(alertasReposicao, new Date());
@@ -2788,7 +2778,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       itensVitrine,
       resumoVitrine,
       alertasReposicao,
-      filaRetirarVitrine,
       filaPedirCompra,
       ultimasConferencias,
       alertaTempoRealDestaqueId,
@@ -2828,7 +2817,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       itensVitrine,
       resumoVitrine,
       alertasReposicao,
-      filaRetirarVitrine,
       filaPedirCompra,
       ultimasConferencias,
       alertaTempoRealDestaqueId,

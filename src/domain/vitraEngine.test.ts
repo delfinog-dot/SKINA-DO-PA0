@@ -292,7 +292,7 @@ test('Agrupamento de conferências unifica lotes do mesmo usuário em até 5s e 
   assert.equal(formatarDataHoraBr(dataLocalTeste), '30/11/2026 às 16:08');
 });
 
-test('Classificação de fluxo separa retirar_vitrine e pedir_compra e gera lista WhatsApp sem dados financeiros', () => {
+test('Classificação de fluxo unifica todos os itens em Pedir para Repor e gera lista WhatsApp sem dados financeiros', () => {
   assert.equal(
     classificarTipoReposicao({
       origem: 'producao_propria',
@@ -300,7 +300,7 @@ test('Classificação de fluxo separa retirar_vitrine e pedir_compra e gera list
       quantidadeAtual: 0,
       nivelAlertaAberto: 'critico',
     }),
-    'retirar_vitrine'
+    'pedir_compra'
   );
 
   assert.equal(
@@ -320,7 +320,7 @@ test('Classificação de fluxo separa retirar_vitrine e pedir_compra e gera list
       quantidadeAtual: 6,
       nivelAlertaAberto: 'atencao',
     }),
-    'retirar_vitrine'
+    'pedir_compra'
   );
 
   assert.equal(
@@ -333,7 +333,6 @@ test('Classificação de fluxo separa retirar_vitrine e pedir_compra e gera list
     'pedir_compra'
   );
 
-  // Revenda sinalizada sem reserva interna (saldo > 0, porém nível 'critico') -> pedir_compra
   assert.equal(
     classificarTipoReposicao({
       origem: 'revenda',
@@ -377,9 +376,9 @@ test('Classificação de fluxo separa retirar_vitrine e pedir_compra e gera list
   assert.equal(/\$\s*\d/.test(texto), false);
 });
 
-test('montarTextoNotificacaoAlerta gera títulos e corpos específicos por fila operacional, origem e saldo sem dados financeiros', () => {
-  // 1) Produção própria em nível de atenção -> Retirar para Vitrine
-  const retirarAtencao = montarTextoNotificacaoAlerta(
+test('montarTextoNotificacaoAlerta gera títulos e corpos unificados em Pedir para Repor sem dados financeiros', () => {
+  // 1) Produção própria em nível de atenção -> Pedir para Repor
+  const pedirAtencao = montarTextoNotificacaoAlerta(
     {
       id: 'pao-frances',
       nome: 'Pão Francês',
@@ -392,14 +391,14 @@ test('montarTextoNotificacaoAlerta gera títulos e corpos específicos por fila 
     },
     'atencao'
   );
-  assert.equal(retirarAtencao.titulo, 'Retirar para Vitrine · Pão Francês');
+  assert.equal(pedirAtencao.titulo, 'Pedir para Repor · Pão Francês');
   assert.equal(
-    retirarAtencao.corpo,
-    'Restam 12 un (mín: 35 un) · Levar +108 un · Panificação / Cesto'
+    pedirAtencao.corpo,
+    'Restam 12 un (mín: 35 un | meta: 120 un) · Pedir +108 un · Panificação / Cesto'
   );
 
-  // 2) Produção própria zerada / nível crítico -> Urgente · Retirar
-  const retirarUrgenteZerado = montarTextoNotificacaoAlerta(
+  // 2) Produção própria zerada / nível crítico -> Urgente · Pedir para Repor
+  const pedirUrgenteZerado = montarTextoNotificacaoAlerta(
     {
       id: 'bolo-cenoura',
       nome: 'Bolo de Cenoura',
@@ -412,14 +411,17 @@ test('montarTextoNotificacaoAlerta gera títulos e corpos específicos por fila 
     },
     'critico'
   );
-  assert.equal(retirarUrgenteZerado.titulo, 'Urgente · Retirar Bolo de Cenoura');
   assert.equal(
-    retirarUrgenteZerado.corpo,
-    'Restam 0 un (mín: 3 un) · Levar +10 un · Confeitaria / Vitrine Fria'
+    pedirUrgenteZerado.titulo,
+    'Urgente · Pedir para Repor · Bolo de Cenoura'
+  );
+  assert.equal(
+    pedirUrgenteZerado.corpo,
+    'Restam 0 un (mín: 3 un | meta: 10 un) · Pedir +10 un · Confeitaria / Vitrine Fria'
   );
 
-  // 2b) Produção própria com saldo > 0 mas nível crítico explícito -> Urgente · Retirar
-  const retirarUrgenteCritico = montarTextoNotificacaoAlerta(
+  // 2b) Produção própria com saldo > 0 mas nível crítico explícito -> Urgente · Pedir para Repor
+  const pedirUrgenteCritico = montarTextoNotificacaoAlerta(
     {
       id: 'pao-queijo',
       nome: 'Pão de Queijo',
@@ -432,14 +434,17 @@ test('montarTextoNotificacaoAlerta gera títulos e corpos específicos por fila 
     },
     'critico'
   );
-  assert.equal(retirarUrgenteCritico.titulo, 'Urgente · Retirar Pão de Queijo');
   assert.equal(
-    retirarUrgenteCritico.corpo,
-    'Restam 4 un (mín: 10 un) · Levar +26 un · Panificação / Cesto'
+    pedirUrgenteCritico.titulo,
+    'Urgente · Pedir para Repor · Pão de Queijo'
+  );
+  assert.equal(
+    pedirUrgenteCritico.corpo,
+    'Restam 4 un (mín: 10 un | meta: 30 un) · Pedir +26 un · Panificação / Cesto'
   );
 
-  // 3) Revenda em nível atenção (com reserva interna na geladeira) -> Retirar para Vitrine
-  const revendaComReserva = montarTextoNotificacaoAlerta(
+  // 3) Revenda em nível atenção -> Pedir para Repor (unificado)
+  const revendaAtencao = montarTextoNotificacaoAlerta(
     {
       id: 'coca-lata',
       nome: 'Coca-Cola Lata',
@@ -452,14 +457,14 @@ test('montarTextoNotificacaoAlerta gera títulos e corpos específicos por fila 
     },
     'atencao'
   );
-  assert.equal(revendaComReserva.titulo, 'Retirar para Vitrine · Coca-Cola Lata');
+  assert.equal(revendaAtencao.titulo, 'Pedir para Repor · Coca-Cola Lata');
   assert.equal(
-    revendaComReserva.corpo,
-    'Restam 5 un (mín: 6 un) · Levar +13 un · Geladeira / Bebidas'
+    revendaAtencao.corpo,
+    'Restam 5 un (mín: 6 un | meta: 18 un) · Pedir +13 un · Geladeira / Bebidas'
   );
 
-  // 4) Revenda sem reserva interna (nível crítico ou zerado) -> Sem Reserva (Comprar)
-  const revendaSemReserva = montarTextoNotificacaoAlerta(
+  // 4) Revenda em nível crítico -> Urgente · Pedir para Repor
+  const revendaCritica = montarTextoNotificacaoAlerta(
     {
       id: 'coca-lata',
       nome: 'Coca-Cola Lata',
@@ -473,15 +478,15 @@ test('montarTextoNotificacaoAlerta gera títulos e corpos específicos por fila 
     'critico'
   );
   assert.equal(
-    revendaSemReserva.titulo,
-    'Sem Reserva (Comprar) · Coca-Cola Lata'
+    revendaCritica.titulo,
+    'Urgente · Pedir para Repor · Coca-Cola Lata'
   );
   assert.equal(
-    revendaSemReserva.corpo,
-    'Restam 4 un (meta: 18 un) · Pedir +14 un · Geladeira / Bebidas'
+    revendaCritica.corpo,
+    'Restam 4 un (mín: 6 un | meta: 18 un) · Pedir +14 un · Geladeira / Bebidas'
   );
 
-  // 5) Terceirizado -> Pedir ao Fornecedor
+  // 5) Terceirizado -> Pedir para Repor
   const terceirizado = montarTextoNotificacaoAlerta(
     {
       id: 'coxinha-frango',
@@ -497,24 +502,25 @@ test('montarTextoNotificacaoAlerta gera títulos e corpos específicos por fila 
   );
   assert.equal(
     terceirizado.titulo,
-    'Pedir ao Fornecedor · Coxinha de Frango'
+    'Pedir para Repor · Coxinha de Frango'
   );
   assert.equal(
     terceirizado.corpo,
-    'Restam 3 un (meta: 25 un) · Pedir +22 un · Estufa Quente'
+    'Restam 3 un (mín: 8 un | meta: 25 un) · Pedir +22 un · Estufa Quente'
   );
 
   for (const notif of [
-    retirarAtencao,
-    retirarUrgenteZerado,
-    retirarUrgenteCritico,
-    revendaComReserva,
-    revendaSemReserva,
+    pedirAtencao,
+    pedirUrgenteZerado,
+    pedirUrgenteCritico,
+    revendaAtencao,
+    revendaCritica,
     terceirizado,
   ]) {
     const combinado = `${notif.titulo} ${notif.corpo}`;
     assert.equal(combinado.includes('R$'), false);
     assert.equal(/\$\s*\d/.test(combinado), false);
+    assert.equal(combinado.includes('Retirar'), false);
   }
 });
 
@@ -649,14 +655,14 @@ test('Alerta manual com saldo igual ou acima da meta não força +1 artificial e
     origem: 'producao_propria',
     categoria: 'forno',
     nivelAlertaAberto: 'atencao',
-    tipoAcaoReposicao: 'retirar_vitrine',
+    tipoAcaoReposicao: 'pedir_compra',
   });
   assert.equal(sugestaoRetiradaManual.pedidoManualSemFaltante, true);
   assert.equal(sugestaoRetiradaManual.quantidadeFaltante, null);
   assert.equal(sugestaoRetiradaManual.rotuloAcao, ROTULO_PEDIDO_MANUAL_BALCAO);
   assert.equal(sugestaoRetiradaManual.rotuloAcao.includes('+1'), false);
 
-  // 2) Item de revenda/terceirizado com saldo igual à meta sinalizado sem reserva
+  // 2) Item de revenda/terceirizado com saldo igual à meta sinalizado
   const sugestaoCompraManual = descreverSugestaoAlertaReposicao({
     quantidadeAtual: 18,
     estoqueMinimo: 6,
@@ -689,20 +695,19 @@ test('Alerta manual com saldo igual ou acima da meta não força +1 artificial e
   );
   assert.equal(
     notifManual.corpo,
-    'Restam 19 bdj (mín: 5 bdj) · Pedido manual do balcão · Panificação / Cesto'
+    'Restam 19 bdj (mín: 5 bdj | meta: 15 bdj) · Pedido manual do balcão · Panificação / Cesto'
   );
 
-  // 4) Quando há déficit real (saldo < meta), continua sugerindo a diferença exata
+  // 4) Quando há déficit real (saldo < meta), sugere Pedir: +diferença para qualquer origem
   const sugestaoComDeficit = descreverSugestaoAlertaReposicao({
     quantidadeAtual: 4,
     estoqueMinimo: 8,
     estoqueIdeal: 25,
     unidade: 'un',
     loteReposicaoPadrao: 15,
-    origem: 'terceirizado',
-    categoria: 'salgados',
+    origem: 'producao_propria',
+    categoria: 'confeitaria',
     nivelAlertaAberto: 'atencao',
-    tipoAcaoReposicao: 'pedir_compra',
   });
   assert.equal(sugestaoComDeficit.pedidoManualSemFaltante, false);
   assert.equal(sugestaoComDeficit.quantidadeFaltante, 21);
@@ -1711,8 +1716,8 @@ test('Auditoria A2/M1/M2: teto unificado de 120 (máx. 3 dígitos), catálogo of
   assert.equal(rotulosFiltro.includes('Frios / Revenda'), true);
   assert.equal(rotulosFiltro.includes('Outros'), true);
 
-  // M2: Itens pedir_compra exibem "Pedir" (nunca "Retirar" ou "Levar"), inclusive quando revenda zera com objeto antigo
-  const revendaZeradaComTipoAntigo = montarTextoNotificacaoAlerta({
+  // M2: Todos os itens em alerta entram juntos em Pedir para Repor e exibem "Pedir" (nunca "Retirar" ou "Levar")
+  const revendaZerada = montarTextoNotificacaoAlerta({
     id: 'coca-cola-lata',
     nome: 'Coca-Cola Lata',
     categoria: 'bebidas',
@@ -1721,18 +1726,14 @@ test('Auditoria A2/M1/M2: teto unificado de 120 (máx. 3 dígitos), catálogo of
     saldo: 0,
     estoqueMinimo: 10,
     estoqueIdeal: 36,
-    tipoAcaoReposicao: 'retirar_vitrine', // propriedade defasada deve ser recalculada para pedir_compra
   });
   assert.equal(
-    revendaZeradaComTipoAntigo.titulo,
-    'Sem Reserva (Comprar) · Coca-Cola Lata'
+    revendaZerada.titulo,
+    'Urgente · Pedir para Repor · Coca-Cola Lata'
   );
-  assert.equal(
-    revendaZeradaComTipoAntigo.corpo.includes('Pedir +36 un'),
-    true
-  );
-  assert.equal(revendaZeradaComTipoAntigo.corpo.includes('Levar'), false);
-  assert.equal(revendaZeradaComTipoAntigo.titulo.includes('Retirar'), false);
+  assert.equal(revendaZerada.corpo.includes('Pedir +36 un'), true);
+  assert.equal(revendaZerada.corpo.includes('Levar'), false);
+  assert.equal(revendaZerada.titulo.includes('Retirar'), false);
 
   const sugestaoTerceirizado = descreverSugestaoAlertaReposicao({
     quantidadeAtual: 2,
@@ -1743,7 +1744,6 @@ test('Auditoria A2/M1/M2: teto unificado de 120 (máx. 3 dígitos), catálogo of
     origem: 'terceirizado',
     categoria: 'salgados',
     nivelAlertaAberto: 'atencao',
-    tipoAcaoReposicao: 'retirar_vitrine',
   });
   assert.equal(sugestaoTerceirizado.rotuloAcao, 'Pedir: +23 un');
 
@@ -2567,10 +2567,10 @@ test('Pós-apresentação: SQL, views e domínio garantem teto 120, painel Pedir
   assert.match(seed, /\('101', 18, 35, 120\)/);
   assert.doesNotMatch(seed, /125/);
 
-  // 2) Painel unificado em "Pedir para repor" com botão "Copiar p/ WhatsApp" e prefers-reduced-motion
-  assert.match(vitrineView, /Pedir para repor/);
+  // 2) Painel unificado em "Pedir para Repor" com botão "Copiar p/ WhatsApp" e prefers-reduced-motion
+  assert.match(vitrineView, /Pedir para Repor \(\{alertasFiltrados\.length\}\)/);
   assert.match(vitrineView, /Copiar p\/ WhatsApp/);
-  assert.doesNotMatch(vitrineView, /Retirar para Vitrine \(/);
+  assert.doesNotMatch(vitrineView, /Retirar para Vitrine/i);
   assert.match(vitrineView, /motion-reduce:animate-none/);
   assert.match(cssGlobal, /prefers-reduced-motion: reduce/);
 

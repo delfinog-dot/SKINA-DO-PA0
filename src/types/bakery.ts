@@ -22,7 +22,7 @@ export type UnidadeVitrine = 'un' | 'bdj' | 'pct';
 
 export type StatusVitrine = 'critico' | 'atencao' | 'abastecido';
 
-export type TipoAcaoReposicao = 'retirar_vitrine' | 'pedir_compra';
+export type TipoAcaoReposicao = 'pedir_compra';
 
 export type IconeProduto =
   | 'pao_frances'

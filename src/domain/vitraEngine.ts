@@ -179,38 +179,17 @@ export function calcularNivelAlertaReposicao(
 }
 
 /**
- * Classifica o fluxo operacional de reposição do produto:
- * - producao_propria -> 'retirar_vitrine' (levar da produção/forno para a vitrine)
- * - terceirizado -> 'pedir_compra' (pedir/encomendar ao fornecedor)
- * - revenda -> 'retirar_vitrine' em nível 'atencao' (estoque interno/geladeira)
- *              e 'pedir_compra' em nível 'critico' (saldo zerado ou alerta crítico sem reserva)
+ * Classifica o fluxo operacional unificado de reposição do produto:
+ * todos os produtos em alerta (produção própria, terceirizado e revenda)
+ * entram juntos na fila única "Pedir para Repor".
  */
 export function classificarTipoReposicao(
-  produto: Pick<
+  _produto: Pick<
     ProdutoSkina,
     'origem' | 'categoria' | 'quantidadeAtual' | 'nivelAlertaAberto'
   >
 ): TipoAcaoReposicao {
-  const origemEfetiva: NonNullable<ProdutoSkina['origem']> =
-    produto.origem ??
-    (produto.categoria === 'salgados'
-      ? 'terceirizado'
-      : produto.categoria === 'bebidas' || produto.categoria === 'frios'
-      ? 'revenda'
-      : 'producao_propria');
-
-  if (origemEfetiva === 'producao_propria') {
-    return 'retirar_vitrine';
-  }
-
-  if (origemEfetiva === 'terceirizado') {
-    return 'pedir_compra';
-  }
-
-  const nivelCriticoSemReserva =
-    produto.quantidadeAtual <= 0 || produto.nivelAlertaAberto === 'critico';
-
-  return nivelCriticoSemReserva ? 'pedir_compra' : 'retirar_vitrine';
+  return 'pedir_compra';
 }
 
 export const ROTULO_PEDIDO_MANUAL_BALCAO = 'Pedido manual do balcão';
@@ -223,7 +202,7 @@ export interface SugestaoAlertaReposicao {
 }
 
 /**
- * Calcula a sugestão exibida para um item em alerta de reposição.
+ * Calcula a sugestão exibida para um item em "Pedir para Repor".
  * Quando o saldo atual já estiver igual ou acima da meta (ou mínimo sem déficit),
  * não força "+1" artificial e retorna "Pedido manual do balcão".
  */
@@ -245,16 +224,6 @@ export function descreverSugestaoAlertaReposicao(
   const saldo = Math.max(0, Math.round(item.quantidadeAtual));
   const ideal = Math.max(1, Math.round(item.estoqueIdeal));
   const faltante = ideal - saldo;
-  const tipoAcaoCalculado = classificarTipoReposicao({
-    origem: item.origem,
-    categoria: item.categoria,
-    quantidadeAtual: saldo,
-    nivelAlertaAberto: item.nivelAlertaAberto,
-  });
-  const tipoAcao =
-    tipoAcaoCalculado === 'pedir_compra'
-      ? 'pedir_compra'
-      : item.tipoAcaoReposicao ?? tipoAcaoCalculado;
 
   if (faltante <= 0) {
     return {
@@ -272,10 +241,7 @@ export function descreverSugestaoAlertaReposicao(
     pedidoManualSemFaltante: false,
     quantidadeFaltante: faltante,
     quantidadeParaConfirmar: faltante,
-    rotuloAcao:
-      tipoAcao === 'pedir_compra'
-        ? `Pedir: +${faltante} ${item.unidade}`
-        : `Sugerido: +${faltante} ${item.unidade}`,
+    rotuloAcao: `Pedir: +${faltante} ${item.unidade}`,
   };
 }
 
@@ -303,8 +269,7 @@ export interface TextoNotificacaoAlerta {
 
 /**
  * Monta título e corpo acionáveis para notificações de alerta da vitrine
- * conforme a fila operacional (retirar_vitrine vs pedir_compra), origem e saldo,
- * sem nenhum valor financeiro.
+ * na fila unificada "Pedir para Repor", sem nenhum valor financeiro.
  */
 export function montarTextoNotificacaoAlerta(
   item: ItemNotificacaoAlertaInput,
@@ -320,29 +285,6 @@ export function montarTextoNotificacaoAlerta(
   const nivelEfetivo: NivelAlertaDb =
     nivel ?? item.nivelAlertaAberto ?? (saldo === 0 ? 'critico' : 'atencao');
 
-  const origemEfetiva: NonNullable<ProdutoSkina['origem']> =
-    item.origem ??
-    (item.categoria === 'salgados'
-      ? 'terceirizado'
-      : item.categoria === 'bebidas' || item.categoria === 'frios'
-      ? 'revenda'
-      : 'producao_propria');
-
-  const tipoAcaoCalculado = classificarTipoReposicao({
-    origem: origemEfetiva,
-    categoria: item.categoria,
-    quantidadeAtual: saldo,
-    nivelAlertaAberto: nivelEfetivo,
-  });
-
-  const tipoAcaoReposicao: TipoAcaoReposicao =
-    tipoAcaoCalculado === 'pedir_compra'
-      ? 'pedir_compra'
-      : item.tipoAcaoReposicao &&
-        (nivel === undefined || nivel === item.nivelAlertaAberto)
-      ? item.tipoAcaoReposicao
-      : tipoAcaoCalculado;
-
   const faltanteParaMeta = estoqueIdeal - saldo;
   const sugestaoExplicita =
     item.sugestaoReposicao !== undefined
@@ -354,28 +296,15 @@ export function montarTextoNotificacaoAlerta(
   const setorLabel =
     item.setorLabel?.trim() || ROTULO_SETOR_VITRINE[item.categoria];
 
-  if (tipoAcaoReposicao === 'pedir_compra') {
-    const titulo =
-      origemEfetiva === 'revenda'
-        ? `Sem Reserva (Comprar) · ${item.nome}`
-        : `Pedir ao Fornecedor · ${item.nome}`;
-    const acaoTexto =
-      sugestaoExplicita !== null
-        ? `Pedir +${sugestaoExplicita} ${item.unidade}`
-        : ROTULO_PEDIDO_MANUAL_BALCAO;
-    const corpo = `Restam ${saldo} ${item.unidade} (meta: ${estoqueIdeal} ${item.unidade}) · ${acaoTexto} · ${setorLabel}`;
-    return { titulo, corpo };
-  }
-
   const urgente = saldo === 0 || nivelEfetivo === 'critico';
   const titulo = urgente
-    ? `Urgente · Retirar ${item.nome}`
-    : `Retirar para Vitrine · ${item.nome}`;
+    ? `Urgente · Pedir para Repor · ${item.nome}`
+    : `Pedir para Repor · ${item.nome}`;
   const acaoTexto =
     sugestaoExplicita !== null
-      ? `Levar +${sugestaoExplicita} ${item.unidade}`
+      ? `Pedir +${sugestaoExplicita} ${item.unidade}`
       : ROTULO_PEDIDO_MANUAL_BALCAO;
-  const corpo = `Restam ${saldo} ${item.unidade} (mín: ${estoqueMinimo} ${item.unidade}) · ${acaoTexto} · ${setorLabel}`;
+  const corpo = `Restam ${saldo} ${item.unidade} (mín: ${estoqueMinimo} ${item.unidade} | meta: ${estoqueIdeal} ${item.unidade}) · ${acaoTexto} · ${setorLabel}`;
   return { titulo, corpo };
 }
 

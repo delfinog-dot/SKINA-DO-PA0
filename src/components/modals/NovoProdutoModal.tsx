@@ -62,9 +62,9 @@ interface NovoProdutoModalProps {
 }
 
 const DESCRICAO_FLUXO_ORIGEM: Record<OrigemProdutoDb, string> = {
-  producao_propria: 'Retirada interna para a vitrine',
-  terceirizado: 'Pedido de reposição ao fornecedor',
-  revenda: 'Estoque interno ou reposição de compra',
+  producao_propria: 'Entra em Pedir para Repor quando em alerta',
+  terceirizado: 'Entra em Pedir para Repor (fornecedor externo)',
+  revenda: 'Entra em Pedir para Repor quando em alerta',
 };
 
 const ESTILO_SELO_ORIGEM: Record<OrigemProdutoDb, string> = {

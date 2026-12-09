@@ -241,11 +241,7 @@ function LinhaAlertaReposicao({
           ) : (
             <>
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              <span className="whitespace-nowrap">
-                {item.tipoAcaoReposicao === 'pedir_compra'
-                  ? 'Confirmar chegada'
-                  : 'Confirmar reposição'}
-              </span>
+              <span className="whitespace-nowrap">Confirmar reposição</span>
             </>
           )}
         </button>
@@ -268,36 +264,20 @@ function LinhaItemVitrine({
   emOperacao,
   onSolicitar,
 }: LinhaItemVitrineProps) {
-  const [acaoLocal, setAcaoLocal] = useState<'solicitar' | 'sem_reserva' | null>(
-    null
-  );
+  const [solicitandoLocal, setSolicitandoLocal] = useState<boolean>(false);
   const botaoSolicitar = obterEstadoBotaoSolicitarReposicao(item);
   const indicadorTempo = obterIndicadorValidadeTempoProduto(item);
   const indicadorPico = obterIndicadorPicoFabricacaoProduto(item);
   const equivalenciaBandeja = formatarEquivalenciaBandejaPaes(item);
-  const isRevenda =
-    item.origem === 'revenda' ||
-    item.categoria === 'bebidas' ||
-    item.categoria === 'frios';
-  const bloqueado = emOperacao || acaoLocal !== null;
+  const bloqueado = emOperacao || solicitandoLocal;
 
   const handleSolicitar = async () => {
     if (bloqueado) return;
-    setAcaoLocal('solicitar');
+    setSolicitandoLocal(true);
     try {
       await onSolicitar(item.id, botaoSolicitar.nivelSolicitacao);
     } finally {
-      setAcaoLocal(null);
-    }
-  };
-
-  const handleSemReserva = async () => {
-    if (bloqueado) return;
-    setAcaoLocal('sem_reserva');
-    try {
-      await onSolicitar(item.id, 'critico');
-    } finally {
-      setAcaoLocal(null);
+      setSolicitandoLocal(false);
     }
   };
 
@@ -423,7 +403,7 @@ function LinhaItemVitrine({
                 : 'border border-[#D5C3B0] bg-[#F5ECE2] font-medium text-[#6E584C] hover:border-[#B45309]/45 hover:bg-[#FBF0D9] hover:text-[#78350F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B45309]/50 focus-visible:ring-offset-1'
             }`}
           >
-            {acaoLocal === 'solicitar' ? (
+            {solicitandoLocal ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                 <span>Solicitando...</span>
@@ -435,26 +415,6 @@ function LinhaItemVitrine({
               </>
             )}
           </button>
-
-          {isRevenda &&
-            botaoSolicitar.faixaEstoque !== 'ok' &&
-            item.quantidadeAtual > 0 &&
-            item.nivelAlertaAberto !== 'critico' && (
-              <button
-                type="button"
-                disabled={bloqueado}
-                onClick={() => void handleSemReserva()}
-                data-testid={`vitrine-sem-reserva-btn-${item.id}`}
-                className="flex min-h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[#C86D51]/40 bg-[#FBF6EF] px-3 py-2 text-xs font-semibold text-[#9A3F24] transition-colors hover:bg-[#F5ECE2] disabled:opacity-50"
-              >
-                {acaoLocal === 'sem_reserva' ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                ) : (
-                  <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
-                )}
-                <span className="whitespace-nowrap">Sem reserva</span>
-              </button>
-            )}
         </div>
       )}
     </li>
@@ -661,7 +621,7 @@ export function VitrineDashboardView() {
         </div>
       ) : (
         <div className="space-y-3.5">
-          {/* Painel de Reposição unificado em "Pedir para repor" */}
+          {/* Painel de Reposição unificado em "Pedir para Repor" */}
           <div
             data-testid="painel-pedir-para-repor"
             className="overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] shadow-vitra"
@@ -669,15 +629,12 @@ export function VitrineDashboardView() {
             <div className="flex flex-col gap-2.5 border-b border-[#E6DACB] bg-[#F6EFE6] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
               <div className="flex min-w-0 items-center gap-2">
                 <ShoppingBag className="h-4 w-4 shrink-0 text-[#9A3F24]" />
-                <h2 className="text-sm font-bold tracking-tight tabular-nums text-[#2C1E18]">
-                  Pedir para repor
-                </h2>
-                <span
+                <h2
                   data-testid="pedir-para-repor-count"
-                  className="inline-flex min-w-[24px] items-center justify-center rounded-full bg-[#C86D51] px-2 py-0.5 text-xs font-bold tabular-nums text-[#FAF4EC]"
+                  className="text-xs font-bold uppercase tracking-wide tabular-nums text-[#2C1E18] sm:text-sm"
                 >
-                  {alertasFiltrados.length}
-                </span>
+                  Pedir para Repor ({alertasFiltrados.length})
+                </h2>
               </div>
 
               {(perfilAtivo?.papel === 'gestao' ||
