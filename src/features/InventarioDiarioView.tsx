@@ -1581,7 +1581,7 @@ export function InventarioDiarioView() {
                     </p>
 
                     <div className="min-w-0 overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF]">
-                      <div className="vitra-tabela-cabecalho grid min-w-0 grid-cols-[minmax(0,1fr)_4rem_6.25rem] items-center gap-1.5 border-b border-[#E6DACB] bg-[#EFE5D8]/75 px-2.5 py-2 text-[10px] font-bold uppercase tracking-tight text-[#6E584C] min-[390px]:grid-cols-[minmax(0,1fr)_4.5rem_6.75rem] sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:gap-2 sm:px-3.5 sm:text-[11px] sm:tracking-wide">
+                      <div className="vitra-tabela-cabecalho grid min-w-0 grid-cols-[minmax(0,1fr)_3.75rem_5.25rem] items-center gap-1 border-b border-[#E6DACB] bg-[#EFE5D8]/75 px-2 py-2 text-[10px] font-bold uppercase tracking-tight text-[#6E584C] min-[390px]:grid-cols-[minmax(0,1fr)_4rem_6rem] min-[390px]:gap-1.5 min-[390px]:px-2.5 sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:gap-2 sm:px-3.5 sm:text-[11px] sm:tracking-wide">
                         <span className="min-w-0 break-words whitespace-normal leading-tight">
                           Produto
                         </span>
@@ -1593,7 +1593,7 @@ export function InventarioDiarioView() {
                         </span>
                       </div>
 
-                      <ul className="min-w-0 divide-y divide-[#E6DACB]">
+                      <ul className="min-w-0 overflow-hidden divide-y divide-[#E6DACB]">
                         {dia.resumoProdutos.map((item) => {
                           const mov = formatarMovimentacaoResumoDia(item);
 
@@ -1601,7 +1601,7 @@ export function InventarioDiarioView() {
                             <li
                               key={item.produtoId}
                               data-testid={`linha-resumo-dia-${dia.dataIso}-${item.produtoId}`}
-                              className={`grid min-w-0 grid-cols-[minmax(0,1fr)_4rem_6.25rem] items-center gap-1.5 overflow-hidden px-2.5 py-2.5 text-xs tabular-nums min-[390px]:grid-cols-[minmax(0,1fr)_4.5rem_6.75rem] sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:gap-2 sm:px-3.5 ${
+                              className={`grid min-w-0 grid-cols-[minmax(0,1fr)_3.75rem_5.25rem] items-center gap-1 overflow-hidden px-2 py-2.5 text-xs tabular-nums min-[390px]:grid-cols-[minmax(0,1fr)_4rem_6rem] min-[390px]:gap-1.5 min-[390px]:px-2.5 sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:gap-2 sm:px-3.5 ${
                                 item.zerado ? 'bg-[#FCE8E4]/45' : ''
                               }`}
                             >

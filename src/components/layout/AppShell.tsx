@@ -323,15 +323,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="w-full max-w-full overflow-x-hidden border-b border-[#C9B59F] bg-[#EFE4D6] px-3 py-2 sm:px-6"
         >
           <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-wrap items-center justify-between gap-2">
-            <span className="min-w-0 break-words text-xs font-bold text-[#2C1E18]">
-              Perfil: Empresária / Gestão
-            </span>
             <button
               type="button"
               onClick={alternarFonteGrandeGestao}
               aria-pressed={acessibilidadeVisual.fonteGrandeAtiva}
               data-testid="toggle-fonte-grande-gestao-btn"
-              className={`inline-flex min-h-[44px] w-full max-w-full min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-center text-xs font-bold transition-colors min-[410px]:w-auto sm:px-3.5 ${
+              className={`inline-flex min-h-[48px] w-fit max-w-full min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-center text-xs font-bold transition-colors sm:px-3.5 ${
                 acessibilidadeVisual.fonteGrandeAtiva
                   ? 'border-[#2C1A12] bg-[#2C1A12] text-white shadow-xs hover:bg-[#1E110B]'
                   : 'border-[#8C735F] bg-[#FFFDF9] text-[#2C1E18] hover:bg-[#EDE0D1]'

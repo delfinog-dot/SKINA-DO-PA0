@@ -2804,6 +2804,16 @@ test('Atualizações Vitra (Itens 1 a 5): Solicitar reposição em Zerado/Críti
   assert.equal(estadoCritico.visivel, true);
   assert.equal(estadoCritico.nivelSolicitacao, 'critico');
 
+  const estadoAtencao = obterEstadoBotaoSolicitarReposicao({
+    saldoAtual: 15,
+    estoqueMinimo: 8,
+    estoqueIdeal: 25,
+    solicitacaoReposicaoAberta: false,
+  });
+  assert.equal(estadoAtencao.visivel, true);
+  assert.equal(estadoAtencao.faixaEstoque, 'atencao');
+  assert.equal(estadoAtencao.nivelSolicitacao, 'atencao');
+
   const msgInterna = descreverConfirmacaoSolicitacaoReposicao(
     {
       nome: 'Pão Francês',
@@ -2985,7 +2995,8 @@ test('Responsividade 360px–414px: Histórico de Balanços, cabeçalhos, cartõ
 
   // RESUMO DO DIA: colunas equilibradas, min-w-0 e quebra segura nos cabeçalhos
   assert.match(inventario, /vitra-tabela-cabecalho/);
-  assert.match(inventario, /grid-cols-\[minmax\(0,1fr\)_4rem_6\.25rem\]/);
+  assert.match(inventario, /grid-cols-\[minmax\(0,1fr\)_3\.75rem_5\.25rem\]/);
+  assert.match(inventario, /<ul className="min-w-0 overflow-hidden divide-y/);
   assert.match(
     inventario,
     /min-w-0 break-words whitespace-normal text-right leading-tight">\s*Movimentação/
@@ -2998,7 +3009,8 @@ test('Responsividade 360px–414px: Histórico de Balanços, cabeçalhos, cartõ
   assert.match(inventario, /min-w-0 flex-1 break-words whitespace-normal leading-snug">\s*Ver por turno/);
 
   // Cabeçalho, barra de Fonte Grande e navegação inferior
-  assert.match(shell, /toggle-fonte-grande-gestao-btn[\s\S]{0,200}w-full max-w-full min-w-0/);
+  assert.match(shell, /toggle-fonte-grande-gestao-btn[\s\S]{0,200}w-fit max-w-full min-w-0/);
+  assert.match(shell, /inline-flex min-h-\[48px\] w-fit/);
   assert.doesNotMatch(shell, /className="truncate text-\[11px\] leading-none"/);
   assert.match(shell, /<main className="[^"]*min-w-0[^"]*overflow-x-hidden/);
 
