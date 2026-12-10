@@ -197,41 +197,50 @@
 .vitra-a11y-gestao {
   background-color: #EFE3D3;
   color: #160E0A;
+  font-size: var(--vitra-a11y-font-size, 18px);
 }
 
 .vitra-a11y-gestao .text-\[10px\] {
-  font-size: 0.8125rem;
+  font-size: 0.7222em;
   line-height: 1.35;
 }
 
 .vitra-a11y-gestao .text-\[11px\] {
-  font-size: 0.84375rem;
+  font-size: 0.75em;
   line-height: 1.4;
 }
 
 .vitra-a11y-gestao .text-xs {
-  font-size: 0.90625rem;
+  font-size: 0.8056em;
   line-height: 1.45;
 }
 
 .vitra-a11y-gestao .text-sm {
-  font-size: 1.03125rem;
+  font-size: 0.9167em;
   line-height: 1.45;
 }
 
 .vitra-a11y-gestao .text-base {
-  font-size: 1.125rem;
+  font-size: 1em;
   line-height: 1.45;
 }
 
 .vitra-a11y-gestao .text-lg {
-  font-size: 1.25rem;
+  font-size: 1.1111em;
   line-height: 1.35;
 }
 
 .vitra-a11y-gestao .text-xl {
-  font-size: 1.4375rem;
+  font-size: 1.2778em;
   line-height: 1.3;
+}
+
+.vitra-a11y-gestao .text-2xl {
+  font-size: 1.3333em;
+}
+
+.vitra-a11y-gestao .text-3xl {
+  font-size: 1.6667em;
 }
 
 /* Maior contraste entre superfícies, bordas e tipografia secundária */
@@ -309,7 +318,7 @@
   /* Cabeçalhos de tabela em caixa alta (ex.: MOVIMENTAÇÃO) sem estourar a coluna */
   .vitra-a11y-gestao .vitra-tabela-cabecalho,
   .vitra-a11y-gestao .vitra-tabela-cabecalho .text-\[10px\] {
-    font-size: 0.6875rem;
+    font-size: 0.6111em;
     line-height: 1.2;
     letter-spacing: -0.01em;
   }
@@ -317,7 +326,7 @@
   /* Valores numéricos nas tabelas do histórico ligeiramente compactados */
   .vitra-a11y-gestao [data-testid^="linha-resumo-dia-"],
   .vitra-a11y-gestao [data-testid^="linha-turno-"] {
-    font-size: 0.84375rem;
+    font-size: 0.75em;
   }
 }
 

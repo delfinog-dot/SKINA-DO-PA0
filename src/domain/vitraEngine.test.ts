@@ -55,6 +55,7 @@ import {
   formatarRotuloDiaConsolidadoBr,
   gerarTextoListaWhatsApp,
   inicializarFormularioModalProduto,
+  limitarTamanhoFonteGestao,
   localizarProdutoPorCodigoOuQr,
   mapearCategoriaDbParaUi,
   mapearCategoriaUiParaDb,
@@ -83,6 +84,9 @@ import {
   resolverInputReposicaoCard,
   resumirAjustesAutomaticosLote,
   sincronizarDataReferenciaNaViradaDoDia,
+  TAMANHO_FONTE_GESTAO_MAXIMO,
+  TAMANHO_FONTE_GESTAO_MINIMO,
+  TAMANHO_FONTE_GESTAO_PADRAO,
   sugerirEstoqueMinimoProduto,
   validarEntradasParametrosEstoqueModal,
   validarParametrosEstoqueProduto,
@@ -2966,20 +2970,27 @@ test('Atualizações Vitra (Itens 1 a 5): Solicitar reposição em Zerado/Críti
   assert.match(inventarioViewSrc, /<option value="manha">Manhã<\/option>/);
   assert.match(inventarioViewSrc, /<option value="tarde">Tarde<\/option>/);
 
-  // 5) Acessibilidade visual exclusiva no perfil Empresária / Gestão, começando ligada por padrão
+  // 5) Escala de fonte ajustável exclusiva para Empresária / Gestão
   const a11yGestaoPadrao = obterEstadoAcessibilidadeVisual('gestao');
-  assert.equal(a11yGestaoPadrao.exibirBotaoAlternancia, true);
+  assert.equal(a11yGestaoPadrao.exibirControleFonte, true);
   assert.equal(a11yGestaoPadrao.fonteGrandeAtiva, true);
-  assert.equal(a11yGestaoPadrao.rotuloBotao, 'Fonte Grande: Ligada');
+  assert.equal(a11yGestaoPadrao.tamanhoFontePx, TAMANHO_FONTE_GESTAO_PADRAO);
+  assert.equal(TAMANHO_FONTE_GESTAO_MINIMO, 16);
+  assert.equal(TAMANHO_FONTE_GESTAO_PADRAO, 18);
+  assert.equal(TAMANHO_FONTE_GESTAO_MAXIMO, 22);
+  assert.equal(limitarTamanhoFonteGestao(15), 16);
+  assert.equal(limitarTamanhoFonteGestao(16), 16);
+  assert.equal(limitarTamanhoFonteGestao(22), 22);
+  assert.equal(limitarTamanhoFonteGestao(23), 22);
+  assert.equal(limitarTamanhoFonteGestao(18.6), 19);
+  assert.equal(limitarTamanhoFonteGestao(Number.NaN), 18);
 
-  const a11yGestaoDesligada = obterEstadoAcessibilidadeVisual('gestao', false);
-  assert.equal(a11yGestaoDesligada.exibirBotaoAlternancia, true);
-  assert.equal(a11yGestaoDesligada.fonteGrandeAtiva, false);
-  assert.equal(a11yGestaoDesligada.rotuloBotao, 'Fonte Grande: Desligada');
-
-  const a11yBalcao = obterEstadoAcessibilidadeVisual('balcao', true);
-  assert.equal(a11yBalcao.exibirBotaoAlternancia, false);
+  const a11yGestaoMaior = obterEstadoAcessibilidadeVisual('gestao', 22);
+  assert.equal(a11yGestaoMaior.tamanhoFontePx, 22);
+  const a11yBalcao = obterEstadoAcessibilidadeVisual('balcao', 22);
+  assert.equal(a11yBalcao.exibirControleFonte, false);
   assert.equal(a11yBalcao.fonteGrandeAtiva, false);
+  assert.equal(a11yBalcao.tamanhoFontePx, 22);
 });
 
 test('Responsividade 360px–414px: Histórico de Balanços, cabeçalhos, cartões e modais sem estouro horizontal', () => {
@@ -3009,8 +3020,14 @@ test('Responsividade 360px–414px: Histórico de Balanços, cabeçalhos, cartõ
   assert.match(inventario, /min-w-0 flex-1 break-words whitespace-normal leading-snug">\s*Ver por turno/);
 
   // Cabeçalho, barra de Fonte Grande e navegação inferior
-  assert.match(shell, /toggle-fonte-grande-gestao-btn[\s\S]{0,200}w-fit max-w-full min-w-0/);
-  assert.match(shell, /inline-flex min-h-\[48px\] w-fit/);
+  assert.match(shell, /data-testid="controle-tamanho-fonte-gestao"/);
+  assert.match(shell, /data-testid="aumentar-fonte-gestao-btn"/);
+  assert.match(shell, /data-testid="diminuir-fonte-gestao-btn"/);
+  assert.match(shell, /data-testid="rotulo-controle-fonte-gestao"/);
+  assert.match(shell, />\s*Fonte\s*</);
+  assert.doesNotMatch(shell, /toggle-fonte-grande-gestao-btn/);
+  assert.match(shell, /className="inline-flex w-fit max-w-full min-w-0 items-center gap-1/);
+  assert.match(shell, /inline-flex h-12 min-h-\[48px\] min-w-\[48px\] w-12/);
   assert.doesNotMatch(shell, /className="truncate text-\[11px\] leading-none"/);
   assert.match(shell, /<main className="[^"]*min-w-0[^"]*overflow-x-hidden/);
   assert.match(vitrine, /flex[^"]*flex-col gap-3 md:flex-row md:items-center md:justify-between/);
@@ -3018,6 +3035,8 @@ test('Responsividade 360px–414px: Histórico de Balanços, cabeçalhos, cartõ
   assert.match(inventario, /flex min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between/);
   assert.match(vitrine, /data-testid="vitrine-summary-cards"/);
   assert.match(css, /\[data-testid="vitrine-summary-cards"\] > div\s*\{\s*min-width: 0;/);
+  assert.match(css, /\.vitra-a11y-gestao \.text-xs\s*\{\s*font-size: 0\.8056em;/);
+  assert.match(css, /font-size: var\(--vitra-a11y-font-size, 18px\)/);
 
   // Cartões de Alertas e Estoque sem whitespace-nowrap nos botões de ação
   assert.doesNotMatch(vitrine, /whitespace-nowrap">Confirmar reposição/);

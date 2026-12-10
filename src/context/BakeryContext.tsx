@@ -73,6 +73,7 @@ import {
   MENSAGEM_PESO_REFERENCIA_INVALIDO,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
+  limitarTamanhoFonteGestao,
   normalizarConfiguracaoBandejaProduto,
   normalizarPesoReferenciaPaes,
   normalizarTurnoConferencia,
@@ -85,6 +86,7 @@ import {
   reconciliarItemInventario,
   removerProdutoDeLista,
   ROTULO_TURNO_CONFERENCIA,
+  TAMANHO_FONTE_GESTAO_PADRAO,
   validarParametrosEstoqueProduto,
   validarQuantidadeContagemVitrine,
   validarQuantidadeReposicaoVitrine,
@@ -112,7 +114,7 @@ const STORAGE_AUDIO_KEY = 'vitra_skina_som_alertas_v5';
 const STORAGE_TURNOS_CONFERENCIAS_KEY = 'vitra_skina_turnos_conferencias_v1';
 const STORAGE_COLD_START_CACHE_KEY = 'vitra_skina_cold_start_v1';
 const STORAGE_PESOS_PAES_KEY = 'vitra_skina_pesos_paes_v1';
-const STORAGE_FONTE_GRANDE_GESTAO_KEY = 'vitra_skina_fonte_grande_gestao_v1';
+const STORAGE_TAMANHO_FONTE_GESTAO_KEY = 'vitra_skina_tamanho_fonte_gestao_v1';
 const LIMITE_CONCORRENCIA_CONTAGEM_LOTE = 5;
 const TTL_PODAR_ALERTA_MS = 12_000;
 const LIMITE_CHAVES_MAPA_ALERTAS = 100;
@@ -178,7 +180,7 @@ interface BakeryContextValue {
   permissaoNotificacao: StatusPermissaoNotificacao;
   modalNotificacaoBloqueadaAberto: boolean;
   acessibilidadeVisual: EstadoAcessibilidadeVisualGestao;
-  alternarFonteGrandeGestao: () => void;
+  ajustarTamanhoFonteGestao: (variacao: 1 | -1) => void;
 
   // Sessão real Supabase Auth
   autenticarComCredenciais: (
@@ -307,13 +309,16 @@ function persistirPesosPaesSalvos(
   }
 }
 
-function carregarPreferenciaFonteGrandeGestao(): boolean {
+function carregarTamanhoFonteGestao(): number {
   try {
-    const salvo = localStorage.getItem(STORAGE_FONTE_GRANDE_GESTAO_KEY);
-    if (salvo === 'false') return false;
-    return true;
+    const salvo = localStorage.getItem(STORAGE_TAMANHO_FONTE_GESTAO_KEY);
+    if (salvo === null) return TAMANHO_FONTE_GESTAO_PADRAO;
+    const tamanho = Number(salvo);
+    return Number.isFinite(tamanho)
+      ? limitarTamanhoFonteGestao(tamanho)
+      : TAMANHO_FONTE_GESTAO_PADRAO;
   } catch {
-    return true;
+    return TAMANHO_FONTE_GESTAO_PADRAO;
   }
 }
 
@@ -600,24 +605,26 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [falhaRedePendente, setFalhaRedePendente] = useState<boolean>(false);
-  const [preferenciaFonteGrandeGestao, setPreferenciaFonteGrandeGestao] =
-    useState<boolean>(carregarPreferenciaFonteGrandeGestao);
+  const [tamanhoFonteGestao, setTamanhoFonteGestao] = useState<number>(
+    carregarTamanhoFonteGestao
+  );
 
   const acessibilidadeVisual = useMemo(
     () =>
       obterEstadoAcessibilidadeVisual(
         perfilAtivo?.papel,
-        preferenciaFonteGrandeGestao
+        tamanhoFonteGestao
       ),
-    [perfilAtivo?.papel, preferenciaFonteGrandeGestao]
+    [perfilAtivo?.papel, tamanhoFonteGestao]
   );
 
-  const alternarFonteGrandeGestao = useCallback(() => {
-    setPreferenciaFonteGrandeGestao((prev) => {
-      const proximo = !prev;
+  const ajustarTamanhoFonteGestao = useCallback((variacao: 1 | -1) => {
+    setTamanhoFonteGestao((atual) => {
+      const proximo = limitarTamanhoFonteGestao(atual + variacao);
+      if (proximo === atual) return atual;
       try {
         localStorage.setItem(
-          STORAGE_FONTE_GRANDE_GESTAO_KEY,
+          STORAGE_TAMANHO_FONTE_GESTAO_KEY,
           String(proximo)
         );
       } catch {
@@ -631,13 +638,22 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     if (typeof document === 'undefined') return;
     if (acessibilidadeVisual.fonteGrandeAtiva) {
       document.documentElement.setAttribute('data-a11y-gestao', 'ativa');
+      document.documentElement.style.setProperty(
+        '--vitra-a11y-font-size',
+        `${acessibilidadeVisual.tamanhoFontePx}px`
+      );
     } else {
       document.documentElement.removeAttribute('data-a11y-gestao');
+      document.documentElement.style.removeProperty('--vitra-a11y-font-size');
     }
     return () => {
       document.documentElement.removeAttribute('data-a11y-gestao');
+      document.documentElement.style.removeProperty('--vitra-a11y-font-size');
     };
-  }, [acessibilidadeVisual.fonteGrandeAtiva]);
+  }, [
+    acessibilidadeVisual.fonteGrandeAtiva,
+    acessibilidadeVisual.tamanhoFontePx,
+  ]);
 
   const estadoRef = useRef<EstadoVitra>(estado);
   estadoRef.current = estado;
@@ -3024,7 +3040,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       permissaoNotificacao,
       modalNotificacaoBloqueadaAberto,
       acessibilidadeVisual,
-      alternarFonteGrandeGestao,
+      ajustarTamanhoFonteGestao,
       autenticarComCredenciais,
       definirSessaoAutenticada,
       logout,
@@ -3065,7 +3081,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       permissaoNotificacao,
       modalNotificacaoBloqueadaAberto,
       acessibilidadeVisual,
-      alternarFonteGrandeGestao,
+      ajustarTamanhoFonteGestao,
       autenticarComCredenciais,
       definirSessaoAutenticada,
       logout,

@@ -9,9 +9,10 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Minus,
   Package,
+  Plus,
   RefreshCw,
-  Type,
   Volume2,
   VolumeX,
   WifiOff,
@@ -23,6 +24,10 @@ import {
 } from '../../context/BakeryContext.tsx';
 import type { AbaSistema } from '../../context/BakeryContext.tsx';
 import { NOME_CLIENTE_LOJA, NOME_SISTEMA } from '../../data/seedData.ts';
+import {
+  TAMANHO_FONTE_GESTAO_MAXIMO,
+  TAMANHO_FONTE_GESTAO_MINIMO,
+} from '../../domain/vitraEngine.ts';
 import { usePwaUpdate } from '../../pwa/pwaUpdate.ts';
 import { useDialogAcessivel } from '../../utils/a11yHooks.ts';
 
@@ -112,7 +117,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     fecharModalNotificacaoBloqueada,
     alternarSomAlertas,
     acessibilidadeVisual,
-    alternarFonteGrandeGestao,
+    ajustarTamanhoFonteGestao,
   } = useBakery();
 
   const [saindo, setSaindo] = useState<boolean>(false);
@@ -316,29 +321,53 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Barra exclusiva do perfil Empresária / Gestão para alternância de Fonte Grande e Alto Contraste */}
-      {acessibilidadeVisual.exibirBotaoAlternancia && (
+      {/* Controle de escala e alto contraste exclusivo da Gestão */}
+      {acessibilidadeVisual.exibirControleFonte && (
         <div
           data-testid="barra-acessibilidade-gestao"
           className="w-full max-w-full overflow-x-hidden border-b border-[#C9B59F] bg-[#EFE4D6] px-3 py-2 sm:px-6"
         >
-          <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={alternarFonteGrandeGestao}
-              aria-pressed={acessibilidadeVisual.fonteGrandeAtiva}
-              data-testid="toggle-fonte-grande-gestao-btn"
-              className={`inline-flex min-h-[48px] w-fit max-w-full min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-center text-xs font-bold transition-colors sm:px-3.5 ${
-                acessibilidadeVisual.fonteGrandeAtiva
-                  ? 'border-[#2C1A12] bg-[#2C1A12] text-white shadow-xs hover:bg-[#1E110B]'
-                  : 'border-[#8C735F] bg-[#FFFDF9] text-[#2C1E18] hover:bg-[#EDE0D1]'
-              }`}
+          <div className="mx-auto flex w-full max-w-5xl min-w-0 items-center">
+            <div
+              role="group"
+              aria-label={`Tamanho da fonte: ${acessibilidadeVisual.tamanhoFontePx}px`}
+              data-testid="controle-tamanho-fonte-gestao"
+              className="inline-flex w-fit max-w-full min-w-0 items-center gap-1 rounded-xl border border-[#8C735F] bg-[#FFFDF9] p-1"
             >
-              <Type className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 break-words whitespace-normal leading-tight">
-                {acessibilidadeVisual.rotuloBotao}
+              <button
+                type="button"
+                onClick={() => ajustarTamanhoFonteGestao(1)}
+                disabled={
+                  acessibilidadeVisual.tamanhoFontePx >=
+                  TAMANHO_FONTE_GESTAO_MAXIMO
+                }
+                aria-label={`Aumentar fonte (atual ${acessibilidadeVisual.tamanhoFontePx}px)`}
+                data-testid="aumentar-fonte-gestao-btn"
+                className="inline-flex h-12 min-h-[48px] min-w-[48px] w-12 shrink-0 touch-manipulation items-center justify-center rounded-lg bg-[#2C1A12] text-white transition-colors hover:bg-[#1E110B] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <span
+                aria-live="polite"
+                data-testid="rotulo-controle-fonte-gestao"
+                className="min-w-[4rem] px-2 text-center text-xs font-bold text-[#2C1E18]"
+              >
+                Fonte
               </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => ajustarTamanhoFonteGestao(-1)}
+                disabled={
+                  acessibilidadeVisual.tamanhoFontePx <=
+                  TAMANHO_FONTE_GESTAO_MINIMO
+                }
+                aria-label={`Diminuir fonte (atual ${acessibilidadeVisual.tamanhoFontePx}px)`}
+                data-testid="diminuir-fonte-gestao-btn"
+                className="inline-flex h-12 min-h-[48px] min-w-[48px] w-12 shrink-0 touch-manipulation items-center justify-center rounded-lg bg-[#2C1A12] text-white transition-colors hover:bg-[#1E110B] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Minus className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -4159,30 +4159,36 @@ export function calcularResumoPicosFabricacao(params: {
 
 export interface EstadoAcessibilidadeVisualGestao {
   ehPerfilGestao: boolean;
-  exibirBotaoAlternancia: boolean;
+  exibirControleFonte: boolean;
   fonteGrandeAtiva: boolean;
-  rotuloBotao: 'Fonte Grande: Ligada' | 'Fonte Grande: Desligada';
+  tamanhoFontePx: number;
+}
+
+export const TAMANHO_FONTE_GESTAO_MINIMO = 16;
+export const TAMANHO_FONTE_GESTAO_MAXIMO = 22;
+export const TAMANHO_FONTE_GESTAO_PADRAO = 18;
+
+export function limitarTamanhoFonteGestao(tamanho: number): number {
+  if (!Number.isFinite(tamanho)) return TAMANHO_FONTE_GESTAO_PADRAO;
+  return Math.min(
+    TAMANHO_FONTE_GESTAO_MAXIMO,
+    Math.max(TAMANHO_FONTE_GESTAO_MINIMO, Math.round(tamanho))
+  );
 }
 
 /**
- * Determina se a tipografia ampliada e o alto contraste devem ser aplicados:
- * - Exclusivamente quando o perfil logado é 'gestao' (Empresária / Gestão);
- * - Começa ligada por padrão (preferenciaSalva = true) e pode ser alternada na Gestão;
- * - Na Equipe Balcão ('balcao') e demais perfis permanece sempre desligada (escala padrão).
+ * A escala ajustável e o alto contraste ficam disponíveis exclusivamente à Gestão.
  */
 export function obterEstadoAcessibilidadeVisual(
   papel?: PapelUsuario | null,
-  preferenciaFonteGrande: boolean = true
+  tamanhoFonte: number = TAMANHO_FONTE_GESTAO_PADRAO
 ): EstadoAcessibilidadeVisualGestao {
   const ehPerfilGestao = papel === 'gestao';
-  const fonteGrandeAtiva = ehPerfilGestao && Boolean(preferenciaFonteGrande);
 
   return {
     ehPerfilGestao,
-    exibirBotaoAlternancia: ehPerfilGestao,
-    fonteGrandeAtiva,
-    rotuloBotao: preferenciaFonteGrande
-      ? 'Fonte Grande: Ligada'
-      : 'Fonte Grande: Desligada',
+    exibirControleFonte: ehPerfilGestao,
+    fonteGrandeAtiva: ehPerfilGestao,
+    tamanhoFontePx: limitarTamanhoFonteGestao(tamanhoFonte),
   };
 }
