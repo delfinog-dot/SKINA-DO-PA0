@@ -20,6 +20,8 @@ export function criarProdutosIniciais(agoraIso: string): ProdutoSkina[] {
       equivalencia: {
         unidadeVenda: 'un',
         capacidadeBandeja: 25,
+        pesoReferenciaKg: 0.05,
+        basePesoReferencia: 'un',
         validadeDias: 1,
       },
       estoqueInicial: 50,

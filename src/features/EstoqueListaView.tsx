@@ -397,7 +397,7 @@ export function EstoqueListaView() {
                     <li
                       key={item.id}
                       data-testid={`estoque-row-${item.id}`}
-                      className={`flex min-w-0 items-center justify-between gap-3 px-3.5 py-3 sm:px-4 ${
+                      className={`flex min-w-0 flex-col gap-2.5 px-3.5 py-3 min-[440px]:flex-row min-[440px]:items-center min-[440px]:justify-between sm:px-4 ${
                         isCritico
                           ? 'bg-[#FCE8E4]/45'
                           : isProximoMinimo
@@ -406,7 +406,7 @@ export function EstoqueListaView() {
                       }`}
                     >
                       {/* Esquerda: ícone + nome + parâmetros resumidos */}
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
                         <div
                           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                             isCritico
@@ -460,11 +460,16 @@ export function EstoqueListaView() {
                           <p className="mt-0.5 text-[11px] tabular-nums text-[#6E584C]">
                             Mín: {item.estoqueMinimo} {item.unidade} · Meta:{' '}
                             {item.estoqueIdeal} {item.unidade}
-                            {equivalenciaBandeja
-                              ? ` · ${equivalenciaBandeja}`
-                              : ''}
                             {item.codigoPdv ? ` · Cód: ${item.codigoPdv}` : ''}
                           </p>
+                          {equivalenciaBandeja && (
+                            <p
+                              data-testid={`estoque-equivalencia-paes-${item.id}`}
+                              className="mt-1 inline-flex flex-wrap items-center rounded-md border border-[#C86D51]/30 bg-[#F5ECE2] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#4A3228]"
+                            >
+                              {equivalenciaBandeja}
+                            </p>
+                          )}
 
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                             <span
@@ -494,8 +499,8 @@ export function EstoqueListaView() {
                       </div>
 
                       {/* Direita: quantidade destacada + ações exclusivas da Empresária */}
-                      <div className="flex shrink-0 items-center gap-2">
-                        <div className="text-right">
+                      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#E6DACB]/65 pt-2 min-[440px]:justify-end min-[440px]:border-t-0 min-[440px]:pt-0">
+                        <div className="text-left min-[440px]:text-right">
                           <span
                             data-testid={`estoque-qtd-${item.id}`}
                             className={`block whitespace-nowrap text-base font-extrabold tabular-nums sm:text-lg ${
@@ -514,24 +519,24 @@ export function EstoqueListaView() {
                         </div>
 
                         {podeGerenciarCatalogo && (
-                          <div className="flex items-center gap-1 border-l border-[#E6DACB] pl-2">
+                          <div className="flex items-center gap-1.5 min-[440px]:border-l min-[440px]:border-[#E6DACB] min-[440px]:pl-2">
                             <button
                               type="button"
                               onClick={() => abrirModalEdicao(item)}
                               aria-label={`Editar ${item.nome}`}
                               data-testid={`estoque-editar-btn-${item.id}`}
-                              className="flex h-10 w-10 touch-manipulation items-center justify-center rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] text-[#4A3228] transition-colors hover:bg-[#EDE0D1]"
+                              className="flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] text-[#4A3228] transition-colors hover:bg-[#EDE0D1]"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <Pencil className="h-4 w-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => abrirConfirmacaoRemocao(item)}
                               aria-label={`Remover ${item.nome}`}
                               data-testid={`estoque-remover-btn-${item.id}`}
-                              className="flex h-10 w-10 touch-manipulation items-center justify-center rounded-xl border border-[#B53A22]/25 bg-[#FCE8E4]/70 text-[#9A2F1B] transition-colors hover:bg-[#FCE8E4]"
+                              className="flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center rounded-xl border border-[#B53A22]/25 bg-[#FCE8E4]/70 text-[#9A2F1B] transition-colors hover:bg-[#FCE8E4]"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-4 w-4" />
                             </button>
                           </div>
                         )}

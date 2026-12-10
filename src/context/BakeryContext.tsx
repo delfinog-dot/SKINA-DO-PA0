@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import type {
+  BasePesoReferenciaPaes,
   CategoriaProdutoVitrine,
   EstadoVitra,
   IconeProduto,
@@ -17,6 +18,7 @@ import type {
   PerfilUsuario,
   ProdutoSkina,
   RegistroInventarioDiario,
+  TurnoConferencia,
   UnidadeVitrine,
 } from '../types/bakery.ts';
 import type {
@@ -56,6 +58,7 @@ import {
   calcularQuantidadeSugeridaReposicao,
   classificarStatusVitrine,
   decodificarCodigoPdvParaExibicao,
+  descreverConfirmacaoSolicitacaoReposicao,
   deveSincronizarSaldoAoVivoNaContagem,
   diagnosticarErroSupabase,
   executarEmLotesConcorrentes,
@@ -67,19 +70,26 @@ import {
   MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
   MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
   MENSAGEM_LIMITE_MAXIMO_REPOSICAO,
+  MENSAGEM_PESO_REFERENCIA_INVALIDO,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
   normalizarConfiguracaoBandejaProduto,
+  normalizarPesoReferenciaPaes,
+  normalizarTurnoConferencia,
   obterAlertasReposicao,
+  obterEstadoAcessibilidadeVisual,
   obterOrigemPadraoPorSetor,
   obterSaldoAnteriorHistoricoProduto,
+  PADRAO_LOJA_PESO_UNIDADE_PAES_KG,
   permiteBandejaProducaoPaes,
   reconciliarItemInventario,
   removerProdutoDeLista,
+  ROTULO_TURNO_CONFERENCIA,
   validarParametrosEstoqueProduto,
   validarQuantidadeContagemVitrine,
   validarQuantidadeReposicaoVitrine,
   vincularTurnosConhecidosConferencias,
+  type EstadoAcessibilidadeVisualGestao,
   type ReferenciaTurnoConferencia,
 } from '../domain/vitraEngine.ts';
 import {
@@ -87,6 +97,7 @@ import {
   dataEhFutura,
   dataLocalIso,
   formatarDataBr,
+  formatarHoraBr,
   normalizarDataReferenciaIso,
 } from '../utils/dataLocal.ts';
 import {
@@ -100,6 +111,8 @@ import type { StatusPermissaoNotificacao } from '../utils/alertsAudio.ts';
 const STORAGE_AUDIO_KEY = 'vitra_skina_som_alertas_v5';
 const STORAGE_TURNOS_CONFERENCIAS_KEY = 'vitra_skina_turnos_conferencias_v1';
 const STORAGE_COLD_START_CACHE_KEY = 'vitra_skina_cold_start_v1';
+const STORAGE_PESOS_PAES_KEY = 'vitra_skina_pesos_paes_v1';
+const STORAGE_FONTE_GRANDE_GESTAO_KEY = 'vitra_skina_fonte_grande_gestao_v1';
 const LIMITE_CONCORRENCIA_CONTAGEM_LOTE = 5;
 const TTL_PODAR_ALERTA_MS = 12_000;
 const LIMITE_CHAVES_MAPA_ALERTAS = 100;
@@ -133,6 +146,8 @@ export interface NovoProdutoManualParams {
   estoqueMinimo: number;
   estoqueIdeal: number;
   capacidadeBandeja: number | null;
+  pesoReferenciaKg?: number | null;
+  basePesoReferencia?: BasePesoReferenciaPaes | null;
   origemProduto: OrigemProdutoDb;
 }
 
@@ -162,6 +177,8 @@ interface BakeryContextValue {
   toast: ToastMensagem | null;
   permissaoNotificacao: StatusPermissaoNotificacao;
   modalNotificacaoBloqueadaAberto: boolean;
+  acessibilidadeVisual: EstadoAcessibilidadeVisualGestao;
+  alternarFonteGrandeGestao: () => void;
 
   // Sessão real Supabase Auth
   autenticarComCredenciais: (
@@ -207,10 +224,10 @@ interface BakeryContextValue {
   copiarListaReposicaoWhatsApp: () => Promise<boolean>;
   enviarListaReposicaoWhatsApp: () => Promise<boolean>;
 
-  // Contagem Digitada / Balanço em Lote (com suporte a seleção de setores e descrição)
+  // Contagem Digitada / Balanço em Lote (com suporte a seleção de setores, descrição e turnos Manhã/Tarde)
   salvarContagemVitrine: (params: {
     dataReferencia: string;
-    turno: 'abertura' | 'troca_turno' | 'fechamento';
+    turno: TurnoConferencia;
     contagensPorProduto: Record<string, number>;
     descricao?: string;
     setoresSelecionados?: CategoriaProdutoVitrine[];
@@ -251,12 +268,53 @@ function mapearUsuarioDbParaPerfil(
 
 function mapearUnidadeDbParaUi(unidade: UnidadeControleDb): UnidadeVitrine {
   if (unidade === 'bandeja') return 'bdj';
+  if (unidade === 'kg') return 'kg';
   return 'un';
 }
 
 function mapearUnidadeUiParaDb(unidade: UnidadeVitrine): UnidadeControleDb {
   if (unidade === 'bdj') return 'bandeja';
+  if (unidade === 'kg') return 'kg';
   return 'unidade';
+}
+
+interface PesoPaesPersistido {
+  pesoReferenciaKg: number | null;
+  basePesoReferencia: BasePesoReferenciaPaes | null;
+}
+
+function carregarPesosPaesSalvos(): Record<string, PesoPaesPersistido> {
+  try {
+    const bruto = localStorage.getItem(STORAGE_PESOS_PAES_KEY);
+    if (!bruto) return {};
+    const parsed: unknown = JSON.parse(bruto);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    return parsed as Record<string, PesoPaesPersistido>;
+  } catch {
+    return {};
+  }
+}
+
+function persistirPesosPaesSalvos(
+  mapa: Record<string, PesoPaesPersistido>
+): void {
+  try {
+    localStorage.setItem(STORAGE_PESOS_PAES_KEY, JSON.stringify(mapa));
+  } catch {
+    // ignora falha de armazenamento em modo privado
+  }
+}
+
+function carregarPreferenciaFonteGrandeGestao(): boolean {
+  try {
+    const salvo = localStorage.getItem(STORAGE_FONTE_GRANDE_GESTAO_KEY);
+    if (salvo === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
 }
 
 function escolherIconePorProduto(
@@ -288,7 +346,8 @@ function escolherIconePorProduto(
 
 function mapearCombinadoBancoParaProdutoUi(
   item: ItemVitrineBancoCombinado,
-  categoriaLocalSalva?: CategoriaProdutoVitrine
+  categoriaLocalSalva?: CategoriaProdutoVitrine,
+  pesoPaesSalvo?: PesoPaesPersistido
 ): ProdutoSkina {
   const origemFinal: ProdutoSkina['origem'] =
     item.produto.categoria === 'salgados_terceirizados'
@@ -306,6 +365,17 @@ function mapearCombinadoBancoParaProdutoUi(
     item.produto.capacidade_bandeja !== null &&
     item.produto.capacidade_bandeja >= 1
       ? item.produto.capacidade_bandeja
+      : null;
+  const pesoReferenciaKg = permiteBandeja
+    ? pesoPaesSalvo !== undefined
+      ? pesoPaesSalvo.pesoReferenciaKg
+      : PADRAO_LOJA_PESO_UNIDADE_PAES_KG
+    : null;
+  const basePesoReferencia: BasePesoReferenciaPaes | null =
+    permiteBandeja && pesoReferenciaKg !== null
+      ? pesoPaesSalvo?.basePesoReferencia === 'bdj'
+        ? 'bdj'
+        : 'un'
       : null;
   const alertaAbertoAtivo =
     item.alertaAberto?.status === 'aberto' ? item.alertaAberto : null;
@@ -337,6 +407,8 @@ function mapearCombinadoBancoParaProdutoUi(
     equivalencia: {
       unidadeVenda: unidade,
       capacidadeBandeja: capacidade,
+      pesoReferenciaKg,
+      basePesoReferencia,
     },
     estoqueInicial: item.estoque.saldo_atual,
     quantidadeAtual: item.estoque.saldo_atual,
@@ -382,20 +454,28 @@ function carregarReferenciasTurnoSalvas(): ReferenciaTurnoConferencia[] {
     if (!bruto) return [];
     const parsed: unknown = JSON.parse(bruto);
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (item): item is ReferenciaTurnoConferencia =>
-          Boolean(item) &&
-          typeof item === 'object' &&
-          typeof (item as ReferenciaTurnoConferencia).dataReferencia ===
-            'string' &&
-          typeof (item as ReferenciaTurnoConferencia).registradoEm ===
-            'string' &&
-          ((item as ReferenciaTurnoConferencia).turno === 'abertura' ||
-            (item as ReferenciaTurnoConferencia).turno === 'troca_turno' ||
-            (item as ReferenciaTurnoConferencia).turno === 'fechamento')
-      )
-      .slice(0, 200);
+    const resultado: ReferenciaTurnoConferencia[] = [];
+    for (const item of parsed) {
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        typeof (item as { dataReferencia?: unknown }).dataReferencia !==
+          'string' ||
+        typeof (item as { registradoEm?: unknown }).registradoEm !== 'string'
+      ) {
+        continue;
+      }
+      const turnoNormalizado = normalizarTurnoConferencia(
+        (item as { turno?: string }).turno
+      );
+      if (!turnoNormalizado) continue;
+      resultado.push({
+        ...(item as ReferenciaTurnoConferencia),
+        turno: turnoNormalizado,
+      });
+      if (resultado.length >= 200) break;
+    }
+    return resultado;
   } catch {
     return [];
   }
@@ -520,6 +600,44 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [falhaRedePendente, setFalhaRedePendente] = useState<boolean>(false);
+  const [preferenciaFonteGrandeGestao, setPreferenciaFonteGrandeGestao] =
+    useState<boolean>(carregarPreferenciaFonteGrandeGestao);
+
+  const acessibilidadeVisual = useMemo(
+    () =>
+      obterEstadoAcessibilidadeVisual(
+        perfilAtivo?.papel,
+        preferenciaFonteGrandeGestao
+      ),
+    [perfilAtivo?.papel, preferenciaFonteGrandeGestao]
+  );
+
+  const alternarFonteGrandeGestao = useCallback(() => {
+    setPreferenciaFonteGrandeGestao((prev) => {
+      const proximo = !prev;
+      try {
+        localStorage.setItem(
+          STORAGE_FONTE_GRANDE_GESTAO_KEY,
+          String(proximo)
+        );
+      } catch {
+        // ignora erro de armazenamento
+      }
+      return proximo;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (acessibilidadeVisual.fonteGrandeAtiva) {
+      document.documentElement.setAttribute('data-a11y-gestao', 'ativa');
+    } else {
+      document.documentElement.removeAttribute('data-a11y-gestao');
+    }
+    return () => {
+      document.documentElement.removeAttribute('data-a11y-gestao');
+    };
+  }, [acessibilidadeVisual.fonteGrandeAtiva]);
 
   const estadoRef = useRef<EstadoVitra>(estado);
   estadoRef.current = estado;
@@ -569,6 +687,43 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const categoriasLocaisPorProdutoRef = useRef<
     Map<string, CategoriaProdutoVitrine>
   >(new Map());
+  const pesosPaesRef = useRef<Record<string, PesoPaesPersistido>>(
+    carregarPesosPaesSalvos()
+  );
+
+  const atualizarPesoPaesLocal = useCallback(
+    (
+      produtoId: string,
+      permiteKg: boolean,
+      pesoReferenciaKg?: number | null,
+      basePesoReferencia?: BasePesoReferenciaPaes | null
+    ) => {
+      const proximo = { ...pesosPaesRef.current };
+      if (!permiteKg) {
+        delete proximo[produtoId];
+      } else {
+        proximo[produtoId] = {
+          pesoReferenciaKg:
+            pesoReferenciaKg !== undefined &&
+            pesoReferenciaKg !== null &&
+            pesoReferenciaKg > 0
+              ? pesoReferenciaKg
+              : null,
+          basePesoReferencia:
+            pesoReferenciaKg !== undefined &&
+            pesoReferenciaKg !== null &&
+            pesoReferenciaKg > 0
+              ? basePesoReferencia === 'bdj'
+                ? 'bdj'
+                : 'un'
+              : null,
+        };
+      }
+      pesosPaesRef.current = proximo;
+      persistirPesosPaesSalvos(proximo);
+    },
+    []
+  );
 
   const registrarAlertaLocalRecente = useCallback((chave: string) => {
     const agora = Date.now();
@@ -787,7 +942,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         const produtosMapeados = listaCombinada.map((comb) =>
           mapearCombinadoBancoParaProdutoUi(
             comb,
-            categoriasLocaisPorProdutoRef.current.get(comb.produto.id)
+            categoriasLocaisPorProdutoRef.current.get(comb.produto.id),
+            pesosPaesRef.current[comb.produto.id]
           )
         );
         for (const p of produtosMapeados) {
@@ -1336,6 +1492,18 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         if (
+          payload.acao === 'produto' &&
+          payload.produtoId &&
+          payload.pesoReferenciaKg !== undefined
+        ) {
+          atualizarPesoPaesLocal(
+            payload.produtoId,
+            payload.pesoReferenciaKg !== null,
+            payload.pesoReferenciaKg,
+            payload.basePesoReferencia ?? 'un'
+          );
+        }
+        if (
           payload.acao === 'contagem' &&
           payload.turno &&
           payload.dataReferencia &&
@@ -1344,6 +1512,10 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           registrarReferenciaTurnoConhecida({
             dataReferencia: payload.dataReferencia,
             turno: payload.turno,
+            ...(payload.horarioConclusao
+              ? { horarioConclusao: payload.horarioConclusao }
+              : {}),
+            ...(payload.descricao ? { descricao: payload.descricao } : {}),
             registradoEm: payload.registradoEm,
           });
           return;
@@ -1784,6 +1956,19 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const configPeso = normalizarPesoReferenciaPaes({
+        setor: params.categoria,
+        origem: origemFinal,
+        pesoReferenciaKg: params.pesoReferenciaKg,
+        basePesoReferencia: params.basePesoReferencia,
+      });
+      if (!configPeso.valido) {
+        return {
+          ok: false,
+          erro: configPeso.erro ?? MENSAGEM_PESO_REFERENCIA_INVALIDO,
+        };
+      }
+
       try {
         const criado = await cadastrarProdutoVitrineNoBanco({
           usuarioId: perfilAtivo.id,
@@ -1803,6 +1988,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           criado.produto.id,
           params.categoria
         );
+        atualizarPesoPaesLocal(
+          criado.produto.id,
+          configPeso.permiteKg,
+          configPeso.pesoReferenciaKg,
+          configPeso.basePesoReferencia
+        );
 
         if (criado.alertaAberto) {
           registrarAlertaLocalRecente(criado.produto.id);
@@ -1812,12 +2003,15 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           acao: 'produto',
           produtoId: criado.produto.id,
           produtoNome: nomeLimpo,
+          pesoReferenciaKg: configPeso.pesoReferenciaKg,
+          basePesoReferencia: configPeso.basePesoReferencia,
         });
 
         setFalhaRedePendente(false);
         const novoProdutoUi = mapearCombinadoBancoParaProdutoUi(
           criado,
-          params.categoria
+          params.categoria,
+          pesosPaesRef.current[criado.produto.id]
         );
 
         setEstado((prev) => ({
@@ -1867,6 +2061,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     [
       perfilAtivo,
       verificarConexaoAntesDeGravar,
+      atualizarPesoPaesLocal,
       registrarAlertaLocalRecente,
       agendarSincronizacaoTempoReal,
       notificarAlertaProduto,
@@ -1944,6 +2139,19 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const configPeso = normalizarPesoReferenciaPaes({
+        setor: params.categoria,
+        origem: origemFinal,
+        pesoReferenciaKg: params.pesoReferenciaKg,
+        basePesoReferencia: params.basePesoReferencia,
+      });
+      if (!configPeso.valido) {
+        return {
+          ok: false,
+          erro: configPeso.erro ?? MENSAGEM_PESO_REFERENCIA_INVALIDO,
+        };
+      }
+
       marcarProdutoOcupado(produtoId, true);
       try {
         const atualizado = await atualizarProdutoVitrineNoBanco({
@@ -1962,17 +2170,26 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         });
 
         categoriasLocaisPorProdutoRef.current.set(produtoId, params.categoria);
+        atualizarPesoPaesLocal(
+          produtoId,
+          configPeso.permiteKg,
+          configPeso.pesoReferenciaKg,
+          configPeso.basePesoReferencia
+        );
 
         void notificarMudancaVitrineBroadcast({
           acao: 'produto',
           produtoId,
           produtoNome: nomeLimpo,
+          pesoReferenciaKg: configPeso.pesoReferenciaKg,
+          basePesoReferencia: configPeso.basePesoReferencia,
         });
 
         setFalhaRedePendente(false);
         const produtoAtualizadoUi = mapearCombinadoBancoParaProdutoUi(
           atualizado,
-          params.categoria
+          params.categoria,
+          pesosPaesRef.current[produtoId]
         );
 
         setEstado((prev) => ({
@@ -2010,6 +2227,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     [
       perfilAtivo,
       verificarConexaoAntesDeGravar,
+      atualizarPesoPaesLocal,
       marcarProdutoOcupado,
       agendarSincronizacaoTempoReal,
       notificar,
@@ -2086,6 +2304,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     [
       perfilAtivo,
       verificarConexaoAntesDeGravar,
+      atualizarPesoPaesLocal,
       marcarProdutoOcupado,
       agendarSincronizacaoTempoReal,
       notificar,
@@ -2234,62 +2453,67 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
-  // === Sinalização manual de reposição pelo balcão (persistida em alertas_reposicao) ===
+  // === Sinalização unificada de reposição em qualquer estado (Zerado, Crítico ou Atenção) ===
   const solicitarReposicao = useCallback(
     async (
       produtoId: string,
-      nivel: NivelAlertaDb = 'atencao'
+      nivel?: NivelAlertaDb
     ): Promise<ResultadoOperacaoVitrine> => {
       if (!perfilAtivo) {
-        return { ok: false, erro: 'Sessão expirada. Faça login novamente.' };
+        const msgSessao = 'Sessão expirada. Faça login novamente.';
+        notificar('erro', msgSessao);
+        return { ok: false, erro: msgSessao };
       }
       if (!verificarConexaoAntesDeGravar()) {
-        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+        const msgRede =
+          'Falha de conexão ao solicitar reposição — verifique a internet e tente novamente.';
+        notificar('erro', msgRede);
+        return { ok: false, erro: msgRede };
       }
 
       const prod = estadoRef.current.produtos.find((p) => p.id === produtoId);
       if (!prod) {
-        return { ok: false, erro: 'Produto não encontrado na vitrine.' };
+        const msgNaoEncontrado = 'Produto não encontrado na vitrine.';
+        notificar('erro', msgNaoEncontrado);
+        return { ok: false, erro: msgNaoEncontrado };
       }
+
+      const nivelSolicitado: NivelAlertaDb =
+        prod.quantidadeAtual <= 0 ||
+        prod.quantidadeAtual <= prod.estoqueMinimo ||
+        nivel === 'critico'
+          ? 'critico'
+          : 'atencao';
 
       marcarProdutoOcupado(produtoId, true);
       registrarAlertaLocalRecente(prod.id);
       try {
-        const { alerta, jaExistia, nivelElevado } =
-          await solicitarReposicaoNoBanco({
-            produtoId: prod.id,
-            usuarioId: perfilAtivo.id,
-            nivel,
-          });
+        const { alerta, nivelElevado } = await solicitarReposicaoNoBanco({
+          produtoId: prod.id,
+          usuarioId: perfilAtivo.id,
+          nivel: nivelSolicitado,
+        });
 
         setFalhaRedePendente(false);
         const agoraIso = new Date().toISOString();
+        const nivelFinal: NivelAlertaDb =
+          nivelSolicitado === 'critico' || nivelElevado
+            ? 'critico'
+            : alerta.nivel;
+
+        const prodAtualizado: ProdutoSkina = {
+          ...prod,
+          solicitacaoReposicaoAberta: alerta.status === 'aberto',
+          nivelAlertaAberto: nivelFinal,
+          atualizadoEm: agoraIso,
+        };
+
         setEstado((prev) => ({
           ...prev,
           produtos: prev.produtos.map((p) =>
-            p.id === produtoId
-              ? {
-                  ...p,
-                  solicitacaoReposicaoAberta: alerta.status === 'aberto',
-                  nivelAlertaAberto: alerta.nivel,
-                  atualizadoEm: agoraIso,
-                }
-              : p
+            p.id === produtoId ? prodAtualizado : p
           ),
         }));
-
-        if (jaExistia) {
-          setAlertaTempoRealDestaqueId(prod.id);
-          notificar(
-            'alerta',
-            `${prod.nome} já está pendente em Pedir para repor.`
-          );
-          agendarSincronizacaoTempoReal();
-          return { ok: true };
-        }
-
-        const nivelFinal: NivelAlertaDb =
-          nivel === 'critico' || nivelElevado ? 'critico' : alerta.nivel;
 
         void notificarMudancaVitrineBroadcast({
           acao: 'alerta',
@@ -2301,14 +2525,22 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
 
         setAlertaTempoRealDestaqueId(prod.id);
 
-        notificarAlertaProduto(
-          {
-            ...prod,
-            solicitacaoReposicaoAberta: true,
-            nivelAlertaAberto: nivelFinal,
-          },
+        const textoConfirmacao = descreverConfirmacaoSolicitacaoReposicao(
+          prodAtualizado,
           nivelFinal
         );
+        notificar('sucesso', textoConfirmacao);
+
+        if (estadoRef.current.somAlertasAtivo) {
+          tocarAvisoSonoroDiscreto();
+        }
+        if (obterStatusNotificacao() === 'granted') {
+          const { titulo, corpo } = montarTextoNotificacaoAlerta(
+            prodAtualizado,
+            nivelFinal
+          );
+          dispararNotificacaoNativa(titulo, corpo, `vitra-alerta-${prod.id}`);
+        }
 
         agendarSincronizacaoTempoReal();
         return { ok: true };
@@ -2316,11 +2548,14 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         alertasLocaisRecentesRef.current.delete(prod.id);
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
-          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+          const msgRede =
+            'Erro de rede ao registrar solicitação no Supabase — verifique sua conexão e tente novamente.';
+          notificar('erro', msgRede);
+          return { ok: false, erro: msgRede };
         }
         const diag = diagnosticarErroSupabase(
           err,
-          'Falha ao sinalizar alerta no Supabase'
+          'Falha ao registrar solicitação de reposição no Supabase'
         );
         if (diag.sessaoOuPermissaoInvalida) {
           void revalidarSessaoEAcessoUsuario();
@@ -2337,7 +2572,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       marcarProdutoOcupado,
       registrarAlertaLocalRecente,
       agendarSincronizacaoTempoReal,
-      notificarAlertaProduto,
       notificar,
       revalidarSessaoEAcessoUsuario,
     ]
@@ -2347,7 +2581,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const salvarContagemVitrine = useCallback(
     async (params: {
       dataReferencia: string;
-      turno: 'abertura' | 'troca_turno' | 'fechamento';
+      turno: TurnoConferencia;
       contagensPorProduto: Record<string, number>;
       descricao?: string;
       setoresSelecionados?: CategoriaProdutoVitrine[];
@@ -2465,6 +2699,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         const criadoEmBanco =
           resultadosLote.find((r) => r?.conferencia?.criado_em)?.conferencia
             .criado_em ?? criadoEmContagemIso;
+        const horarioConclusao = formatarHoraBr(criadoEmBanco);
 
         const idsConferenciasSalvas = resultadosLote
           .map((r) => r?.conferencia?.id)
@@ -2480,6 +2715,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           id: `cnt-${Date.now()}`,
           dataReferencia: dataContagemIso,
           turno: params.turno,
+          horarioConclusao,
           responsavel: perfilAtivo.nome,
           ...(descricaoLimpa ? { descricao: descricaoLimpa } : {}),
           ...(setoresLimpos ? { setoresSelecionados: setoresLimpos } : {}),
@@ -2496,6 +2732,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           conferenciaIds: idsConferenciasSalvas,
           dataReferencia: dataContagemIso,
           turno: params.turno,
+          horarioConclusao,
           registradoEm: criadoEmBanco,
           ...(descricaoLimpa ? { descricao: descricaoLimpa } : {}),
           ...(setoresLimpos ? { setoresSelecionados: setoresLimpos } : {}),
@@ -2505,6 +2742,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           acao: 'contagem',
           dataReferencia: dataContagemIso,
           turno: params.turno,
+          horarioConclusao,
+          ...(descricaoLimpa ? { descricao: descricaoLimpa } : {}),
           registradoEm: criadoEmBanco,
         });
 
@@ -2574,7 +2813,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
 
         notificar(
           'sucesso',
-          `Contagem sincronizada (${rotuloDataSalva} · ${
+          `Contagem sincronizada (${ROTULO_TURNO_CONFERENCIA[params.turno]} às ${horarioConclusao} · ${rotuloDataSalva} · ${
             itensReconciliados.length
           } ${
             itensReconciliados.length === 1 ? 'item salvo' : 'itens salvos'
@@ -2784,6 +3023,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       toast,
       permissaoNotificacao,
       modalNotificacaoBloqueadaAberto,
+      acessibilidadeVisual,
+      alternarFonteGrandeGestao,
       autenticarComCredenciais,
       definirSessaoAutenticada,
       logout,
@@ -2823,6 +3064,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       toast,
       permissaoNotificacao,
       modalNotificacaoBloqueadaAberto,
+      acessibilidadeVisual,
+      alternarFonteGrandeGestao,
       autenticarComCredenciais,
       definirSessaoAutenticada,
       logout,

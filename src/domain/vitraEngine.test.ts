@@ -37,6 +37,7 @@ import {
   consolidarHistoricoPorDiaETurnos,
   contarConferenciasPorPeriodo,
   decodificarCodigoPdvParaExibicao,
+  descreverConfirmacaoSolicitacaoReposicao,
   descreverSugestaoAlertaReposicao,
   deveSincronizarSaldoAoVivoNaContagem,
   ehTimestampAjusteAvulsoVitrine,
@@ -48,7 +49,9 @@ import {
   filtrarApenasConferenciasFormaisDeTurno,
   filtrarConferenciasPorPeriodo,
   filtrarProdutosPorSetores,
+  formatarEquivalenciaBandejaPaes,
   formatarMovimentacaoResumoDia,
+  formatarPesoKgBr,
   formatarRotuloDiaConsolidadoBr,
   gerarTextoListaWhatsApp,
   inicializarFormularioModalProduto,
@@ -58,7 +61,10 @@ import {
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
   normalizarConfiguracaoBandejaProduto,
+  normalizarPesoReferenciaPaes,
+  normalizarTurnoConferencia,
   obterAlertasReposicao,
+  obterEstadoAcessibilidadeVisual,
   obterEstadoBotaoSolicitarReposicao,
   obterIndicadorPicoFabricacaoProduto,
   obterIndicadorValidadeTempoProduto,
@@ -66,8 +72,11 @@ import {
   obterSaldoAnteriorHistoricoProduto,
   obterSetoresGiroDiario,
   obterSetoresTerceirizados,
+  obterTurnoPadraoPorHorario,
   obterUnidadesPermitidasProduto,
+  ORDEM_TURNOS_CONFERENCIA,
   permiteBandejaProducaoPaes,
+  permiteConversaoKgPaes,
   podeGerenciarCatalogoVitrine,
   reconciliarItemInventario,
   removerProdutoDeLista,
@@ -1301,43 +1310,43 @@ test('consolidarHistoricoPorDiaETurnos unifica checkpoints da mesma data em 1 ca
   assert.equal(diaOntem.resumoProdutos[0]?.saidaObservada, 0);
 });
 
-test('Agrupamento por fluxo de turno (Abertura, Troca de Turno, Fechamento) e precisão de Delta/Saída com filtro de período ativo', () => {
+test('Agrupamento por fluxo de turno (exclusivamente Manhã e Tarde) e precisão de Delta/Saída com filtro de período ativo', () => {
   const referenciaHoje = new Date(2026, 11, 3, 20, 0, 0); // 03/12/2026
 
   assert.equal(
     classificarTurnoConferencia({
       criadoEm: new Date(2026, 11, 3, 8, 15, 0).toISOString(),
     }),
-    'abertura'
+    'manha'
   );
   assert.equal(
     classificarTurnoConferencia({
       criadoEm: new Date(2026, 11, 3, 14, 30, 0).toISOString(),
     }),
-    'troca_turno'
+    'tarde'
   );
   assert.equal(
     classificarTurnoConferencia({
       criadoEm: new Date(2026, 11, 3, 19, 0, 0).toISOString(),
     }),
-    'fechamento'
+    'tarde'
   );
   // Respeita turno explícito mesmo fora da faixa horária padrão
   assert.equal(
     classificarTurnoConferencia({
-      criadoEm: new Date(2026, 11, 3, 14, 0, 0).toISOString(),
-      turno: 'fechamento',
+      criadoEm: new Date(2026, 11, 3, 9, 0, 0).toISOString(),
+      turno: 'tarde',
     }),
-    'fechamento'
+    'tarde'
   );
 
   const tsTarde = comporTimestampDataContagemLocal(
     '2026-12-03',
-    new Date(2026, 11, 3, 14, 20, 0)
+    new Date(2026, 11, 3, 15, 20, 0)
   );
   const tsManha = comporTimestampDataContagemLocal(
     '2026-12-03',
-    new Date(2026, 11, 3, 8, 5, 0)
+    new Date(2026, 11, 3, 7, 45, 0)
   );
   const tsOntem = comporTimestampDataContagemLocal(
     '2026-12-02',
@@ -1401,16 +1410,14 @@ test('Agrupamento por fluxo de turno (Abertura, Troca de Turno, Fechamento) e pr
     },
   ];
 
-  // Simula vinculação de turno escolhido pelo usuário na sessão (ex.: salvou como 'fechamento' às 14:20)
   const vinculados = vincularTurnosConhecidosConferencias(historicoBruto, [
     {
       dataReferencia: '2026-12-03',
-      turno: 'fechamento',
+      turno: 'tarde',
       registradoEm: tsTarde,
     },
   ]);
 
-  // Filtra apenas "Hoje" (escondendo 02/12/2026), mas preserva Delta e Saída usando histórico completo
   const filtradasHoje = filtrarConferenciasPorPeriodo(
     vinculados,
     'hoje',
@@ -1425,33 +1432,33 @@ test('Agrupamento por fluxo de turno (Abertura, Troca de Turno, Fechamento) e pr
   assert.equal(consolidadosHoje.length, 1);
   const hoje = consolidadosHoje[0]!;
   const paoResumo = hoje.resumoProdutos[0]!;
-  // Ontem fechou em 22 -> Hoje manhã 18 (-4) -> Hoje tarde/fechamento 8 (-10) => Delta = -14, Saída = 14
   assert.equal(paoResumo.saldoFinal, 8);
   assert.equal(paoResumo.variacaoDia, -14);
   assert.equal(paoResumo.saidaObservada, 14);
 
-  // Verifica os 3 fluxos operacionais em ordem fixa: Abertura, Troca de Turno, Fechamento
+  // Verifica apenas os 2 turnos permitidos: Manhã e Tarde (sem Troca de Turno)
+  assert.deepEqual(ORDEM_TURNOS_CONFERENCIA, ['manha', 'tarde']);
   assert.deepEqual(
     hoje.turnos.map((t) => t.rotuloTurno),
-    ['Abertura', 'Troca de Turno', 'Fechamento']
+    ['Manhã', 'Tarde']
   );
 
-  const [abertura, trocaTurno, fechamento] = hoje.turnos;
-  assert.equal(abertura?.possuiRegistros, true);
-  assert.equal(abertura?.ultimoHorario, '08:05');
-  assert.equal(abertura?.totalItensConferidos, 1);
-  assert.equal(abertura?.itens[0]?.quantidadeDigitada, 18);
-  assert.equal(abertura?.itens[0]?.variacao, -4);
+  const [manha, tarde] = hoje.turnos;
+  assert.equal(manha?.possuiRegistros, true);
+  assert.equal(manha?.ultimoHorario, '07:45');
+  assert.equal(manha?.registros[0]?.horario, '07:45');
+  assert.equal(manha?.registros[0]?.responsavelPapelRotulo, 'Empresária / Gestão');
+  assert.equal(manha?.totalItensConferidos, 1);
+  assert.equal(manha?.itens[0]?.quantidadeDigitada, 18);
+  assert.equal(manha?.itens[0]?.variacao, -4);
 
-  assert.equal(trocaTurno?.possuiRegistros, false);
-  assert.equal(trocaTurno?.ultimoHorario, null);
-  assert.equal(trocaTurno?.totalItensConferidos, 0);
-
-  assert.equal(fechamento?.possuiRegistros, true);
-  assert.equal(fechamento?.ultimoHorario, '14:20');
-  assert.equal(fechamento?.totalItensConferidos, 1);
-  assert.equal(fechamento?.itens[0]?.quantidadeDigitada, 8);
-  assert.equal(fechamento?.itens[0]?.variacao, -10);
+  assert.equal(tarde?.possuiRegistros, true);
+  assert.equal(tarde?.ultimoHorario, '15:20');
+  assert.equal(tarde?.registros[0]?.horario, '15:20');
+  assert.equal(tarde?.registros[0]?.responsavelPapelRotulo, 'Equipe Balcão');
+  assert.equal(tarde?.totalItensConferidos, 1);
+  assert.equal(tarde?.itens[0]?.quantidadeDigitada, 8);
+  assert.equal(tarde?.itens[0]?.variacao, -10);
 });
 
 test('permiteBandejaProducaoPaes e normalizarConfiguracaoBandejaProduto restringem Bandeja (bdj) e Cap. bandeja exclusivamente à produção própria de pães', () => {
@@ -1498,22 +1505,31 @@ test('permiteBandejaProducaoPaes e normalizarConfiguracaoBandejaProduto restring
   assert.equal(permiteBandejaProducaoPaes('outros', 'producao_propria'), false);
   assert.equal(permiteBandejaProducaoPaes(null, null), false);
 
-  // 3) Unidades permitidas no seletor
+  // 3) Unidades permitidas no seletor (kg e bdj exclusivos nos Pães; apenas un nos demais setores)
   assert.deepEqual(
     obterUnidadesPermitidasProduto('forno', 'producao_propria'),
-    ['un', 'bdj']
+    ['un', 'bdj', 'kg']
   );
   assert.deepEqual(
     obterUnidadesPermitidasProduto('salgados', 'terceirizado'),
     ['un']
   );
   assert.deepEqual(
+    obterUnidadesPermitidasProduto('tapioca_lanches', 'producao_propria'),
+    ['un']
+  );
+  assert.deepEqual(
     obterUnidadesPermitidasProduto('confeitaria', 'producao_propria'),
     ['un']
   );
+  assert.deepEqual(obterUnidadesPermitidasProduto('frios', 'revenda'), ['un']);
   assert.deepEqual(obterUnidadesPermitidasProduto('bebidas', 'revenda'), [
     'un',
   ]);
+  assert.deepEqual(
+    obterUnidadesPermitidasProduto('subprodutos', 'producao_propria'),
+    ['un']
+  );
 
   // 4) Produção de pães aceita Bandeja (bdj) + Cap. bandeja inteiro >= 1 ou opcional vazio (null)
   const paoComBandeja = normalizarConfiguracaoBandejaProduto({
@@ -1764,48 +1780,40 @@ test('Auditoria A2/M1/M2: teto unificado de 120 (máx. 3 dígitos), catálogo of
   );
 });
 
-test('Fluxos por turno (Abertura, Troca de Turno e Fechamento) preservam agrupamento ao alternar entre Gestão e Balcão', () => {
-  const referenciaHoje = new Date(2026, 11, 3, 15, 0, 0); // 03/12/2026 à tarde
+test('Fluxos por turno (Manhã e Tarde) listam cada contagem realizada com horário exato ao alternar entre Gestão e Balcão', () => {
+  const referenciaHoje = new Date(2026, 11, 3, 18, 0, 0); // 03/12/2026
 
-  // Simula gravações feitas no mesmo horário da tarde (14:40 e 14:42) por perfis diferentes:
-  // 1) Gestão grava Abertura às 14:40:10 e Troca de Turno às 14:40:13 (apenas 3s depois)
-  const tsAberturaGestao = aplicarMarcadorTurnoEmTimestamp(
+  // 1) Gestão grava Manhã às 07:45 e Tarde #1 às 14:40
+  const tsManhaGestao = aplicarMarcadorTurnoEmTimestamp(
     comporTimestampDataContagemLocal(
       '2026-12-03',
-      new Date(2026, 11, 3, 14, 40, 10)
+      new Date(2026, 11, 3, 7, 45, 10)
     ),
-    'abertura'
+    'manha'
   );
-  const tsTrocaGestao = aplicarMarcadorTurnoEmTimestamp(
+  const tsTarde1Gestao = aplicarMarcadorTurnoEmTimestamp(
     comporTimestampDataContagemLocal(
       '2026-12-03',
       new Date(2026, 11, 3, 14, 40, 13)
     ),
-    'troca_turno'
+    'tarde'
   );
-  // 2) Balcão grava Fechamento às 14:42:05
-  const tsFechamentoBalcao = aplicarMarcadorTurnoEmTimestamp(
+  // 2) Balcão grava Tarde #2 às 16:20
+  const tsTarde2Balcao = aplicarMarcadorTurnoEmTimestamp(
     comporTimestampDataContagemLocal(
       '2026-12-03',
-      new Date(2026, 11, 3, 14, 42, 5)
+      new Date(2026, 11, 3, 16, 20, 5)
     ),
-    'fechamento'
+    'tarde'
   );
 
-  assert.equal(extrairTurnoDeTimestampConferencia(tsAberturaGestao), 'abertura');
-  assert.equal(
-    extrairTurnoDeTimestampConferencia(tsTrocaGestao),
-    'troca_turno'
-  );
-  assert.equal(
-    extrairTurnoDeTimestampConferencia(tsFechamentoBalcao),
-    'fechamento'
-  );
+  assert.equal(extrairTurnoDeTimestampConferencia(tsManhaGestao), 'manha');
+  assert.equal(extrairTurnoDeTimestampConferencia(tsTarde1Gestao), 'tarde');
+  assert.equal(extrairTurnoDeTimestampConferencia(tsTarde2Balcao), 'tarde');
 
-  // Simula recarga limpa de public.conferencias_vitrine após logout/login em outra conta (sem estado em memória)
   const linhasBrutasDoBanco = [
     {
-      id: 'db-fech-1',
+      id: 'db-tarde-2',
       usuarioId: 'u-balcao',
       responsavelNome: 'Atendimento Balcão',
       responsavelPapel: 'balcao' as const,
@@ -1813,10 +1821,10 @@ test('Fluxos por turno (Abertura, Troca de Turno e Fechamento) preservam agrupam
       produtoNome: 'Pão Francês',
       unidade: 'bdj',
       quantidadeDigitada: 4,
-      criadoEm: tsFechamentoBalcao,
+      criadoEm: tsTarde2Balcao,
     },
     {
-      id: 'db-troca-1',
+      id: 'db-tarde-1',
       usuarioId: 'u-gestao',
       responsavelNome: 'Gestão Skina do Pão',
       responsavelPapel: 'gestao' as const,
@@ -1824,10 +1832,10 @@ test('Fluxos por turno (Abertura, Troca de Turno e Fechamento) preservam agrupam
       produtoNome: 'Pão Francês',
       unidade: 'bdj',
       quantidadeDigitada: 14,
-      criadoEm: tsTrocaGestao,
+      criadoEm: tsTarde1Gestao,
     },
     {
-      id: 'db-abert-1',
+      id: 'db-manha-1',
       usuarioId: 'u-gestao',
       responsavelNome: 'Gestão Skina do Pão',
       responsavelPapel: 'gestao' as const,
@@ -1835,15 +1843,13 @@ test('Fluxos por turno (Abertura, Troca de Turno e Fechamento) preservam agrupam
       produtoNome: 'Pão Francês',
       unidade: 'bdj',
       quantidadeDigitada: 28,
-      criadoEm: tsAberturaGestao,
+      criadoEm: tsManhaGestao,
     },
   ];
 
-  // Mesmo com diferença de 3s no mesmo usuário (u-gestao), Abertura e Troca de Turno não colidem
   const lotesRecarregados = agruparConferenciasPorLote(linhasBrutasDoBanco, 150);
   assert.equal(lotesRecarregados.length, 3);
 
-  // Consolida sem precisar de inventários em memória da sessão anterior
   const dias = consolidarHistoricoPorDiaETurnos(
     vincularTurnosConhecidosConferencias(lotesRecarregados, []),
     referenciaHoje
@@ -1857,28 +1863,26 @@ test('Fluxos por turno (Abertura, Troca de Turno e Fechamento) preservam agrupam
     ['Atendimento Balcão', 'Gestão Skina do Pão']
   );
 
-  const [abertura, trocaTurno, fechamento] = hoje.turnos;
-  // Nenhum dos 3 turnos salvos aparece como "0 itens conferidos · Sem registro"
-  assert.equal(abertura?.possuiRegistros, true);
-  assert.equal(abertura?.totalItensConferidos, 1);
-  assert.equal(abertura?.ultimoHorario, '14:40');
-  assert.equal(abertura?.itens[0]?.quantidadeDigitada, 28);
-  assert.equal(abertura?.responsaveis[0]?.rotulo, 'Gestão Skina do Pão');
+  const [manha, tarde] = hoje.turnos;
+  assert.equal(manha?.possuiRegistros, true);
+  assert.equal(manha?.totalCheckpoints, 1);
+  assert.equal(manha?.registros[0]?.horario, '07:45');
+  assert.equal(manha?.registros[0]?.itens[0]?.quantidadeDigitada, 28);
+  assert.equal(manha?.responsaveis[0]?.rotulo, 'Gestão Skina do Pão');
 
-  assert.equal(trocaTurno?.possuiRegistros, true);
-  assert.equal(trocaTurno?.totalItensConferidos, 1);
-  assert.equal(trocaTurno?.ultimoHorario, '14:40');
-  assert.equal(trocaTurno?.itens[0]?.quantidadeDigitada, 14);
-  assert.equal(trocaTurno?.itens[0]?.variacao, -14);
+  // Tarde lista cada uma das 2 contagens realizadas com seus respectivos horários exatos (16:20 e 14:40) e perfis
+  assert.equal(tarde?.possuiRegistros, true);
+  assert.equal(tarde?.totalCheckpoints, 2);
+  assert.equal(tarde?.registros.length, 2);
+  assert.equal(tarde?.registros[0]?.horario, '16:20');
+  assert.equal(tarde?.registros[0]?.responsavelPapelRotulo, 'Equipe Balcão');
+  assert.equal(tarde?.registros[1]?.horario, '14:40');
+  assert.equal(
+    tarde?.registros[1]?.responsavelPapelRotulo,
+    'Empresária / Gestão'
+  );
 
-  assert.equal(fechamento?.possuiRegistros, true);
-  assert.equal(fechamento?.totalItensConferidos, 1);
-  assert.equal(fechamento?.ultimoHorario, '14:42');
-  assert.equal(fechamento?.itens[0]?.quantidadeDigitada, 4);
-  assert.equal(fechamento?.itens[0]?.variacao, -10);
-  assert.equal(fechamento?.responsaveis[0]?.rotulo, 'Atendimento Balcão');
-
-  // Registros legados sem marcador no timestamp também recuperam o turno via conferenciaIds persistidos
+  // Registros legados com 'abertura' / 'troca_turno' / 'fechamento' normalizam automaticamente para 'manha' e 'tarde'
   const tsLegadoSemMarcador = new Date(2026, 11, 2, 15, 10, 0, 0).toISOString();
   const vinculadoPorIdCache = vincularTurnosConhecidosConferencias(
     [
@@ -1911,7 +1915,9 @@ test('Fluxos por turno (Abertura, Troca de Turno e Fechamento) preservam agrupam
       },
     ]
   );
-  assert.equal(vinculadoPorIdCache[0]?.turno, 'abertura');
+  assert.equal(vinculadoPorIdCache[0]?.turno, 'manha');
+  assert.equal(normalizarTurnoConferencia('troca_turno'), 'tarde');
+  assert.equal(normalizarTurnoConferencia('fechamento'), 'tarde');
 });
 
 test('Lote 1 [BUG-01]: contagem retroativa registra histórico sem sobrescrever saldo atual nem alertas de hoje', () => {
@@ -2254,15 +2260,15 @@ test('Lote 3 [BUG-05]: setores tapioca_lanches, frios e subprodutos persistem ap
   );
 });
 
-test('Lote 3 [BUG-06, BUG-07, CONC-06]: agruparHistoricoConferenciasPorDia inclui turno e ajustes avulsos da vitrine não poluem checkpoints formais de turno', () => {
+test('Lote 3 [BUG-06, BUG-07, CONC-06]: agruparHistoricoConferenciasPorDia inclui turno (Manhã/Tarde) e ajustes avulsos da vitrine não poluem checkpoints formais', () => {
   const referenciaHoje = new Date(2026, 11, 4, 16, 0, 0); // 04/12/2026
 
-  const tsAbertura = aplicarMarcadorTurnoEmTimestamp(
+  const tsManha = aplicarMarcadorTurnoEmTimestamp(
     comporTimestampDataContagemLocal(
       '2026-12-04',
       new Date(2026, 11, 4, 7, 30, 10)
     ),
-    'abertura'
+    'manha'
   );
   // Dois ajustes unitários rápidos nos cards da Vitrine 2s depois e 4s depois
   const tsAvulsoPao = aplicarMarcadorAjusteAvulsoEmTimestamp(
@@ -2277,24 +2283,24 @@ test('Lote 3 [BUG-06, BUG-07, CONC-06]: agruparHistoricoConferenciasPorDia inclu
       new Date(2026, 11, 4, 7, 30, 14)
     )
   );
-  // Lote formal de Troca de Turno com 2 itens que demoraram 12s entre si por oscilação de rede 4G
-  const tsTrocaItem1 = aplicarMarcadorTurnoEmTimestamp(
+  // Lote formal da Tarde com 2 itens que demoraram 12s entre si por oscilação de rede 4G
+  const tsTardeItem1 = aplicarMarcadorTurnoEmTimestamp(
     comporTimestampDataContagemLocal(
       '2026-12-04',
       new Date(2026, 11, 4, 14, 10, 0)
     ),
-    'troca_turno'
+    'tarde'
   );
-  const tsTrocaItem2 = aplicarMarcadorTurnoEmTimestamp(
+  const tsTardeItem2 = aplicarMarcadorTurnoEmTimestamp(
     comporTimestampDataContagemLocal(
       '2026-12-04',
       new Date(2026, 11, 4, 14, 10, 12)
     ),
-    'troca_turno'
+    'tarde'
   );
 
   assert.equal(ehTimestampAjusteAvulsoVitrine(tsAvulsoPao), true);
-  assert.equal(ehTimestampAjusteAvulsoVitrine(tsAbertura), false);
+  assert.equal(ehTimestampAjusteAvulsoVitrine(tsManha), false);
 
   const lotes = agruparConferenciasPorLote(
     [
@@ -2306,7 +2312,7 @@ test('Lote 3 [BUG-06, BUG-07, CONC-06]: agruparHistoricoConferenciasPorDia inclu
         produtoNome: 'Coxinha',
         unidade: 'un',
         quantidadeDigitada: 6,
-        criadoEm: tsTrocaItem2,
+        criadoEm: tsTardeItem2,
       },
       {
         id: 'tr-1',
@@ -2316,7 +2322,7 @@ test('Lote 3 [BUG-06, BUG-07, CONC-06]: agruparHistoricoConferenciasPorDia inclu
         produtoNome: 'Pão Francês',
         unidade: 'un',
         quantidadeDigitada: 15,
-        criadoEm: tsTrocaItem1,
+        criadoEm: tsTardeItem1,
       },
       {
         id: 'av-2',
@@ -2346,44 +2352,39 @@ test('Lote 3 [BUG-06, BUG-07, CONC-06]: agruparHistoricoConferenciasPorDia inclu
         produtoNome: 'Pão Francês',
         unidade: 'un',
         quantidadeDigitada: 30,
-        criadoEm: tsAbertura,
+        criadoEm: tsManha,
       },
     ],
     50
   );
 
-  // Lote formal de Troca de Turno manteve os 2 itens juntos mesmo com 12s de diferença,
-  // e os 2 ajustes avulsos não se fundiram entre si nem entraram no lote de Abertura!
   const formais = filtrarApenasConferenciasFormaisDeTurno(
     vincularTurnosConhecidosConferencias(lotes, [])
   );
   assert.equal(formais.length, 2);
-  assert.equal(formais[0]?.turno, 'troca_turno');
+  assert.equal(formais[0]?.turno, 'tarde');
   assert.equal(formais[0]?.totalItens, 2);
-  assert.equal(formais[1]?.turno, 'abertura');
+  assert.equal(formais[1]?.turno, 'manha');
   assert.equal(formais[1]?.totalItens, 1);
 
-  // BUG-06: agruparHistoricoConferenciasPorDia preserva turno nos registros formais e omite nos avulsos
   const agrupadoPorDia = agruparHistoricoConferenciasPorDia(
     lotes,
     referenciaHoje
   );
-  const regTroca = agrupadoPorDia[0]?.registros.find((r) => r.id === 'tr-2');
+  const regTarde = agrupadoPorDia[0]?.registros.find((r) => r.id === 'tr-2');
   const regAvulso = agrupadoPorDia[0]?.registros.find((r) => r.id === 'av-1');
-  assert.equal(regTroca?.turno, 'troca_turno');
+  assert.equal(regTarde?.turno, 'tarde');
   assert.equal(regAvulso?.turno, undefined);
 
-  // Consolidado da aba Contagem conta apenas os 2 checkpoints formais (Abertura + Troca),
-  // mas considera os ajustes intermediários na base completa de Delta
   const diasConsolidados = consolidarHistoricoPorDiaETurnos(
     formais,
     referenciaHoje,
     lotes
   );
   assert.equal(diasConsolidados[0]?.totalCheckpoints, 2);
-  assert.equal(diasConsolidados[0]?.turnos[0]?.totalCheckpoints, 1); // Abertura
-  assert.equal(diasConsolidados[0]?.turnos[1]?.totalCheckpoints, 1); // Troca de Turno
-  assert.equal(diasConsolidados[0]?.turnos[2]?.possuiRegistros, false); // Fechamento
+  assert.equal(diasConsolidados[0]?.turnos.length, 2);
+  assert.equal(diasConsolidados[0]?.turnos[0]?.totalCheckpoints, 1); // Manhã
+  assert.equal(diasConsolidados[0]?.turnos[1]?.totalCheckpoints, 1); // Tarde
 });
 
 test('Lote 3 [BUG-09]: sincronizarDataReferenciaNaViradaDoDia avança hoje automaticamente e preserva datas retroativas escolhidas', () => {
@@ -2779,4 +2780,194 @@ test('Pós-apresentação: SQL, views e domínio garantem teto 120, painel Pedir
   assert.equal(balancoTerc.totalProdutos, 2);
   assert.equal(balancoTerc.saldoAtualTotal, 14);
   assert.equal(balancoTerc.itensEmAlerta, 1);
+});
+
+test('Atualizações Vitra (Itens 1 a 5): Solicitar reposição em Zerado/Crítico, scanner multiplataforma, kg exclusivo em Pães, turnos Manhã/Tarde e Fonte Grande na Gestão', () => {
+  // 1) Botão Solicitar reposição funciona em Zerado, Crítico e Atenção com nivelSolicitacao e fluxo unificado
+  const estadoZerado = obterEstadoBotaoSolicitarReposicao({
+    saldoAtual: 0,
+    estoqueMinimo: 8,
+    estoqueIdeal: 25,
+    solicitacaoReposicaoAberta: true,
+    nivelAlertaAberto: 'critico',
+  });
+  assert.equal(estadoZerado.visivel, true);
+  assert.equal(estadoZerado.nivelSolicitacao, 'critico');
+
+  const estadoCritico = obterEstadoBotaoSolicitarReposicao({
+    saldoAtual: 4,
+    estoqueMinimo: 8,
+    estoqueIdeal: 25,
+    solicitacaoReposicaoAberta: true,
+    nivelAlertaAberto: 'atencao',
+  });
+  assert.equal(estadoCritico.visivel, true);
+  assert.equal(estadoCritico.nivelSolicitacao, 'critico');
+
+  const msgInterna = descreverConfirmacaoSolicitacaoReposicao(
+    {
+      nome: 'Pão Francês',
+      categoria: 'forno',
+      origem: 'producao_propria',
+      unidade: 'un',
+      quantidadeAtual: 0,
+      estoqueMinimo: 35,
+      estoqueIdeal: 120,
+      loteReposicaoPadrao: 25,
+    },
+    'critico'
+  );
+  assert.match(msgInterna, /Zerado/);
+  assert.match(msgInterna, /reposição interna \(Produção Própria\)/);
+  assert.match(msgInterna, /\+120 un/);
+
+  const msgTerceirizado = descreverConfirmacaoSolicitacaoReposicao(
+    {
+      nome: 'Coxinha de Frango',
+      categoria: 'salgados',
+      origem: 'terceirizado',
+      unidade: 'un',
+      quantidadeAtual: 4,
+      estoqueMinimo: 8,
+      estoqueIdeal: 25,
+      loteReposicaoPadrao: 15,
+    },
+    'critico'
+  );
+  assert.match(msgTerceirizado, /Crítico/);
+  assert.match(msgTerceirizado, /pedido ao fornecedor \(Terceirizado\)/);
+  assert.match(msgTerceirizado, /\+21 un/);
+
+  const contextoSrc = readFileSync(
+    new URL('../context/BakeryContext.tsx', import.meta.url),
+    'utf8'
+  );
+  assert.doesNotMatch(contextoSrc, /já está pendente em Pedir para repor/i);
+
+  // 2) Scanner com getUserMedia facingMode environment + fallback @zxing/browser + playsInline e muted + input manual
+  const scannerSrc = readFileSync(
+    new URL('../components/modals/BarcodeScannerModal.tsx', import.meta.url),
+    'utf8'
+  );
+  assert.match(scannerSrc, /BrowserMultiFormatReader/);
+  assert.match(scannerSrc, /facingMode:\s*'environment'/);
+  assert.match(scannerSrc, /playsInline/);
+  assert.match(scannerSrc, /muted/);
+  assert.match(scannerSrc, /Digitar código ou usar leitor/);
+
+  // 3) Conversão em kg exclusivamente no setor de Pães ("6 bdj · 60 un · 3,00 kg")
+  assert.equal(permiteConversaoKgPaes('forno', 'producao_propria'), true);
+  for (const setorNaoPao of [
+    'salgados',
+    'tapioca_lanches',
+    'confeitaria',
+    'frios',
+    'bebidas',
+    'subprodutos',
+  ] as const) {
+    assert.equal(
+      permiteConversaoKgPaes(
+        setorNaoPao,
+        obterOrigemPadraoPorSetor(setorNaoPao)
+      ),
+      false
+    );
+    assert.equal(
+      normalizarPesoReferenciaPaes({
+        setor: setorNaoPao,
+        origem: obterOrigemPadraoPorSetor(setorNaoPao),
+        pesoReferenciaKg: '0,50',
+        basePesoReferencia: 'un',
+      }).pesoReferenciaKg,
+      null
+    );
+    assert.equal(
+      formatarEquivalenciaBandejaPaes({
+        categoria: setorNaoPao,
+        origem: obterOrigemPadraoPorSetor(setorNaoPao),
+        unidade: 'un',
+        quantidadeAtual: 60,
+        equivalencia: {
+          unidadeVenda: 'un',
+          capacidadeBandeja: 10,
+          pesoReferenciaKg: 0.05,
+          basePesoReferencia: 'un',
+        },
+      }),
+      null
+    );
+  }
+
+  assert.equal(formatarPesoKgBr(3), '3,00 kg');
+  assert.equal(
+    formatarEquivalenciaBandejaPaes({
+      categoria: 'forno',
+      origem: 'producao_propria',
+      unidade: 'bdj',
+      quantidadeAtual: 6,
+      equivalencia: {
+        unidadeVenda: 'bdj',
+        capacidadeBandeja: 10,
+        pesoReferenciaKg: 0.05,
+        basePesoReferencia: 'un',
+      },
+    }),
+    '6 bdj · 60 un · 3,00 kg'
+  );
+  assert.equal(
+    formatarEquivalenciaBandejaPaes({
+      categoria: 'forno',
+      origem: 'producao_propria',
+      unidade: 'un',
+      quantidadeAtual: 60,
+      equivalencia: {
+        unidadeVenda: 'un',
+        capacidadeBandeja: 10,
+        pesoReferenciaKg: 0.5,
+        basePesoReferencia: 'bdj',
+      },
+    }),
+    '6 bdj · 60 un · 3,00 kg'
+  );
+
+  // 4) Pré-seleção automática de turno Manhã (< 12:00) e Tarde (>= 12:00), sem Troca de Turno
+  assert.equal(
+    obterTurnoPadraoPorHorario(new Date(2026, 11, 10, 7, 45, 0)),
+    'manha'
+  );
+  assert.equal(
+    obterTurnoPadraoPorHorario(new Date(2026, 11, 10, 11, 59, 0)),
+    'manha'
+  );
+  assert.equal(
+    obterTurnoPadraoPorHorario(new Date(2026, 11, 10, 12, 0, 0)),
+    'tarde'
+  );
+  assert.equal(
+    obterTurnoPadraoPorHorario(new Date(2026, 11, 10, 15, 20, 0)),
+    'tarde'
+  );
+
+  const inventarioViewSrc = readFileSync(
+    new URL('../features/InventarioDiarioView.tsx', import.meta.url),
+    'utf8'
+  );
+  assert.doesNotMatch(inventarioViewSrc, /Troca de Turno/);
+  assert.match(inventarioViewSrc, /<option value="manha">Manhã<\/option>/);
+  assert.match(inventarioViewSrc, /<option value="tarde">Tarde<\/option>/);
+
+  // 5) Acessibilidade visual exclusiva no perfil Empresária / Gestão, começando ligada por padrão
+  const a11yGestaoPadrao = obterEstadoAcessibilidadeVisual('gestao');
+  assert.equal(a11yGestaoPadrao.exibirBotaoAlternancia, true);
+  assert.equal(a11yGestaoPadrao.fonteGrandeAtiva, true);
+  assert.equal(a11yGestaoPadrao.rotuloBotao, 'Fonte Grande: Ligada');
+
+  const a11yGestaoDesligada = obterEstadoAcessibilidadeVisual('gestao', false);
+  assert.equal(a11yGestaoDesligada.exibirBotaoAlternancia, true);
+  assert.equal(a11yGestaoDesligada.fonteGrandeAtiva, false);
+  assert.equal(a11yGestaoDesligada.rotuloBotao, 'Fonte Grande: Desligada');
+
+  const a11yBalcao = obterEstadoAcessibilidadeVisual('balcao', true);
+  assert.equal(a11yBalcao.exibirBotaoAlternancia, false);
+  assert.equal(a11yBalcao.fonteGrandeAtiva, false);
 });

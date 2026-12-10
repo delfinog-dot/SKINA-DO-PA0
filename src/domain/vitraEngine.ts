@@ -1,4 +1,5 @@
 import type {
+  BasePesoReferenciaPaes,
   CategoriaProdutoVitrine,
   ItemReconciliacaoInventario,
   ItemVitrineView,
@@ -8,6 +9,7 @@ import type {
   RegistroInventarioDiario,
   StatusVitrine,
   TipoAcaoReposicao,
+  TurnoConferencia,
   UnidadeVitrine,
 } from '../types/bakery.ts';
 import type {
@@ -40,6 +42,11 @@ export const MENSAGEM_LIMITE_MAXIMO_REPOSICAO = `A quantidade máxima por reposi
 
 export const PADRAO_LOJA_CAPACIDADE_BANDEJA_PAES = 25;
 
+export const PADRAO_LOJA_PESO_UNIDADE_PAES_KG = 0.05;
+
+export const MENSAGEM_PESO_REFERENCIA_INVALIDO =
+  'Informe um peso de referência válido em kg (maior que 0 e até 50 kg, ex.: 0,05 ou 0,50).';
+
 export interface ItemCatalogoSetorVitrine {
   id: CategoriaProdutoVitrine;
   rotuloFiltro: string;
@@ -58,7 +65,7 @@ export const CATALOGO_SETORES_VITRINE: readonly ItemCatalogoSetorVitrine[] = [
     rotuloModal: 'Pães / Padaria',
     rotuloCurto: 'Pães',
     origemPadrao: 'producao_propria',
-    giroDescricao: 'Giro diário (bandeja/un) · Produção própria',
+    giroDescricao: 'Giro diário (bdj/un/kg) · Produção própria',
     validadeReferenciaDias: 1,
     giroDiario: true,
   },
@@ -421,9 +428,12 @@ export function obterEstadoBotaoSolicitarReposicao(
     item.solicitacaoReposicaoAberta || item.nivelAlertaAberto
   );
   const zerado = saldo === 0;
-  const nivelSolicitacao: NivelAlertaDb = zerado ? 'critico' : 'atencao';
+  const ehCriticoOuZerado = zerado || saldo <= minimo;
+  const nivelSolicitacao: NivelAlertaDb = ehCriticoOuZerado
+    ? 'critico'
+    : 'atencao';
 
-  if (zerado || saldo <= minimo) {
+  if (ehCriticoOuZerado) {
     return {
       faixaEstoque: 'critico',
       visivel: true,
@@ -468,6 +478,49 @@ export function obterEstadoBotaoSolicitarReposicao(
     nivelSolicitacao,
     rotulo: 'Solicitar reposição',
   };
+}
+
+/**
+ * Gera mensagem clara de confirmação ao clicar em "Solicitar reposição" em qualquer estado
+ * (Zerado, Crítico ou Atenção), respeitando se é reposição interna (produção própria)
+ * ou pedido de compra / fornecedor terceirizado.
+ */
+export function descreverConfirmacaoSolicitacaoReposicao(
+  item: Pick<
+    ProdutoSkina,
+    | 'nome'
+    | 'categoria'
+    | 'origem'
+    | 'unidade'
+    | 'quantidadeAtual'
+    | 'estoqueMinimo'
+    | 'estoqueIdeal'
+    | 'loteReposicaoPadrao'
+  >,
+  nivel?: NivelAlertaDb | null
+): string {
+  const origemEfetiva = item.origem ?? obterOrigemPadraoPorSetor(item.categoria);
+  const sugestao = descreverSugestaoAlertaReposicao(item);
+  const saldo = Math.max(0, Math.round(item.quantidadeAtual));
+  const rotuloEstado =
+    saldo === 0
+      ? 'Zerado'
+      : saldo <= item.estoqueMinimo || nivel === 'critico'
+      ? 'Crítico'
+      : 'Atenção';
+
+  const rotuloFluxo =
+    origemEfetiva === 'producao_propria'
+      ? 'reposição interna (Produção Própria)'
+      : origemEfetiva === 'terceirizado'
+      ? 'pedido ao fornecedor (Terceirizado)'
+      : 'pedido de compra (Revenda)';
+
+  const acaoQtd = sugestao.pedidoManualSemFaltante
+    ? `+${sugestao.quantidadeParaConfirmar} ${item.unidade}`
+    : `+${sugestao.quantidadeFaltante} ${item.unidade}`;
+
+  return `Reposição solicitada (${rotuloEstado}): ${item.nome} · ${rotuloFluxo} · ${acaoQtd} na fila Pedir para Repor.`;
 }
 
 export interface ValidacaoParametrosEstoque {
@@ -750,8 +803,8 @@ export function obterOrigemPadraoPorSetor(
 }
 
 /**
- * Regra explícita de domínio: Bandeja (bdj) e Cap. bandeja são exclusivos
- * para produtos do setor de Pães / Padaria ('forno' | 'panificacao') com
+ * Regra explícita de domínio: Bandeja (bdj), Cap. bandeja e conversão em quilograma (kg)
+ * são exclusivos para produtos do setor de Pães / Padaria ('forno' | 'panificacao') com
  * origem em Produção Própria ('producao_propria').
  */
 export function permiteBandejaProducaoPaes(
@@ -765,15 +818,27 @@ export function permiteBandejaProducaoPaes(
 }
 
 /**
+ * Alias semântico explícito: somente o setor de Pães permite conversão e exibição em kg.
+ */
+export function permiteConversaoKgPaes(
+  setor?: SetorProdutoVitrine | null,
+  origem?: OrigemProdutoDb | null
+): boolean {
+  return permiteBandejaProducaoPaes(setor, origem);
+}
+
+/**
  * Retorna as opções de unidade liberadas para o produto conforme setor e origem:
- * - Produção de pães: ['un', 'bdj']
- * - Demais setores/origens: ['un']
+ * - Setor de Pães (produção própria): ['un', 'bdj', 'kg']
+ * - Demais setores (Salgados, Lanches, Bolos/Doces, Frios, Bebidas, Outros): ['un']
  */
 export function obterUnidadesPermitidasProduto(
   setor?: SetorProdutoVitrine | null,
   origem?: OrigemProdutoDb | null
 ): readonly UnidadeVitrine[] {
-  return permiteBandejaProducaoPaes(setor, origem) ? ['un', 'bdj'] : ['un'];
+  return permiteBandejaProducaoPaes(setor, origem)
+    ? ['un', 'bdj', 'kg']
+    : ['un'];
 }
 
 export interface ConfiguracaoBandejaNormalizada {
@@ -815,9 +880,16 @@ export function normalizarConfiguracaoBandejaProduto(params: {
 
   const querBandeja =
     params.unidade === 'bdj' || params.unidade === 'bandeja';
-  const unidade: UnidadeVitrine = querBandeja ? 'bdj' : 'un';
+  const querKg = params.unidade === 'kg';
+  const unidade: UnidadeVitrine = querBandeja
+    ? 'bdj'
+    : querKg
+    ? 'kg'
+    : 'un';
   const unidadeControleDb: UnidadeControleDb = querBandeja
     ? 'bandeja'
+    : querKg
+    ? 'kg'
     : 'unidade';
 
   const bruto = params.capacidadeBandeja;
@@ -1311,6 +1383,102 @@ export function resolverInputReposicaoCard(params: {
   return params.inputAtual;
 }
 
+export interface ConfiguracaoPesoPaesNormalizada {
+  valido: boolean;
+  erro?: string;
+  permiteKg: boolean;
+  pesoReferenciaKg: number | null;
+  basePesoReferencia: BasePesoReferenciaPaes | null;
+}
+
+/**
+ * Formata um peso em quilogramas com 2 casas decimais no padrão pt-BR (ex.: "3,00 kg", "0,05 kg").
+ */
+export function formatarPesoKgBr(
+  valorKg: number,
+  incluirUnidade: boolean = true
+): string {
+  const seguro = Number.isFinite(valorKg) ? Math.max(0, valorKg) : 0;
+  const numeroFmt = new Intl.NumberFormat('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(seguro);
+  return incluirUnidade ? `${numeroFmt} kg` : numeroFmt;
+}
+
+/**
+ * Normaliza e valida o peso de referência em kg (por unidade ou por bandeja)
+ * exclusivamente para itens do setor de Pães ('forno' | 'panificacao' + 'producao_propria').
+ * Nos demais setores, limpa sempre para null.
+ */
+export function normalizarPesoReferenciaPaes(params: {
+  setor: SetorProdutoVitrine;
+  origem: OrigemProdutoDb;
+  pesoReferenciaKg?: number | string | null;
+  basePesoReferencia?: BasePesoReferenciaPaes | null;
+}): ConfiguracaoPesoPaesNormalizada {
+  const permiteKg = permiteBandejaProducaoPaes(params.setor, params.origem);
+  if (!permiteKg) {
+    return {
+      valido: true,
+      permiteKg: false,
+      pesoReferenciaKg: null,
+      basePesoReferencia: null,
+    };
+  }
+
+  const baseEfetiva: BasePesoReferenciaPaes =
+    params.basePesoReferencia === 'bdj' ? 'bdj' : 'un';
+  const bruto = params.pesoReferenciaKg;
+
+  if (
+    bruto === null ||
+    bruto === undefined ||
+    (typeof bruto === 'string' && bruto.trim() === '')
+  ) {
+    return {
+      valido: true,
+      permiteKg: true,
+      pesoReferenciaKg: null,
+      basePesoReferencia: null,
+    };
+  }
+
+  let numero: number;
+  if (typeof bruto === 'string') {
+    const limpo = bruto.trim().replace(',', '.');
+    if (!/^\d+(?:\.\d{1,4})?$/.test(limpo)) {
+      return {
+        valido: false,
+        erro: MENSAGEM_PESO_REFERENCIA_INVALIDO,
+        permiteKg: true,
+        pesoReferenciaKg: null,
+        basePesoReferencia: null,
+      };
+    }
+    numero = Number.parseFloat(limpo);
+  } else {
+    numero = Number(bruto);
+  }
+
+  if (!Number.isFinite(numero) || numero <= 0 || numero > 50) {
+    return {
+      valido: false,
+      erro: MENSAGEM_PESO_REFERENCIA_INVALIDO,
+      permiteKg: true,
+      pesoReferenciaKg: null,
+      basePesoReferencia: null,
+    };
+  }
+
+  return {
+    valido: true,
+    permiteKg: true,
+    pesoReferenciaKg: Number(numero.toFixed(4)),
+    basePesoReferencia: baseEfetiva,
+  };
+}
+
 export interface EstadoFormularioModalProduto {
   nome: string;
   categoria: CategoriaProdutoVitrine;
@@ -1321,6 +1489,8 @@ export interface EstadoFormularioModalProduto {
   estoqueMinimo: string;
   estoqueIdeal: string;
   capacidadeBandeja: string;
+  pesoReferenciaKg: string;
+  basePesoReferencia: BasePesoReferenciaPaes;
 }
 
 /**
@@ -1353,6 +1523,8 @@ export function inicializarFormularioModalProduto(
       estoqueMinimo: '4',
       estoqueIdeal: '15',
       capacidadeBandeja: '',
+      pesoReferenciaKg: formatarPesoKgBr(PADRAO_LOJA_PESO_UNIDADE_PAES_KG, false),
+      basePesoReferencia: 'un',
     };
   }
 
@@ -1363,6 +1535,9 @@ export function inicializarFormularioModalProduto(
       : produtoEdicao.origem ?? obterOrigemPadraoPorSetor(categoria);
   const aceitaBandeja = permiteBandejaProducaoPaes(categoria, origemProduto);
   const capSalva = produtoEdicao.equivalencia.capacidadeBandeja;
+  const pesoSalvo = produtoEdicao.equivalencia.pesoReferenciaKg;
+  const basePesoSalva: BasePesoReferenciaPaes =
+    produtoEdicao.equivalencia.basePesoReferencia === 'bdj' ? 'bdj' : 'un';
 
   return {
     nome: produtoEdicao.nome,
@@ -1377,6 +1552,11 @@ export function inicializarFormularioModalProduto(
       aceitaBandeja && capSalva !== null && capSalva >= 1
         ? String(capSalva)
         : '',
+    pesoReferenciaKg:
+      aceitaBandeja && pesoSalvo !== null && pesoSalvo !== undefined && pesoSalvo > 0
+        ? formatarPesoKgBr(pesoSalvo, false)
+        : '',
+    basePesoReferencia: aceitaBandeja ? basePesoSalva : 'un',
   };
 }
 
@@ -1645,37 +1825,67 @@ export function reconciliarItemInventario(
 }
 
 // ============================================================================
-// 3. AGRUPAMENTO DE CONFERÊNCIAS SALVAS EM LOTE (JANELA DE ATÉ 5 SEGUNDOS)
+// 3. AGRUPAMENTO DE CONFERÊNCIAS E TURNOS ("MANHÃ" E "TARDE" COM HORÁRIO EXATO)
 // ============================================================================
 
-export type TurnoConferenciaVitrine = 'abertura' | 'troca_turno' | 'fechamento';
+export type TurnoConferenciaVitrine = TurnoConferencia;
+
+export type TurnoConferenciaEntrada =
+  | TurnoConferenciaVitrine
+  | 'abertura'
+  | 'troca_turno'
+  | 'fechamento';
 
 export const ORDEM_TURNOS_CONFERENCIA: readonly TurnoConferenciaVitrine[] = [
-  'abertura',
-  'troca_turno',
-  'fechamento',
+  'manha',
+  'tarde',
 ] as const;
 
 export const ROTULO_TURNO_CONFERENCIA: Record<TurnoConferenciaVitrine, string> =
   {
-    abertura: 'Abertura',
-    troca_turno: 'Troca de Turno',
-    fechamento: 'Fechamento',
+    manha: 'Manhã',
+    tarde: 'Tarde',
   };
 
 /**
+ * Pré-seleciona o turno padrão pelo horário local atual:
+ * - Antes das 12:00 -> 'manha' (Manhã)
+ * - A partir das 12:00 -> 'tarde' (Tarde)
+ */
+export function obterTurnoPadraoPorHorario(
+  referenciaAgora: Date = new Date()
+): TurnoConferenciaVitrine {
+  return referenciaAgora.getHours() < 12 ? 'manha' : 'tarde';
+}
+
+/**
+ * Converte valores atuais ou legados de turno para exclusivamente 'manha' ou 'tarde'.
+ */
+export function normalizarTurnoConferencia(
+  turno?: string | null
+): TurnoConferenciaVitrine | undefined {
+  if (turno === 'manha' || turno === 'abertura') return 'manha';
+  if (
+    turno === 'tarde' ||
+    turno === 'troca_turno' ||
+    turno === 'fechamento'
+  ) {
+    return 'tarde';
+  }
+  return undefined;
+}
+
+/**
  * Marcadores determinísticos em milissegundos no TIMESTAMPTZ de public.conferencias_vitrine
- * para preservar o fluxo de turno escolhido (Abertura, Troca de Turno, Fechamento) e distinguir
- * ajustes unitários rápidos feitos nos cards da Vitrine (404ms) entre diferentes contas,
- * recarregamentos e dispositivos sem alterar as 6 tabelas do Supabase.
+ * para preservar o turno escolhido (Manhã = 101ms, Tarde = 202ms; legado 303ms mapeia para Tarde)
+ * e distinguir ajustes unitários rápidos feitos nos cards da Vitrine (404ms) sem alterar as 6 tabelas.
  */
 export const MARCADOR_MS_TURNO_CONFERENCIA: Record<
   TurnoConferenciaVitrine,
   number
 > = {
-  abertura: 101,
-  troca_turno: 202,
-  fechamento: 303,
+  manha: 101,
+  tarde: 202,
 };
 
 export const MARCADOR_MS_AJUSTE_AVULSO_VITRINE = 404;
@@ -1688,7 +1898,8 @@ export function aplicarMarcadorTurnoEmTimestamp(
   if (Number.isNaN(dt.getTime())) {
     return isoTimestamp;
   }
-  dt.setUTCMilliseconds(MARCADOR_MS_TURNO_CONFERENCIA[turno]);
+  const turnoNormalizado = normalizarTurnoConferencia(turno) ?? 'tarde';
+  dt.setUTCMilliseconds(MARCADOR_MS_TURNO_CONFERENCIA[turnoNormalizado]);
   return dt.toISOString();
 }
 
@@ -1719,9 +1930,8 @@ export function extrairTurnoDeTimestampConferencia(
     return undefined;
   }
   const ms = dt.getUTCMilliseconds();
-  if (ms === MARCADOR_MS_TURNO_CONFERENCIA.abertura) return 'abertura';
-  if (ms === MARCADOR_MS_TURNO_CONFERENCIA.troca_turno) return 'troca_turno';
-  if (ms === MARCADOR_MS_TURNO_CONFERENCIA.fechamento) return 'fechamento';
+  if (ms === MARCADOR_MS_TURNO_CONFERENCIA.manha) return 'manha';
+  if (ms === MARCADOR_MS_TURNO_CONFERENCIA.tarde || ms === 303) return 'tarde';
   return undefined;
 }
 
@@ -1730,6 +1940,7 @@ export interface ReferenciaTurnoConferencia
     RegistroInventarioDiario,
     | 'dataReferencia'
     | 'turno'
+    | 'horarioConclusao'
     | 'registradoEm'
     | 'descricao'
     | 'setoresSelecionados'
@@ -1796,8 +2007,10 @@ export interface RegistroConferenciaExibicao {
   criadoEm: string;
   horario: string;
   turno?: TurnoConferenciaVitrine;
+  descricao?: string;
   responsavelNome: string;
   responsavelRotulo: string;
+  responsavelPapelRotulo: string;
   tomPerfil: TomSeloPerfilConferencia;
   totalItens: number;
   itens: ItemConferenciaComVariacao[];
@@ -2012,6 +2225,17 @@ export function classificarTomPerfilConferencia(
   return 'gestao';
 }
 
+export function obterRotuloPapelConferencia(
+  tomPerfil: TomSeloPerfilConferencia,
+  responsavelPapel?: PapelUsuario
+): string {
+  if (responsavelPapel === 'producao') return 'Produção';
+  if (responsavelPapel === 'balcao' || tomPerfil === 'balcao') {
+    return 'Equipe Balcão';
+  }
+  return 'Empresária / Gestão';
+}
+
 export function obterDataIsoConferencia(
   conf: Pick<HistoricoConferenciaVitrine, 'criadoEm' | 'dataReferencia'>
 ): string {
@@ -2181,6 +2405,10 @@ export function agruparHistoricoConferenciasPorDia(
 
     const ehAvulso =
       Boolean(conf.ajusteAvulso) || ehTimestampAjusteAvulsoVitrine(conf.criadoEm);
+    const tomPerfil = classificarTomPerfilConferencia(
+      conf.responsavelNome,
+      conf.responsavelPapel
+    );
 
     enriquecidosPorId.set(conf.id, {
       id: conf.id,
@@ -2188,12 +2416,14 @@ export function agruparHistoricoConferenciasPorDia(
       criadoEm: conf.criadoEm,
       horario: formatarHoraBr(conf.criadoEm),
       ...(ehAvulso ? {} : { turno: classificarTurnoConferencia(conf) }),
+      ...(conf.descricao ? { descricao: conf.descricao } : {}),
       responsavelNome: conf.responsavelNome,
       responsavelRotulo: formatarRotuloPerfilConferencia(conf.responsavelNome),
-      tomPerfil: classificarTomPerfilConferencia(
-        conf.responsavelNome,
+      responsavelPapelRotulo: obterRotuloPapelConferencia(
+        tomPerfil,
         conf.responsavelPapel
       ),
+      tomPerfil,
       totalItens: itensComVariacao.length,
       itens: itensComVariacao,
     });
@@ -2282,21 +2512,20 @@ export function formatarRotuloDiaConsolidadoBr(
 }
 
 /**
- * Determina o fluxo operacional do turno da contagem:
- * 1) prioriza o turno explícito do lote;
+ * Determina o fluxo operacional do turno da contagem (exclusivamente 'manha' ou 'tarde'):
+ * 1) prioriza o turno explícito do lote (normalizando eventuais valores legados);
  * 2) decodifica o marcador de turno persistido em criadoEm (TIMESTAMPTZ);
- * 3) infere pela hora local de criadoEm para registros legados sem marcador
- *    (Abertura: < 12h | Troca de Turno: 12h–17:59 | Fechamento: >= 18h).
+ * 3) infere pela hora local de criadoEm para registros sem marcador
+ *    (Manhã: < 12h | Tarde: >= 12h).
  */
 export function classificarTurnoConferencia(
-  conf: Pick<HistoricoConferenciaVitrine, 'criadoEm' | 'turno'>
+  conf: Pick<HistoricoConferenciaVitrine, 'criadoEm'> & {
+    turno?: TurnoConferenciaEntrada;
+  }
 ): TurnoConferenciaVitrine {
-  if (
-    conf.turno === 'abertura' ||
-    conf.turno === 'troca_turno' ||
-    conf.turno === 'fechamento'
-  ) {
-    return conf.turno;
+  const turnoExplicito = normalizarTurnoConferencia(conf.turno);
+  if (turnoExplicito) {
+    return turnoExplicito;
   }
 
   const turnoTimestamp = extrairTurnoDeTimestampConferencia(conf.criadoEm);
@@ -2306,23 +2535,24 @@ export function classificarTurnoConferencia(
 
   const dt = new Date(conf.criadoEm);
   if (Number.isNaN(dt.getTime())) {
-    return 'troca_turno';
+    return 'tarde';
   }
 
-  const hora = dt.getHours();
-  if (hora < 12) return 'abertura';
-  if (hora < 18) return 'troca_turno';
-  return 'fechamento';
+  return dt.getHours() < 12 ? 'manha' : 'tarde';
 }
 
 /**
  * Vincula o turno conhecido (marcador no timestamp, IDs salvos no dispositivo ou inventários
- * da sessão) aos lotes de conferência sincronizados do Supabase, preservando o turno mesmo
- * após alternar entre perfis (gestao/balcao).
+ * da sessão) e metadados locais (descrição) aos lotes de conferência sincronizados do Supabase,
+ * preservando o turno ('manha' | 'tarde') mesmo após alternar entre perfis (gestao/balcao).
  */
 export function vincularTurnosConhecidosConferencias(
   conferencias: ReadonlyArray<HistoricoConferenciaVitrine>,
-  inventariosRecentes: ReadonlyArray<ReferenciaTurnoConferencia> = []
+  inventariosRecentes: ReadonlyArray<
+    Omit<ReferenciaTurnoConferencia, 'turno'> & {
+      turno: TurnoConferenciaEntrada;
+    }
+  > = []
 ): HistoricoConferenciaVitrine[] {
   if (conferencias.length === 0) {
     return [];
@@ -2336,9 +2566,33 @@ export function vincularTurnosConhecidosConferencias(
       return { ...conf, ajusteAvulso: true, turno: undefined };
     }
 
-    if (conf.turno) return conf;
-
+    const turnoAtualNormalizado = normalizarTurnoConferencia(conf.turno);
     const turnoTimestamp = extrairTurnoDeTimestampConferencia(conf.criadoEm);
+
+    // 1) Correspondência exata por ID da conferência no lote (recupera também descrição opcional)
+    for (const inv of inventariosRecentes) {
+      if (
+        (inv.id && inv.id === conf.id) ||
+        (inv.conferenciaIds && inv.conferenciaIds.includes(conf.id))
+      ) {
+        const turnoInv =
+          turnoAtualNormalizado ??
+          turnoTimestamp ??
+          normalizarTurnoConferencia(inv.turno);
+        return {
+          ...conf,
+          ...(turnoInv ? { turno: turnoInv } : {}),
+          ...(!conf.descricao && inv.descricao
+            ? { descricao: inv.descricao }
+            : {}),
+        };
+      }
+    }
+
+    if (turnoAtualNormalizado) {
+      return { ...conf, turno: turnoAtualNormalizado };
+    }
+
     if (turnoTimestamp) {
       return { ...conf, turno: turnoTimestamp };
     }
@@ -2347,22 +2601,13 @@ export function vincularTurnosConhecidosConferencias(
       return conf;
     }
 
-    // 1) Correspondência exata por ID da conferência no lote
-    for (const inv of inventariosRecentes) {
-      if (
-        (inv.id && inv.id === conf.id) ||
-        (inv.conferenciaIds && inv.conferenciaIds.includes(conf.id))
-      ) {
-        return { ...conf, turno: inv.turno };
-      }
-    }
-
     // 2) Correspondência por proximidade temporal na mesma data de referência
     const dataConf = obterDataIsoConferencia(conf);
     const tsConf = new Date(conf.criadoEm).getTime();
     if (!Number.isFinite(tsConf)) return conf;
 
     let melhorTurno: TurnoConferenciaVitrine | undefined;
+    let melhorDescricao: string | undefined;
     let menorDiff = Number.POSITIVE_INFINITY;
 
     for (const inv of inventariosRecentes) {
@@ -2375,11 +2620,20 @@ export function vincularTurnosConhecidosConferencias(
       const diff = Math.abs(tsConf - tsInv);
       if (diff <= JANELA_AGRUPAMENTO_LOTE_MS && diff < menorDiff) {
         menorDiff = diff;
-        melhorTurno = inv.turno;
+        melhorTurno = normalizarTurnoConferencia(inv.turno);
+        melhorDescricao = inv.descricao;
       }
     }
 
-    return melhorTurno ? { ...conf, turno: melhorTurno } : conf;
+    return melhorTurno
+      ? {
+          ...conf,
+          turno: melhorTurno,
+          ...(!conf.descricao && melhorDescricao
+            ? { descricao: melhorDescricao }
+            : {}),
+        }
+      : conf;
   });
 }
 
@@ -2495,18 +2749,16 @@ export function consolidarHistoricoPorDiaETurnos(
       TurnoConferenciaVitrine,
       Map<string, AcumuladorProdutoTurno>
     > = {
-      abertura: new Map(),
-      troca_turno: new Map(),
-      fechamento: new Map(),
+      manha: new Map(),
+      tarde: new Map(),
     };
     const registrosVisiveisDiaAsc: RegistroConferenciaExibicao[] = [];
     const registrosVisiveisPorTurnoAsc: Record<
       TurnoConferenciaVitrine,
       RegistroConferenciaExibicao[]
     > = {
-      abertura: [],
-      troca_turno: [],
-      fechamento: [],
+      manha: [],
+      tarde: [],
     };
 
     for (const { conf } of entradasDiaAsc) {
@@ -2590,20 +2842,26 @@ export function consolidarHistoricoPorDiaETurnos(
       );
 
       if (visivelNoFiltro) {
+        const tomPerfil = classificarTomPerfilConferencia(
+          conf.responsavelNome,
+          conf.responsavelPapel
+        );
         const regExibicao: RegistroConferenciaExibicao = {
           id: conf.id,
           usuarioId: conf.usuarioId,
           criadoEm: conf.criadoEm,
           horario: formatarHoraBr(conf.criadoEm),
           ...(turnoEfetivo ? { turno: turnoEfetivo } : {}),
+          ...(conf.descricao ? { descricao: conf.descricao } : {}),
           responsavelNome: conf.responsavelNome,
           responsavelRotulo: formatarRotuloPerfilConferencia(
             conf.responsavelNome
           ),
-          tomPerfil: classificarTomPerfilConferencia(
-            conf.responsavelNome,
+          responsavelPapelRotulo: obterRotuloPapelConferencia(
+            tomPerfil,
             conf.responsavelPapel
           ),
+          tomPerfil,
           totalItens: itensComVariacao.length,
           itens: itensComVariacao,
         };
@@ -3085,8 +3343,112 @@ export function resumirAjustesAutomaticosLote(
   };
 }
 
+export interface EquivalenciaCalculadaPaes {
+  bandejas: number | null;
+  unidades: number | null;
+  pesoKg: number | null;
+  textoFormatado: string;
+}
+
 /**
- * Formata a equivalência de bandejas para pães de produção própria quando capacidadeBandeja estiver configurada.
+ * Calcula a equivalência completa de Pães (bandejas, unidades e quilogramas em pt-BR com 2 casas decimais)
+ * exclusivamente para o setor de Pães ('forno' + 'producao_propria').
+ * Para qualquer outro setor (Salgados, Lanches, Bolos/Doces, Frios, Bebidas, Outros), retorna sempre null.
+ */
+export function calcularEquivalenciaCompletaPaes(
+  produto: Pick<
+    ProdutoSkina,
+    'categoria' | 'origem' | 'unidade' | 'quantidadeAtual' | 'equivalencia'
+  >
+): EquivalenciaCalculadaPaes | null {
+  const origemEfetiva =
+    produto.origem ?? obterOrigemPadraoPorSetor(produto.categoria);
+  if (!permiteBandejaProducaoPaes(produto.categoria, origemEfetiva)) {
+    return null;
+  }
+
+  const qtd = Math.max(0, Math.round(produto.quantidadeAtual));
+  const capRaw = produto.equivalencia.capacidadeBandeja;
+  const cap = capRaw !== null && capRaw !== undefined && capRaw >= 1 ? capRaw : null;
+  const pesoRefRaw = produto.equivalencia.pesoReferenciaKg;
+  const pesoRef =
+    pesoRefRaw !== null && pesoRefRaw !== undefined && pesoRefRaw > 0
+      ? pesoRefRaw
+      : null;
+  const basePeso: BasePesoReferenciaPaes =
+    produto.equivalencia.basePesoReferencia === 'bdj' ? 'bdj' : 'un';
+
+  let bandejas: number | null = null;
+  let unidades: number | null = null;
+  let pesoKg: number | null = null;
+
+  if (produto.unidade === 'bdj') {
+    bandejas = qtd;
+    unidades = cap !== null ? qtd * cap : null;
+    if (pesoRef !== null) {
+      if (basePeso === 'bdj') {
+        pesoKg = qtd * pesoRef;
+      } else if (unidades !== null) {
+        pesoKg = unidades * pesoRef;
+      }
+    }
+  } else if (produto.unidade === 'kg') {
+    pesoKg = qtd;
+    if (pesoRef !== null) {
+      if (basePeso === 'un') {
+        unidades = Math.round(qtd / pesoRef);
+        bandejas = cap !== null ? Number((unidades / cap).toFixed(1)) : null;
+      } else {
+        bandejas = Number((qtd / pesoRef).toFixed(1));
+        unidades = cap !== null ? Math.round((qtd / pesoRef) * cap) : null;
+      }
+    }
+  } else {
+    unidades = qtd;
+    bandejas = cap !== null ? Number((qtd / cap).toFixed(1)) : null;
+    if (pesoRef !== null) {
+      if (basePeso === 'un') {
+        pesoKg = qtd * pesoRef;
+      } else if (cap !== null) {
+        pesoKg = (qtd / cap) * pesoRef;
+      }
+    }
+  }
+
+  if (cap === null && pesoRef === null) {
+    return null;
+  }
+
+  const partes: string[] = [];
+  if (bandejas !== null) {
+    const bandejasFmt = Number.isInteger(bandejas)
+      ? String(bandejas)
+      : String(bandejas).replace('.', ',');
+    partes.push(`${bandejasFmt} bdj`);
+  }
+  if (unidades !== null) {
+    partes.push(`${unidades} un`);
+  }
+  if (pesoKg !== null) {
+    partes.push(formatarPesoKgBr(pesoKg));
+  }
+
+  if (partes.length === 0) {
+    return null;
+  }
+
+  return {
+    bandejas,
+    unidades,
+    pesoKg,
+    textoFormatado: partes.join(' · '),
+  };
+}
+
+/**
+ * Formata a equivalência operacional em bandejas, unidades e quilogramas (pt-BR com 2 casas decimais,
+ * ex.: "6 bdj · 60 un · 3,00 kg") exclusivamente para produtos do setor de Pães.
+ * Nos demais setores retorna sempre null.
  */
 export function formatarEquivalenciaBandejaPaes(
   produto: Pick<
@@ -3094,23 +3456,7 @@ export function formatarEquivalenciaBandejaPaes(
     'categoria' | 'origem' | 'unidade' | 'quantidadeAtual' | 'equivalencia'
   >
 ): string | null {
-  if (!permiteBandejaProducaoPaes(produto.categoria, produto.origem)) {
-    return null;
-  }
-  const cap = produto.equivalencia.capacidadeBandeja;
-  if (cap === null || cap === undefined || cap < 1) {
-    return null;
-  }
-  const qtd = Math.max(0, Math.round(produto.quantidadeAtual));
-  if (produto.unidade === 'bdj') {
-    const totalUnidades = qtd * cap;
-    return `${totalUnidades} un (${cap} un/bdj)`;
-  }
-  const bandejas = Number((qtd / cap).toFixed(1));
-  const bandejasFmt = Number.isInteger(bandejas)
-    ? String(bandejas)
-    : String(bandejas).replace('.', ',');
-  return `~${bandejasFmt} bdj (${cap} un/bdj)`;
+  return calcularEquivalenciaCompletaPaes(produto)?.textoFormatado ?? null;
 }
 
 export interface ParametrosSugestaoEstoqueMinimo {
@@ -3768,9 +4114,8 @@ export function calcularResumoPicosFabricacao(params: {
       params.conferencias
     );
     const giroPorTurno: Record<TurnoConferenciaVitrine, number> = {
-      abertura: 0,
-      troca_turno: 0,
-      fechamento: 0,
+      manha: 0,
+      tarde: 0,
     };
     for (const dia of dias) {
       for (const t of dia.turnos) {
@@ -3805,5 +4150,39 @@ export function calcularResumoPicosFabricacao(params: {
     itensAbaixoMeta,
     faltantePaesUnidades,
     bandejasPaesSugeridas,
+  };
+}
+
+// ============================================================================
+// 6. ACESSIBILIDADE VISUAL (FONTE GRANDE + ALTO CONTRASTE EXCLUSIVOS NA GESTÃO)
+// ============================================================================
+
+export interface EstadoAcessibilidadeVisualGestao {
+  ehPerfilGestao: boolean;
+  exibirBotaoAlternancia: boolean;
+  fonteGrandeAtiva: boolean;
+  rotuloBotao: 'Fonte Grande: Ligada' | 'Fonte Grande: Desligada';
+}
+
+/**
+ * Determina se a tipografia ampliada e o alto contraste devem ser aplicados:
+ * - Exclusivamente quando o perfil logado é 'gestao' (Empresária / Gestão);
+ * - Começa ligada por padrão (preferenciaSalva = true) e pode ser alternada na Gestão;
+ * - Na Equipe Balcão ('balcao') e demais perfis permanece sempre desligada (escala padrão).
+ */
+export function obterEstadoAcessibilidadeVisual(
+  papel?: PapelUsuario | null,
+  preferenciaFonteGrande: boolean = true
+): EstadoAcessibilidadeVisualGestao {
+  const ehPerfilGestao = papel === 'gestao';
+  const fonteGrandeAtiva = ehPerfilGestao && Boolean(preferenciaFonteGrande);
+
+  return {
+    ehPerfilGestao,
+    exibirBotaoAlternancia: ehPerfilGestao,
+    fonteGrandeAtiva,
+    rotuloBotao: preferenciaFonteGrande
+      ? 'Fonte Grande: Ligada'
+      : 'Fonte Grande: Desligada',
   };
 }

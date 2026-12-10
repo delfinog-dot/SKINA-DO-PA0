@@ -85,8 +85,12 @@ export interface BroadcastVitrinePayload {
   abertoPor?: string;
   nivel?: NivelAlertaDb;
   turno?: TurnoConferenciaVitrine;
+  horarioConclusao?: string;
+  descricao?: string;
   dataReferencia?: string;
   registradoEm?: string;
+  pesoReferenciaKg?: number | null;
+  basePesoReferencia?: 'un' | 'bdj' | null;
 }
 
 export interface CadastrarProdutoVitrineParams {
@@ -976,30 +980,35 @@ export async function solicitarReposicaoNoBanco({
     .maybeSingle();
 
   if (errBusca) {
-    throw new Error(
-      `Falha ao verificar alerta de reposição: ${errBusca.message}`
+    throw criarErroOperacionalSupabase(
+      errBusca,
+      'Falha ao verificar alerta de reposição'
     );
   }
 
   if (existente) {
-    if (existente.nivel === 'atencao' && nivel === 'critico') {
-      const { data: atualizado, error: errUpd } = await client
-        .from('alertas_reposicao')
-        .update({ nivel: 'critico' })
-        .eq('id', existente.id)
-        .select('*')
-        .single();
+    const nivelAlvo: NivelAlertaDb =
+      existente.nivel === 'critico' || nivel === 'critico'
+        ? 'critico'
+        : 'atencao';
+    const nivelElevado =
+      existente.nivel === 'atencao' && nivelAlvo === 'critico';
 
-      if (errUpd || !atualizado) {
-        throw new Error(
-          `Falha ao elevar alerta para compra urgente: ${errUpd?.message ?? 'erro desconhecido'}`
-        );
-      }
+    const { data: atualizado, error: errUpd } = await client
+      .from('alertas_reposicao')
+      .update({ nivel: nivelAlvo })
+      .eq('id', existente.id)
+      .select('*')
+      .single();
 
-      return { alerta: atualizado, jaExistia: false, nivelElevado: true };
+    if (errUpd || !atualizado) {
+      throw criarErroOperacionalSupabase(
+        errUpd,
+        'Falha ao atualizar solicitação de reposição no banco'
+      );
     }
 
-    return { alerta: existente, jaExistia: true, nivelElevado: false };
+    return { alerta: atualizado, jaExistia: true, nivelElevado };
   }
 
   const { data: criado, error: errInsert } = await client
@@ -1016,29 +1025,47 @@ export async function solicitarReposicaoNoBanco({
   if (errInsert) {
     // Caso outro terminal tenha acabado de abrir simultaneamente (índice parcial único)
     if (errInsert.code === '23505') {
-      const { data: concorrente } = await client
+      const { data: concorrente, error: errConc } = await client
         .from('alertas_reposicao')
         .select('*')
         .eq('produto_id', produtoId)
         .eq('status', 'aberto')
         .maybeSingle();
+      if (errConc) {
+        throw criarErroOperacionalSupabase(
+          errConc,
+          'Falha ao recuperar alerta aberto concorrente'
+        );
+      }
       if (concorrente) {
-        if (concorrente.nivel === 'atencao' && nivel === 'critico') {
-          const { data: promovido } = await client
-            .from('alertas_reposicao')
-            .update({ nivel: 'critico' })
-            .eq('id', concorrente.id)
-            .select('*')
-            .single();
-          if (promovido) {
-            return { alerta: promovido, jaExistia: false, nivelElevado: true };
-          }
+        const nivelConcAlvo: NivelAlertaDb =
+          concorrente.nivel === 'critico' || nivel === 'critico'
+            ? 'critico'
+            : 'atencao';
+        const nivelConcElevado =
+          concorrente.nivel === 'atencao' && nivelConcAlvo === 'critico';
+        const { data: promovido, error: errProm } = await client
+          .from('alertas_reposicao')
+          .update({ nivel: nivelConcAlvo })
+          .eq('id', concorrente.id)
+          .select('*')
+          .single();
+        if (errProm) {
+          throw criarErroOperacionalSupabase(
+            errProm,
+            'Falha ao sincronizar solicitação de reposição concorrente'
+          );
         }
-        return { alerta: concorrente, jaExistia: true, nivelElevado: false };
+        return {
+          alerta: promovido ?? { ...concorrente, nivel: nivelConcAlvo },
+          jaExistia: true,
+          nivelElevado: nivelConcElevado,
+        };
       }
     }
-    throw new Error(
-      `Falha ao sinalizar reposição no banco: ${errInsert.message}`
+    throw criarErroOperacionalSupabase(
+      errInsert,
+      'Falha ao sinalizar reposição no banco'
     );
   }
 

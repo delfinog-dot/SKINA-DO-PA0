@@ -18,7 +18,11 @@ export type CategoriaProdutoVitrine =
   | 'bebidas'
   | 'subprodutos';
 
-export type UnidadeVitrine = 'un' | 'bdj' | 'pct';
+export type UnidadeVitrine = 'un' | 'bdj' | 'pct' | 'kg';
+
+export type BasePesoReferenciaPaes = 'un' | 'bdj';
+
+export type TurnoConferencia = 'manha' | 'tarde';
 
 export type StatusVitrine = 'critico' | 'atencao' | 'abastecido';
 
@@ -45,6 +49,10 @@ export interface EquivalenciaProduto {
   unidadeVenda: UnidadeVitrine;
   /** Quantidade de unidades que cabem em 1 bandeja cheia (aplicável apenas à produção de pães) */
   capacidadeBandeja: number | null;
+  /** Peso de referência em kg (por unidade ou por bandeja — exclusivo do setor de Pães) */
+  pesoReferenciaKg?: number | null;
+  /** Base informada para o peso de referência nos Pães ('un' ou 'bdj') */
+  basePesoReferencia?: BasePesoReferenciaPaes | null;
   validadeDias?: number;
 }
 
@@ -118,7 +126,9 @@ export interface ItemReconciliacaoInventario {
 export interface RegistroInventarioDiario {
   id: string;
   dataReferencia: string;
-  turno: 'abertura' | 'troca_turno' | 'fechamento';
+  turno: TurnoConferencia;
+  /** Horário exato local da conclusão da contagem (HH:mm, ex.: 07:45, 15:20) */
+  horarioConclusao?: string;
   responsavel: string;
   descricao?: string;
   setoresSelecionados?: CategoriaProdutoVitrine[];

@@ -256,7 +256,7 @@ interface LinhaItemVitrineProps {
   onSolicitar: (
     produtoId: string,
     nivel?: 'atencao' | 'critico'
-  ) => Promise<unknown>;
+  ) => Promise<{ ok: boolean; erro?: string }>;
 }
 
 function LinhaItemVitrine({
@@ -265,6 +265,8 @@ function LinhaItemVitrine({
   onSolicitar,
 }: LinhaItemVitrineProps) {
   const [solicitandoLocal, setSolicitandoLocal] = useState<boolean>(false);
+  const [confirmadoRecente, setConfirmadoRecente] = useState<boolean>(false);
+  const [erroLocal, setErroLocal] = useState<string | null>(null);
   const botaoSolicitar = obterEstadoBotaoSolicitarReposicao(item);
   const indicadorTempo = obterIndicadorValidadeTempoProduto(item);
   const indicadorPico = obterIndicadorPicoFabricacaoProduto(item);
@@ -273,9 +275,30 @@ function LinhaItemVitrine({
 
   const handleSolicitar = async () => {
     if (bloqueado) return;
+    setErroLocal(null);
     setSolicitandoLocal(true);
     try {
-      await onSolicitar(item.id, botaoSolicitar.nivelSolicitacao);
+      const resultado = await onSolicitar(
+        item.id,
+        botaoSolicitar.nivelSolicitacao
+      );
+      if (resultado.ok) {
+        setConfirmadoRecente(true);
+        window.setTimeout(() => {
+          setConfirmadoRecente(false);
+        }, 4000);
+      } else {
+        setErroLocal(
+          resultado.erro ??
+            'Não foi possível solicitar a reposição. Tente novamente.'
+        );
+      }
+    } catch (err) {
+      setErroLocal(
+        err instanceof Error
+          ? err.message
+          : 'Falha ao enviar solicitação de reposição.'
+      );
     } finally {
       setSolicitandoLocal(false);
     }
@@ -338,6 +361,15 @@ function LinhaItemVitrine({
                 <span>OK</span>
               </span>
             )}
+            {botaoSolicitar.alertaAtivo && (
+              <span
+                data-testid={`vitrine-fila-ativa-${item.id}`}
+                className="inline-flex items-center gap-1 rounded-full border border-[#4E7A58]/35 bg-[#E7F2EA] px-2 py-0.5 text-[10px] font-bold text-[#2A4C32]"
+              >
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                <span>Em Pedir p/ Repor</span>
+              </span>
+            )}
           </div>
 
           <p className="mt-0.5 text-xs tabular-nums text-[#6E584C]">
@@ -383,6 +415,15 @@ function LinhaItemVitrine({
               </span>
             )}
           </div>
+          {erroLocal && (
+            <p
+              role="alert"
+              data-testid={`vitrine-solicitar-erro-${item.id}`}
+              className="mt-1.5 rounded-lg border border-[#B53A22]/40 bg-[#FCE8E4] px-2.5 py-1.5 text-[11px] font-semibold text-[#9A2F1B]"
+            >
+              {erroLocal}
+            </p>
+          )}
         </div>
       </div>
 
@@ -396,7 +437,9 @@ function LinhaItemVitrine({
             data-faixa-estoque={botaoSolicitar.faixaEstoque}
             data-prioridade={botaoSolicitar.variante}
             className={`flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-center text-xs leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial ${
-              botaoSolicitar.variante === 'alta_prioridade'
+              confirmadoRecente
+                ? 'border border-[#3B6244] bg-[#2A4C32] font-bold text-white shadow-sm'
+                : botaoSolicitar.variante === 'alta_prioridade'
                 ? 'animate-solicitar-critico-pulse motion-reduce:animate-none border border-[#7F2312] bg-[#9A2F1B] font-bold text-white shadow-md ring-2 ring-[#B53A22]/30 hover:bg-[#7F2312] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7F2312] focus-visible:ring-offset-2'
                 : botaoSolicitar.alertaAtivo
                 ? 'border border-[#B45309]/40 bg-[#F6E3BC]/85 font-semibold text-[#78350F] hover:bg-[#F0D7A4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B45309]/50 focus-visible:ring-offset-1'
@@ -407,6 +450,11 @@ function LinhaItemVitrine({
               <>
                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                 <span>Solicitando...</span>
+              </>
+            ) : confirmadoRecente ? (
+              <>
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="whitespace-nowrap">Solicitação enviada!</span>
               </>
             ) : (
               <>
@@ -503,10 +551,10 @@ export function VitrineDashboardView() {
         </div>
       </div>
 
-      {/* Resumo compacto em 3 indicadores */}
+      {/* Resumo compacto em 3 indicadores (responsivo de 360px a desktop sem truncar rótulos) */}
       <div className="grid w-full grid-cols-3 gap-2">
-        <div className="rounded-2xl border border-[#B53A22]/25 bg-[#FCE8E4] px-3 py-2.5 shadow-vitra">
-          <p className="truncate text-[11px] font-semibold text-[#9A2F1B]">
+        <div className="min-w-0 rounded-2xl border border-[#B53A22]/25 bg-[#FCE8E4] px-2.5 py-2.5 shadow-vitra sm:px-3">
+          <p className="break-words text-[11px] font-semibold leading-tight text-[#9A2F1B]">
             Crítico
           </p>
           <p
@@ -517,8 +565,8 @@ export function VitrineDashboardView() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#B45309]/25 bg-[#FBF0D9] px-3 py-2.5 shadow-vitra">
-          <p className="truncate text-[11px] font-semibold text-[#92400E]">
+        <div className="min-w-0 rounded-2xl border border-[#B45309]/25 bg-[#FBF0D9] px-2.5 py-2.5 shadow-vitra sm:px-3">
+          <p className="break-words text-[11px] font-semibold leading-tight text-[#92400E]">
             Atenção
           </p>
           <p
@@ -529,8 +577,8 @@ export function VitrineDashboardView() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#4E7A58]/25 bg-[#E7F2EA] px-3 py-2.5 shadow-vitra">
-          <p className="truncate text-[11px] font-semibold text-[#3B6244]">
+        <div className="min-w-0 rounded-2xl border border-[#4E7A58]/25 bg-[#E7F2EA] px-2.5 py-2.5 shadow-vitra sm:px-3">
+          <p className="break-words text-[11px] font-semibold leading-tight text-[#3B6244]">
             Abastecidos
           </p>
           <p

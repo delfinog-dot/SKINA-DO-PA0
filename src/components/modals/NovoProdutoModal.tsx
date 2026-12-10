@@ -14,6 +14,7 @@ import {
   type NovoProdutoManualParams,
 } from '../../context/BakeryContext.tsx';
 import type {
+  BasePesoReferenciaPaes,
   CategoriaProdutoVitrine,
   ItemVitrineView,
   ProdutoSkina,
@@ -32,11 +33,16 @@ import {
   MENSAGEM_CAPACIDADE_BANDEJA_INVALIDA,
   MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
   MENSAGEM_MINIMO_MENOR_QUE_META,
+  MENSAGEM_PESO_REFERENCIA_INVALIDO,
   PADRAO_LOJA_CAPACIDADE_BANDEJA_PAES,
+  PADRAO_LOJA_PESO_UNIDADE_PAES_KG,
   ROTULO_ORIGEM_PRODUTO,
   extrairCodigoLimpoDeLeitura,
+  formatarEquivalenciaBandejaPaes,
+  formatarPesoKgBr,
   inicializarFormularioModalProduto,
   normalizarConfiguracaoBandejaProduto,
+  normalizarPesoReferenciaPaes,
   obterOrigemPadraoPorSetor,
   obterUnidadesPermitidasProduto,
   permiteBandejaProducaoPaes,
@@ -106,6 +112,11 @@ export function NovoProdutoModal({
   const [capacidadeBandeja, setCapacidadeBandeja] = useState<string>(
     inicial.capacidadeBandeja
   );
+  const [pesoReferenciaKg, setPesoReferenciaKg] = useState<string>(
+    inicial.pesoReferenciaKg
+  );
+  const [basePesoReferencia, setBasePesoReferencia] =
+    useState<BasePesoReferenciaPaes>(inicial.basePesoReferencia);
   const [salvando, setSalvando] = useState<boolean>(false);
   const [erro, setErro] = useState<string | null>(null);
   const [scannerCodigoAberto, setScannerCodigoAberto] =
@@ -187,6 +198,8 @@ export function NovoProdutoModal({
       setEstoqueMinimo(form.estoqueMinimo);
       setEstoqueIdeal(form.estoqueIdeal);
       setCapacidadeBandeja(form.capacidadeBandeja);
+      setPesoReferenciaKg(form.pesoReferenciaKg);
+      setBasePesoReferencia(form.basePesoReferencia);
       setSalvando(false);
       setErro(null);
 
@@ -208,6 +221,8 @@ export function NovoProdutoModal({
     setEstoqueMinimo(padrao.estoqueMinimo);
     setEstoqueIdeal(padrao.estoqueIdeal);
     setCapacidadeBandeja(padrao.capacidadeBandeja);
+    setPesoReferenciaKg(padrao.pesoReferenciaKg);
+    setBasePesoReferencia(padrao.basePesoReferencia);
     setSalvando(false);
     setErro(null);
     onFechar();
@@ -222,6 +237,11 @@ export function NovoProdutoModal({
     if (!aceitaBandeja) {
       setUnidade('un');
       setCapacidadeBandeja('');
+      setPesoReferenciaKg('');
+      setBasePesoReferencia('un');
+    } else if (!pesoReferenciaKg.trim()) {
+      setPesoReferenciaKg(formatarPesoKgBr(PADRAO_LOJA_PESO_UNIDADE_PAES_KG, false));
+      setBasePesoReferencia('un');
     }
   };
 
@@ -266,6 +286,17 @@ export function NovoProdutoModal({
       return;
     }
 
+    const configPeso = normalizarPesoReferenciaPaes({
+      setor: categoria,
+      origem: origemSincronizada,
+      pesoReferenciaKg: permiteBandeja ? pesoReferenciaKg : null,
+      basePesoReferencia: permiteBandeja ? basePesoReferencia : null,
+    });
+    if (!configPeso.valido) {
+      setErro(configPeso.erro ?? MENSAGEM_PESO_REFERENCIA_INVALIDO);
+      return;
+    }
+
     setSalvando(true);
 
     try {
@@ -279,6 +310,8 @@ export function NovoProdutoModal({
         estoqueMinimo: minimoNum,
         estoqueIdeal: idealNum,
         capacidadeBandeja: configBandeja.capacidadeBandeja,
+        pesoReferenciaKg: configPeso.pesoReferenciaKg,
+        basePesoReferencia: configPeso.basePesoReferencia,
       };
 
       const res =
@@ -320,6 +353,38 @@ export function NovoProdutoModal({
 
   const minimoJaIgualSugestao =
     estoqueMinimo.trim() === String(sugestaoMinimo.minimoSugerido);
+
+  const previaEquivalenciaPaes = (() => {
+    if (!permiteBandeja) return null;
+    const valSaldo = validarQuantidadeContagemVitrine(saldoInicial);
+    const qtdPrevia =
+      valSaldo.valido && valSaldo.quantidade !== null ? valSaldo.quantidade : 0;
+    const cfgBandeja = normalizarConfiguracaoBandejaProduto({
+      setor: categoria,
+      origem: origemSincronizada,
+      unidade: unidadeEfetiva,
+      capacidadeBandeja,
+    });
+    const cfgPeso = normalizarPesoReferenciaPaes({
+      setor: categoria,
+      origem: origemSincronizada,
+      pesoReferenciaKg,
+      basePesoReferencia,
+    });
+    if (!cfgBandeja.valido || !cfgPeso.valido) return null;
+    return formatarEquivalenciaBandejaPaes({
+      categoria,
+      origem: origemSincronizada,
+      unidade: cfgBandeja.unidade,
+      quantidadeAtual: qtdPrevia,
+      equivalencia: {
+        unidadeVenda: cfgBandeja.unidade,
+        capacidadeBandeja: cfgBandeja.capacidadeBandeja,
+        pesoReferenciaKg: cfgPeso.pesoReferenciaKg,
+        basePesoReferencia: cfgPeso.basePesoReferencia,
+      },
+    });
+  })();
 
   return (
     <>
@@ -460,6 +525,9 @@ export function NovoProdutoModal({
                       )}
                       {unidadesPermitidas.includes('bdj') && (
                         <option value="bdj">Bandeja (bdj)</option>
+                      )}
+                      {unidadesPermitidas.includes('kg') && (
+                        <option value="kg">Quilograma (kg)</option>
                       )}
                     </select>
                     <ChevronDown
@@ -648,11 +716,11 @@ export function NovoProdutoModal({
               </div>
             </div>
 
-            {/* Controle de Pães por Bandeja (capacidade configurável + padrão da loja) */}
+            {/* Controle exclusivo do setor de Pães: Bandeja + Peso de referência em kg */}
             {permiteBandeja && (
               <div
                 data-testid="novo-produto-cap-bandeja-group"
-                className="min-w-0 space-y-2 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2]/55 p-3"
+                className="min-w-0 space-y-3 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2]/55 p-3"
               >
                 <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 sm:items-center sm:gap-3">
                   <div className="min-w-0">
@@ -663,7 +731,7 @@ export function NovoProdutoModal({
                       Capacidade da bandeja
                     </label>
                     <p className="mt-0.5 break-words text-[11px] text-[#6E584C]">
-                      Unidades por bandeja cheia (padrão da loja:{' '}
+                      Unidades por bandeja cheia (padrão:{' '}
                       {PADRAO_LOJA_CAPACIDADE_BANDEJA_PAES} un)
                     </p>
                   </div>
@@ -707,6 +775,126 @@ export function NovoProdutoModal({
                       </button>
                     )}
                   </div>
+                </div>
+
+                {/* Peso de referência para conversão em kg (exclusivo do setor de Pães) */}
+                <div
+                  data-testid="novo-produto-peso-paes-group"
+                  className="space-y-2 border-t border-[#DFD2C2]/80 pt-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="np-peso-kg"
+                      className="block text-xs font-semibold text-[#4A3228]"
+                    >
+                      Peso de referência em kg (exclusivo Pães)
+                    </label>
+                    <div
+                      role="group"
+                      aria-label="Base do peso de referência"
+                      className="inline-flex rounded-lg border border-[#DFD2C2] bg-[#FBF6EF] p-0.5"
+                    >
+                      <button
+                        type="button"
+                        disabled={salvando}
+                        aria-pressed={basePesoReferencia === 'un'}
+                        data-testid="novo-produto-base-peso-un-btn"
+                        onClick={() => setBasePesoReferencia('un')}
+                        className={`min-h-[34px] rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          basePesoReferencia === 'un'
+                            ? 'bg-[#4A3228] text-[#FAF4EC]'
+                            : 'text-[#6E584C] hover:text-[#2C1E18]'
+                        }`}
+                      >
+                        Por unidade
+                      </button>
+                      <button
+                        type="button"
+                        disabled={salvando}
+                        aria-pressed={basePesoReferencia === 'bdj'}
+                        data-testid="novo-produto-base-peso-bdj-btn"
+                        onClick={() => setBasePesoReferencia('bdj')}
+                        className={`min-h-[34px] rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          basePesoReferencia === 'bdj'
+                            ? 'bg-[#4A3228] text-[#FAF4EC]'
+                            : 'text-[#6E584C] hover:text-[#2C1E18]'
+                        }`}
+                      >
+                        Por bandeja
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative min-w-[140px] flex-1">
+                      <input
+                        id="np-peso-kg"
+                        data-testid="novo-produto-peso-kg-input"
+                        type="text"
+                        inputMode="decimal"
+                        disabled={salvando}
+                        value={pesoReferenciaKg}
+                        onChange={(e) => {
+                          const filtrado = e.target.value.replace(
+                            /[^0-9.,]/g,
+                            ''
+                          );
+                          setPesoReferenciaKg(filtrado);
+                        }}
+                        placeholder={
+                          basePesoReferencia === 'bdj'
+                            ? 'Ex.: 0,50 (kg/bdj)'
+                            : 'Ex.: 0,05 (50g/un)'
+                        }
+                        className={`${classeInputBase} bg-[#FBF6EF] pr-14 font-bold tabular-nums`}
+                      />
+                      <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#6E584C]">
+                        kg/{basePesoReferencia}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={salvando}
+                      data-testid="usar-padrao-peso-paes-btn"
+                      onClick={() => {
+                        if (basePesoReferencia === 'bdj') {
+                          const capNum = Number.parseInt(capacidadeBandeja, 10);
+                          const capBase =
+                            Number.isFinite(capNum) && capNum >= 1
+                              ? capNum
+                              : PADRAO_LOJA_CAPACIDADE_BANDEJA_PAES;
+                          setPesoReferenciaKg(
+                            formatarPesoKgBr(
+                              capBase * PADRAO_LOJA_PESO_UNIDADE_PAES_KG,
+                              false
+                            )
+                          );
+                        } else {
+                          setPesoReferenciaKg(
+                            formatarPesoKgBr(
+                              PADRAO_LOJA_PESO_UNIDADE_PAES_KG,
+                              false
+                            )
+                          );
+                        }
+                      }}
+                      className="min-h-[48px] shrink-0 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-2.5 text-[11px] font-semibold text-[#4A3228] hover:bg-[#EDE0D1]"
+                    >
+                      {basePesoReferencia === 'bdj'
+                        ? 'Padrão bdj'
+                        : '0,05 kg (50g)'}
+                    </button>
+                  </div>
+
+                  {previaEquivalenciaPaes && (
+                    <p
+                      data-testid="novo-produto-previa-equivalencia-paes"
+                      className="rounded-lg border border-[#4E7A58]/30 bg-[#E7F2EA]/75 px-2.5 py-1.5 text-[11px] font-semibold tabular-nums text-[#2A4C32]"
+                    >
+                      Equivalência na vitrine: {previaEquivalenciaPaes}
+                    </p>
+                  )}
                 </div>
               </div>
             )}

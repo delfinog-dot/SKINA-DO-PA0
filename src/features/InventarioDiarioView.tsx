@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ClipboardCheck,
+  Clock,
   Flame,
   History,
   Loader2,
@@ -26,6 +27,7 @@ import {
   MAX_DIGITOS_QUANTIDADE_VITRINE,
   MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
   ROTULO_CURTO_SETOR_VITRINE,
+  ROTULO_TURNO_CONFERENCIA,
   agruparProdutosPorSetor,
   alternarSelecaoSetorConferencia,
   calcularAjusteAutomaticoConferencia,
@@ -43,6 +45,7 @@ import {
   obterIndicadorValidadeTempoProduto,
   obterSetoresGiroDiario,
   obterSetoresTerceirizados,
+  obterTurnoPadraoPorHorario,
   resumirAjustesAutomaticosLote,
   sincronizarDataReferenciaNaViradaDoDia,
   validarQuantidadeContagemVitrine,
@@ -61,16 +64,13 @@ import type {
 import {
   dataLocalIso,
   formatarDataContagemConfirmacaoBr,
+  formatarHoraBr,
   normalizarDataReferenciaIso,
 } from '../utils/dataLocal.ts';
 
-type TurnoContagem = 'abertura' | 'troca_turno' | 'fechamento';
+type TurnoContagem = TurnoConferenciaVitrine;
 
-const LABEL_TURNO: Record<TurnoContagem, string> = {
-  abertura: 'Abertura',
-  troca_turno: 'Troca de Turno',
-  fechamento: 'Fechamento',
-};
+const LABEL_TURNO: Record<TurnoContagem, string> = ROTULO_TURNO_CONFERENCIA;
 
 const OPCOES_FILTRO_PERIODO: ReadonlyArray<{
   id: FiltroPeriodoConferencias;
@@ -106,7 +106,9 @@ export function InventarioDiarioView() {
   const [hojeIso, setHojeIso] = useState<string>(() => dataLocalIso());
   const ultimoHojeConhecidoRef = useRef<string>(hojeIso);
   const [dataReferencia, setDataReferencia] = useState<string>(() => hojeIso);
-  const [turno, setTurno] = useState<TurnoContagem>('troca_turno');
+  const [turno, setTurno] = useState<TurnoContagem>(() =>
+    obterTurnoPadraoPorHorario()
+  );
   const [descricaoContagem, setDescricaoContagem] = useState<string>('');
   const [setoresSelecionados, setSetoresSelecionados] = useState<
     CategoriaProdutoVitrine[]
@@ -237,6 +239,7 @@ export function InventarioDiarioView() {
     setUltimaContagem(null);
     setErroValidacaoContagem(null);
     setDataReferencia(hojeIso);
+    setTurno(obterTurnoPadraoPorHorario());
     window.setTimeout(() => {
       inputDescricaoRef.current?.focus();
     }, 60);
@@ -554,7 +557,7 @@ export function InventarioDiarioView() {
     const chave = `${dataIso}:${turnoItem}`;
     setTurnosAbertos((prev) => ({
       ...prev,
-      [chave]: !prev[chave],
+      [chave]: !(prev[chave] ?? true),
     }));
   };
 
@@ -1090,9 +1093,8 @@ export function InventarioDiarioView() {
                     onChange={(e) => setTurno(e.target.value as TurnoContagem)}
                     className="block h-11 min-h-[44px] w-full appearance-none rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] pl-3 pr-9 text-sm font-medium text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none disabled:opacity-60"
                   >
-                    <option value="abertura">Abertura</option>
-                    <option value="troca_turno">Troca de Turno</option>
-                    <option value="fechamento">Fechamento</option>
+                    <option value="manha">Manhã</option>
+                    <option value="tarde">Tarde</option>
                   </select>
                   <ChevronDown
                     aria-hidden="true"
@@ -1198,7 +1200,7 @@ export function InventarioDiarioView() {
                                   )}
                                 </div>
 
-                                <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs tabular-nums text-[#6E584C]">
+                                <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs tabular-nums text-[#6E584C]">
                                   <span>
                                     Saldo anterior:{' '}
                                     <strong className="font-semibold text-[#2C1E18]">
@@ -1206,10 +1208,12 @@ export function InventarioDiarioView() {
                                     </strong>
                                   </span>
                                   {eqBandeja && (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span>{eqBandeja}</span>
-                                    </>
+                                    <span
+                                      data-testid={`cnt-equivalencia-paes-${produto.id}`}
+                                      className="rounded-md border border-[#C86D51]/30 bg-[#F5ECE2] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]"
+                                    >
+                                      {eqBandeja}
+                                    </span>
                                   )}
                                 </p>
                               </div>
@@ -1385,15 +1389,23 @@ export function InventarioDiarioView() {
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="min-w-0 flex-1 space-y-1">
             <p className="break-words tabular-nums">
-              Balanço registrado em{' '}
+              Balanço registrado no turno da{' '}
+              <strong data-testid="contagem-resumo-turno">
+                {LABEL_TURNO[ultimaContagem.turno]}
+              </strong>{' '}
+              às{' '}
+              <strong data-testid="contagem-resumo-horario">
+                {ultimaContagem.horarioConclusao ??
+                  formatarHoraBr(ultimaContagem.registradoEm)}
+              </strong>{' '}
+              (
               <span data-testid="contagem-resumo-data">
                 {formatarDataContagemConfirmacaoBr(
                   ultimaContagem.dataReferencia,
                   ultimaContagem.registradoEm
                 )}
-              </span>{' '}
-              · {ultimaContagem.responsavel} ·{' '}
-              {LABEL_TURNO[ultimaContagem.turno]}
+              </span>
+              ) · {ultimaContagem.responsavel}
               {ultimaContagem.descricao ? ` · "${ultimaContagem.descricao}"` : ''}
               {' · '}
               {ultimaContagem.itens.length}{' '}
@@ -1559,7 +1571,7 @@ export function InventarioDiarioView() {
                     </p>
 
                     <div className="overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF]">
-                      <div className="grid grid-cols-[minmax(0,1fr)_4.75rem_6.75rem] items-center gap-2 border-b border-[#E6DACB] bg-[#EFE5D8]/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-[#6E584C] sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:px-3.5 sm:text-[11px]">
+                      <div className="grid grid-cols-[minmax(0,1fr)_4.25rem_6rem] items-center gap-2 border-b border-[#E6DACB] bg-[#EFE5D8]/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-[#6E584C] sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:px-3.5 sm:text-[11px]">
                         <span>Produto</span>
                         <span className="text-right">Saldo final</span>
                         <span className="text-right">Movimentação</span>
@@ -1573,7 +1585,7 @@ export function InventarioDiarioView() {
                             <li
                               key={item.produtoId}
                               data-testid={`linha-resumo-dia-${dia.dataIso}-${item.produtoId}`}
-                              className={`grid grid-cols-[minmax(0,1fr)_4.75rem_6.75rem] items-center gap-2 px-3 py-2.5 text-xs tabular-nums sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:px-3.5 ${
+                              className={`grid grid-cols-[minmax(0,1fr)_4.25rem_6rem] items-center gap-2 px-3 py-2.5 text-xs tabular-nums sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:px-3.5 ${
                                 item.zerado ? 'bg-[#FCE8E4]/45' : ''
                               }`}
                             >
@@ -1641,7 +1653,7 @@ export function InventarioDiarioView() {
                       className="flex min-h-[44px] w-full touch-manipulation items-center justify-between gap-2 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-2 text-left text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1]"
                     >
                       <span>
-                        Ver por turno ({turnosComRegistro} de{' '}
+                        Ver por turno — Manhã e Tarde ({turnosComRegistro} de{' '}
                         {dia.turnos.length})
                       </span>
                       <ChevronDown
@@ -1660,9 +1672,8 @@ export function InventarioDiarioView() {
                       >
                         {dia.turnos.map((resumoTurno) => {
                           const chaveTurno = `${dia.dataIso}:${resumoTurno.turno}`;
-                          const turnoExpandido = Boolean(
-                            turnosAbertos[chaveTurno]
-                          );
+                          const turnoExpandido =
+                            turnosAbertos[chaveTurno] ?? true;
 
                           if (!resumoTurno.possuiRegistros) {
                             return (
@@ -1672,14 +1683,18 @@ export function InventarioDiarioView() {
                                 className="flex min-h-[40px] items-center justify-between gap-2 rounded-xl border border-[#DFD2C2]/70 bg-[#F5ECE2]/65 px-3 py-2 text-xs text-[#6E584C]"
                               >
                                 <span className="font-semibold text-[#4A3228]/80">
-                                  {resumoTurno.rotuloTurno}
+                                  Turno da {resumoTurno.rotuloTurno}
                                 </span>
                                 <span className="text-[11px] tabular-nums">
-                                  Sem registro
+                                  Sem contagem registrada
                                 </span>
                               </div>
                             );
                           }
+
+                          const horariosTurno = resumoTurno.registros
+                            .map((r) => r.horario)
+                            .join(', ');
 
                           return (
                             <div
@@ -1701,15 +1716,23 @@ export function InventarioDiarioView() {
                                 className="flex min-h-[44px] w-full touch-manipulation items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[#F5ECE2]"
                               >
                                 <div className="min-w-0 flex-1">
-                                  <span className="block text-xs font-bold text-[#2C1E18]">
-                                    {resumoTurno.rotuloTurno}
-                                  </span>
-                                  <span className="block text-[11px] font-medium tabular-nums text-[#6E584C]">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-xs font-bold text-[#2C1E18]">
+                                      Turno da {resumoTurno.rotuloTurno}
+                                    </span>
+                                    <span className="rounded-full bg-[#EDE0D1] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#4A3228]">
+                                      {resumoTurno.totalCheckpoints}{' '}
+                                      {resumoTurno.totalCheckpoints === 1
+                                        ? 'contagem'
+                                        : 'contagens'}
+                                    </span>
+                                  </div>
+                                  <span className="mt-0.5 block break-words text-[11px] font-medium tabular-nums text-[#6E584C]">
+                                    Horários: {horariosTurno} ·{' '}
                                     {resumoTurno.totalItensConferidos}{' '}
                                     {resumoTurno.totalItensConferidos === 1
-                                      ? 'item conferido'
-                                      : 'itens conferidos'}{' '}
-                                    · Último às {resumoTurno.ultimoHorario}
+                                      ? 'item no turno'
+                                      : 'itens no turno'}
                                   </span>
                                 </div>
 
@@ -1725,63 +1748,118 @@ export function InventarioDiarioView() {
                                 <div
                                   id={`itens-turno-${dia.dataIso}-${resumoTurno.turno}`}
                                   data-testid={`itens-turno-${dia.dataIso}-${resumoTurno.turno}`}
-                                  className="space-y-2 border-t border-[#DFD2C2]/70 bg-[#F6EFE6]/60 p-3"
+                                  className="space-y-2.5 border-t border-[#DFD2C2]/70 bg-[#F6EFE6]/60 p-3"
                                 >
-                                  {resumoTurno.responsaveis.length > 0 && (
-                                    <p className="text-[11px] font-medium text-[#6E584C]">
-                                      Responsável:{' '}
-                                      {resumoTurno.responsaveis
-                                        .map((r) => r.rotulo)
-                                        .join(', ')}
-                                    </p>
-                                  )}
+                                  {resumoTurno.registros.map((reg) => (
+                                    <div
+                                      key={reg.id}
+                                      data-testid={`contagem-turno-${dia.dataIso}-${resumoTurno.turno}-${reg.id}`}
+                                      className="overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] shadow-xs"
+                                    >
+                                      {/* Cabeçalho de cada contagem realizada no turno: horário exato HH:mm, itens conferidos e perfil responsável */}
+                                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DACB] bg-[#EFE5D8]/65 px-3 py-2">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span
+                                            data-testid={`horario-contagem-${reg.id}`}
+                                            className="inline-flex items-center gap-1 rounded-lg bg-[#4A3228] px-2 py-0.5 text-xs font-bold tabular-nums text-[#FAF4EC]"
+                                          >
+                                            <Clock className="h-3 w-3 shrink-0 text-[#E39A81]" />
+                                            <span>{reg.horario}</span>
+                                          </span>
+                                          <span className="text-[11px] font-semibold tabular-nums text-[#4A3228]">
+                                            {reg.totalItens}{' '}
+                                            {reg.totalItens === 1
+                                              ? 'item conferido'
+                                              : 'itens conferidos'}
+                                          </span>
+                                          {reg.descricao && (
+                                            <span className="break-words text-[11px] font-medium text-[#6E584C]">
+                                              · &ldquo;{reg.descricao}&rdquo;
+                                            </span>
+                                          )}
+                                        </div>
 
-                                  <ul className="divide-y divide-[#E6DACB] overflow-hidden rounded-lg border border-[#DFD2C2] bg-[#FBF6EF]">
-                                    {resumoTurno.itens.map((item) => {
-                                      const delta = item.variacao;
-
-                                      return (
-                                        <li
-                                          key={item.produtoId}
-                                          data-testid={`linha-turno-${dia.dataIso}-${resumoTurno.turno}-${item.produtoId}`}
-                                          className={`grid grid-cols-[minmax(0,1fr)_4.5rem_5.25rem] items-center gap-2 px-3 py-2 text-xs tabular-nums ${
-                                            item.zerado ? 'bg-[#FCE8E4]/45' : ''
+                                        <span
+                                          data-testid={`perfil-contagem-${reg.id}`}
+                                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                            reg.tomPerfil === 'balcao'
+                                              ? 'border-[#4E7A58]/35 bg-[#E7F2EA] text-[#2A4C32]'
+                                              : 'border-[#C86D51]/40 bg-[#F5ECE2] text-[#4A3228]'
                                           }`}
                                         >
-                                          <span className="min-w-0 break-words font-medium text-[#2C1E18]">
-                                            {item.produtoNome}
-                                          </span>
-                                          <span
-                                            className={`text-right font-bold tabular-nums ${
-                                              item.zerado
-                                                ? 'text-[#9A2F1B]'
-                                                : 'text-[#2C1E18]'
-                                            }`}
-                                          >
-                                            {item.quantidadeDigitada}{' '}
-                                            {item.unidade}
-                                          </span>
-                                          <span
-                                            className={`text-right font-semibold tabular-nums ${
-                                              delta !== null && delta > 0
-                                                ? 'text-[#2A4C32]'
-                                                : delta !== null && delta < 0
-                                                ? 'text-[#9A2F1B]'
-                                                : 'text-[#6E584C]'
-                                            }`}
-                                          >
-                                            {delta === null
-                                              ? '—'
-                                              : delta > 0
-                                              ? `+${delta} ${item.unidade}`
-                                              : delta < 0
-                                              ? `${delta} ${item.unidade}`
-                                              : `0 ${item.unidade}`}
-                                          </span>
-                                        </li>
-                                      );
-                                    })}
-                                  </ul>
+                                          {reg.responsavelRotulo} ·{' '}
+                                          {reg.responsavelPapelRotulo}
+                                        </span>
+                                      </div>
+
+                                      <ul className="divide-y divide-[#E6DACB]">
+                                        {reg.itens.map((item) => {
+                                          const delta = item.variacao;
+                                          const zerado =
+                                            item.quantidadeDigitada === 0;
+                                          const prodCat = estado.produtos.find(
+                                            (p) => p.id === item.produtoId
+                                          );
+                                          const eqPaesItem = prodCat
+                                            ? formatarEquivalenciaBandejaPaes({
+                                                ...prodCat,
+                                                quantidadeAtual:
+                                                  item.quantidadeDigitada,
+                                              })
+                                            : null;
+
+                                          return (
+                                            <li
+                                              key={`${reg.id}-${item.produtoId}`}
+                                              data-testid={`linha-turno-${dia.dataIso}-${resumoTurno.turno}-${item.produtoId}`}
+                                              className={`grid grid-cols-[minmax(0,1fr)_4.25rem_4.75rem] items-center gap-2 px-3 py-2 text-xs tabular-nums sm:grid-cols-[minmax(0,1fr)_5.5rem_6rem] ${
+                                                zerado ? 'bg-[#FCE8E4]/45' : ''
+                                              }`}
+                                            >
+                                              <div className="min-w-0">
+                                                <span className="block break-words font-medium text-[#2C1E18]">
+                                                  {item.produtoNome}
+                                                </span>
+                                                {eqPaesItem && (
+                                                  <span className="block text-[10px] font-semibold tabular-nums text-[#6E584C]">
+                                                    {eqPaesItem}
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <span
+                                                className={`text-right font-bold tabular-nums ${
+                                                  zerado
+                                                    ? 'text-[#9A2F1B]'
+                                                    : 'text-[#2C1E18]'
+                                                }`}
+                                              >
+                                                {item.quantidadeDigitada}{' '}
+                                                {item.unidade}
+                                              </span>
+                                              <span
+                                                className={`text-right font-semibold tabular-nums ${
+                                                  delta !== null && delta > 0
+                                                    ? 'text-[#2A4C32]'
+                                                    : delta !== null &&
+                                                      delta < 0
+                                                    ? 'text-[#9A2F1B]'
+                                                    : 'text-[#6E584C]'
+                                                }`}
+                                              >
+                                                {delta === null
+                                                  ? '—'
+                                                  : delta > 0
+                                                  ? `+${delta} ${item.unidade}`
+                                                  : delta < 0
+                                                  ? `${delta} ${item.unidade}`
+                                                  : `0 ${item.unidade}`}
+                                              </span>
+                                            </li>
+                                          );
+                                        })}
+                                      </ul>
+                                    </div>
+                                  ))}
                                 </div>
                               )}
                             </div>

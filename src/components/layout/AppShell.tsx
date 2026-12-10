@@ -11,6 +11,7 @@ import {
   LogOut,
   Package,
   RefreshCw,
+  Type,
   Volume2,
   VolumeX,
   WifiOff,
@@ -110,6 +111,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ativarAlertasCelular,
     fecharModalNotificacaoBloqueada,
     alternarSomAlertas,
+    acessibilidadeVisual,
+    alternarFonteGrandeGestao,
   } = useBakery();
 
   const [saindo, setSaindo] = useState<boolean>(false);
@@ -141,7 +144,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       : 'Ativar notificações no celular';
 
   return (
-    <div className="min-h-screen min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#F2E9DF] text-[#2C1E18]">
+    <div
+      data-testid="app-shell-root"
+      data-a11y-gestao={
+        acessibilidadeVisual.fonteGrandeAtiva ? 'ativa' : 'padrao'
+      }
+      className={`min-h-screen min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#F2E9DF] text-[#2C1E18] ${
+        acessibilidadeVisual.fonteGrandeAtiva ? 'vitra-a11y-gestao' : ''
+      }`}
+    >
       {/* Cabeçalho Cacau/Espresso (#4A3228) com Safe Area */}
       <div className="sticky top-0 z-30 w-full max-w-full">
         <header className="w-full max-w-full border-b border-[#3D281E] bg-[#4A3228] pb-2.5 pl-[max(0px,env(safe-area-inset-left))] pr-[max(0px,env(safe-area-inset-right))] pt-[calc(env(safe-area-inset-top)+0.75rem)] text-[#FAF4EC] shadow-vitra">
@@ -305,6 +316,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
+      {/* Barra exclusiva do perfil Empresária / Gestão para alternância de Fonte Grande e Alto Contraste */}
+      {acessibilidadeVisual.exibirBotaoAlternancia && (
+        <div
+          data-testid="barra-acessibilidade-gestao"
+          className="w-full max-w-full border-b border-[#C9B59F] bg-[#EFE4D6] px-3.5 py-2 sm:px-6"
+        >
+          <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 break-words text-xs font-bold text-[#2C1E18]">
+              Perfil: Empresária / Gestão
+            </span>
+            <button
+              type="button"
+              onClick={alternarFonteGrandeGestao}
+              aria-pressed={acessibilidadeVisual.fonteGrandeAtiva}
+              data-testid="toggle-fonte-grande-gestao-btn"
+              className={`inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors ${
+                acessibilidadeVisual.fonteGrandeAtiva
+                  ? 'border-[#2C1A12] bg-[#2C1A12] text-white shadow-xs hover:bg-[#1E110B]'
+                  : 'border-[#8C735F] bg-[#FFFDF9] text-[#2C1E18] hover:bg-[#EDE0D1]'
+              }`}
+            >
+              <Type className="h-4 w-4 shrink-0" />
+              <span>{acessibilidadeVisual.rotuloBotao}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Conteúdo Principal otimizado para leitura em lista no celular */}
       <main className="mx-auto w-full max-w-5xl space-y-3.5 overflow-x-hidden px-3.5 pb-[calc(env(safe-area-inset-bottom)+6.25rem)] pt-3.5 sm:space-y-4 sm:px-6 sm:pt-5 md:pb-8">
         {/* Aviso compacto nas telas de Estoque e Balanço quando há alertas pendentes */}
@@ -426,7 +465,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         data-testid="mobile-bottom-nav"
         className="fixed bottom-0 inset-x-0 z-40 w-full max-w-full border-t border-[#3D281E] bg-[#4A3228] pb-[max(0.25rem,env(safe-area-inset-bottom))] pl-[max(0px,env(safe-area-inset-left))] pr-[max(0px,env(safe-area-inset-right))] text-[#FAF4EC] shadow-vitra md:hidden"
       >
-        <div className="mx-auto grid h-16 w-full max-w-lg grid-cols-3 items-center gap-1.5 px-3">
+        <div
+          className={`mx-auto grid w-full max-w-lg grid-cols-3 items-center gap-1.5 px-3 ${
+            acessibilidadeVisual.fonteGrandeAtiva ? 'h-[4.5rem]' : 'h-16'
+          }`}
+        >
           {abasPermitidas.map((aba) => {
             const cfg = ABAS_CONFIG[aba];
             const Icone = cfg.Icone;
