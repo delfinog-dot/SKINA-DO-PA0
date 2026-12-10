@@ -18,6 +18,7 @@ import type {
   PerfilUsuario,
   ProdutoSkina,
   RegistroInventarioDiario,
+  SugestaoReposicaoPosBalanco,
   TurnoConferencia,
   UnidadeVitrine,
 } from '../types/bakery.ts';
@@ -64,6 +65,7 @@ import {
   executarEmLotesConcorrentes,
   gerarTextoListaWhatsApp,
   gerarUrlEnviarWhatsApp,
+  identificarSugestoesReposicaoPosBalanco,
   LIMITE_MAXIMO_QUANTIDADE_VITRINE,
   mapearCategoriaDbParaUi,
   mapearCategoriaUiParaDb,
@@ -176,11 +178,13 @@ interface BakeryContextValue {
   filaPedirCompra: ItemVitrineView[];
   ultimasConferencias: HistoricoConferenciaVitrine[];
   alertaTempoRealDestaqueId: string | null;
+  sugestaoReposicaoPosBalanco: SugestaoReposicaoPosBalanco | null;
   toast: ToastMensagem | null;
   permissaoNotificacao: StatusPermissaoNotificacao;
   modalNotificacaoBloqueadaAberto: boolean;
   acessibilidadeVisual: EstadoAcessibilidadeVisualGestao;
   ajustarTamanhoFonteGestao: (variacao: 1 | -1) => void;
+  limparSugestaoReposicaoPosBalanco: () => void;
 
   // Sessão real Supabase Auth
   autenticarComCredenciais: (
@@ -595,6 +599,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const [alertaTempoRealDestaqueId, setAlertaTempoRealDestaqueId] = useState<
     string | null
   >(null);
+  const [sugestaoReposicaoPosBalanco, setSugestaoReposicaoPosBalanco] =
+    useState<SugestaoReposicaoPosBalanco | null>(null);
   const [abaAtiva, setAbaAtiva] = useState<AbaSistema>('vitrine');
   const [toast, setToast] = useState<ToastMensagem | null>(null);
   const [permissaoNotificacao, setPermissaoNotificacao] =
@@ -899,6 +905,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         perfilRef.current = null;
         setPerfilAtivo(null);
         setUltimasConferencias([]);
+        setSugestaoReposicaoPosBalanco(null);
         setEstado((prev) => ({
           ...prev,
           produtos: [],
@@ -1704,6 +1711,10 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     },
     [perfilAtivo, sincronizarVitrineDoBanco]
   );
+
+  const limparSugestaoReposicaoPosBalanco = useCallback(() => {
+    setSugestaoReposicaoPosBalanco(null);
+  }, []);
 
   // === Alertas móveis + som ===
   const ativarAlertasCelular = useCallback(async () => {
@@ -2821,6 +2832,22 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           inventarios: [registro, ...prev.inventarios].slice(0, 30),
         }));
 
+        const itensSugeridosReposicao = sincronizarSaldoAoVivo
+          ? identificarSugestoesReposicaoPosBalanco(
+              atual.produtos,
+              itensReconciliados
+            )
+          : [];
+        const sugestaoPosBalanco =
+          itensSugeridosReposicao.length > 0
+            ? {
+                turno: params.turno,
+                horarioConclusao,
+                itens: itensSugeridosReposicao,
+              }
+            : null;
+        setSugestaoReposicaoPosBalanco(sugestaoPosBalanco);
+
         agendarSincronizacaoTempoReal();
 
         const rotuloDataSalva = sincronizarSaldoAoVivo
@@ -2835,6 +2862,24 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
             itensReconciliados.length === 1 ? 'item salvo' : 'itens salvos'
           }).`
         );
+
+        if (
+          sugestaoPosBalanco &&
+          obterStatusNotificacao() === 'granted'
+        ) {
+          const novosUrgentes = sugestaoPosBalanco.itens.filter(
+            (item) => item.novaUrgencia
+          ).length;
+          dispararNotificacaoNativa(
+            'Vitra · Reposição após balanço',
+            `${sugestaoPosBalanco.itens.length} ${
+              sugestaoPosBalanco.itens.length === 1 ? 'item precisa' : 'itens precisam'
+            } de reposição${
+              novosUrgentes > 0 ? ` · ${novosUrgentes} em urgência nova` : ''
+            }.`,
+            `vitra-pos-balanco-${primeiroIdConferencia}`
+          );
+        }
 
         return { ok: true, dados: registro };
       } catch (err) {
@@ -3036,11 +3081,13 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       filaPedirCompra,
       ultimasConferencias,
       alertaTempoRealDestaqueId,
+      sugestaoReposicaoPosBalanco,
       toast,
       permissaoNotificacao,
       modalNotificacaoBloqueadaAberto,
       acessibilidadeVisual,
       ajustarTamanhoFonteGestao,
+      limparSugestaoReposicaoPosBalanco,
       autenticarComCredenciais,
       definirSessaoAutenticada,
       logout,
@@ -3077,11 +3124,13 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       filaPedirCompra,
       ultimasConferencias,
       alertaTempoRealDestaqueId,
+      sugestaoReposicaoPosBalanco,
       toast,
       permissaoNotificacao,
       modalNotificacaoBloqueadaAberto,
       acessibilidadeVisual,
       ajustarTamanhoFonteGestao,
+      limparSugestaoReposicaoPosBalanco,
       autenticarComCredenciais,
       definirSessaoAutenticada,
       logout,

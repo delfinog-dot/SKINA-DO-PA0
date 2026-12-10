@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BellRing,
@@ -31,6 +31,7 @@ import {
   obterOrigemPadraoPorSetor,
   validarQuantidadeReposicaoVitrine,
 } from '../domain/vitraEngine.ts';
+import type { ItemSugestaoReposicaoPosBalanco } from '../types/bakery.ts';
 import {
   bloquearTeclasNaoInteiras,
   limitarTresDigitosInteiros,
@@ -41,6 +42,15 @@ import type {
 } from '../types/bakery.ts';
 
 type FiltroCategoria = 'todas' | CategoriaProdutoVitrine;
+
+const ROTULOS_FAIXA_SUGESTAO: Record<
+  ItemSugestaoReposicaoPosBalanco['faixa'],
+  string
+> = {
+  zerado: 'Zerado',
+  critico: 'Crítico',
+  atencao: 'Atenção',
+};
 
 interface LinhaAlertaFilaProps {
   item: ItemVitrineView;
@@ -257,6 +267,7 @@ function LinhaAlertaReposicao({
 interface LinhaItemVitrineProps {
   item: ItemVitrineView;
   emOperacao: boolean;
+  sugestaoPosBalanco?: ItemSugestaoReposicaoPosBalanco;
   onSolicitar: (
     produtoId: string,
     nivel?: 'atencao' | 'critico'
@@ -266,6 +277,7 @@ interface LinhaItemVitrineProps {
 function LinhaItemVitrine({
   item,
   emOperacao,
+  sugestaoPosBalanco,
   onSolicitar,
 }: LinhaItemVitrineProps) {
   const [solicitandoLocal, setSolicitandoLocal] = useState<boolean>(false);
@@ -316,13 +328,14 @@ function LinhaItemVitrine({
       data-testid={`vitrine-row-${item.id}`}
       data-status={item.status}
       data-faixa-estoque={botaoSolicitar.faixaEstoque}
+      data-sugestao-balanco={sugestaoPosBalanco ? 'sim' : undefined}
       className={`flex min-w-0 flex-col gap-2.5 overflow-hidden px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 ${
         isCriticoOuZerado
           ? 'bg-[#FCE8E4]/35'
           : isAtencao || botaoSolicitar.alertaAtivo
           ? 'bg-[#FBF0D9]/30'
           : ''
-      }`}
+      } ${sugestaoPosBalanco ? 'ring-2 ring-inset ring-[#C86D51]/65' : ''}`}
     >
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <div
@@ -365,6 +378,11 @@ function LinhaItemVitrine({
               <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-[#E7F2EA] px-2 py-0.5 text-[11px] font-semibold text-[#2A4C32]">
                 <CheckCircle2 className="h-3 w-3 shrink-0" />
                 <span>OK</span>
+              </span>
+            )}
+            {sugestaoPosBalanco && (
+              <span className="inline-flex max-w-full min-w-0 items-center break-words rounded-full border border-[#C86D51]/45 bg-[#FBF0D9] px-2 py-0.5 text-[10px] font-bold text-[#78350F]">
+                {sugestaoPosBalanco.novaUrgencia ? 'Novo no balanço' : 'Balanço'}
               </span>
             )}
             {botaoSolicitar.alertaAtivo && (
@@ -495,14 +513,29 @@ export function VitrineDashboardView() {
     alertasReposicao,
     ultimasConferencias,
     alertaTempoRealDestaqueId,
+    sugestaoReposicaoPosBalanco,
     reporProduto,
     solicitarReposicao,
     copiarListaReposicaoWhatsApp,
     enviarListaReposicaoWhatsApp,
+    limparSugestaoReposicaoPosBalanco,
     selecionarAba,
   } = useBakery();
 
   const [filtroSetor, setFiltroSetor] = useState<FiltroCategoria>('todas');
+  const [focarItensBalanco, setFocarItensBalanco] = useState<boolean>(false);
+  const listaItensVitrineRef = useRef<HTMLDivElement | null>(null);
+
+  const sugestoesPorProduto = useMemo(
+    () =>
+      new Map(
+        (sugestaoReposicaoPosBalanco?.itens ?? []).map((item) => [
+          item.produtoId,
+          item,
+        ])
+      ),
+    [sugestaoReposicaoPosBalanco]
+  );
 
   const alertasFiltrados = useMemo(() => {
     if (filtroSetor === 'todas') return alertasReposicao;
@@ -510,9 +543,16 @@ export function VitrineDashboardView() {
   }, [alertasReposicao, filtroSetor]);
 
   const itensVitrineFiltrados = useMemo(() => {
-    if (filtroSetor === 'todas') return itensVitrine;
-    return itensVitrine.filter((i) => i.categoria === filtroSetor);
-  }, [itensVitrine, filtroSetor]);
+    return itensVitrine.filter((item) => {
+      if (filtroSetor !== 'todas' && item.categoria !== filtroSetor) {
+        return false;
+      }
+      if (focarItensBalanco && !sugestoesPorProduto.has(item.id)) {
+        return false;
+      }
+      return true;
+    });
+  }, [itensVitrine, filtroSetor, focarItensBalanco, sugestoesPorProduto]);
 
   const resumoPicos = useMemo(
     () =>
@@ -527,12 +567,98 @@ export function VitrineDashboardView() {
     await reporProduto(produtoId, quantidade, 'alerta');
   };
 
+  const handleFocarItensBalanco = () => {
+    setFiltroSetor('todas');
+    setFocarItensBalanco(true);
+    window.requestAnimationFrame(() => {
+      listaItensVitrineRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  };
+
+  const handleLimparDestaqueBalanco = () => {
+    setFocarItensBalanco(false);
+    limparSugestaoReposicaoPosBalanco();
+  };
+
   return (
     <section
       aria-labelledby="vitrine-heading"
       data-testid="vitrine-dashboard-view"
       className="w-full max-w-full min-w-0 space-y-3.5 overflow-x-hidden sm:space-y-4"
     >
+      {sugestaoReposicaoPosBalanco && (
+        <aside
+          role="status"
+          aria-live="polite"
+          data-testid="sugestao-reposicao-pos-balanco"
+          className="min-w-0 overflow-hidden rounded-2xl border-2 border-[#B53A22]/45 bg-[#FCE8E4] p-3 shadow-vitra sm:p-4"
+        >
+          <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-sm font-bold text-[#7F2312]">
+                Reposição urgente sugerida pelo balanço
+              </p>
+              <p className="mt-0.5 min-w-0 break-words text-xs text-[#7F2312]">
+                Turno da{' '}
+                {sugestaoReposicaoPosBalanco.turno === 'manha'
+                  ? 'Manhã'
+                  : 'Tarde'}{' '}
+                · {sugestaoReposicaoPosBalanco.horarioConclusao} ·{' '}
+                {sugestaoReposicaoPosBalanco.itens.length}{' '}
+                {sugestaoReposicaoPosBalanco.itens.length === 1
+                  ? 'item precisa'
+                  : 'itens precisam'}{' '}
+                de reposição
+              </p>
+              <ul className="mt-2 flex min-w-0 flex-wrap gap-1.5">
+                {sugestaoReposicaoPosBalanco.itens.slice(0, 5).map((item) => (
+                  <li
+                    key={item.produtoId}
+                    className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-[#B53A22]/25 bg-[#FFF8F6] px-2 py-1 text-[11px] font-semibold text-[#6D2518]"
+                  >
+                    <span className="min-w-0 break-words">{item.produtoNome}</span>
+                    <span className="shrink-0 rounded-full bg-[#FCE8E4] px-1.5 py-0.5 text-[10px] font-bold">
+                      {ROTULOS_FAIXA_SUGESTAO[item.faixa]}
+                    </span>
+                    {item.novaUrgencia && (
+                      <span className="shrink-0 rounded-full bg-[#9A2F1B] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        Novo
+                      </span>
+                    )}
+                  </li>
+                ))}
+                {sugestaoReposicaoPosBalanco.itens.length > 5 && (
+                  <li className="inline-flex max-w-full min-w-0 items-center break-words rounded-lg bg-[#FFF8F6] px-2 py-1 text-[11px] font-semibold text-[#6D2518]">
+                    +{sugestaoReposicaoPosBalanco.itens.length - 5} itens
+                  </li>
+                )}
+              </ul>
+            </div>
+            <div className="flex w-full min-w-0 flex-wrap gap-2 md:w-auto md:shrink-0">
+              <button
+                type="button"
+                onClick={handleFocarItensBalanco}
+                data-testid="focar-itens-sugeridos-balanco-btn"
+                className="inline-flex min-h-[44px] min-w-0 flex-1 touch-manipulation items-center justify-center rounded-xl bg-[#9A2F1B] px-3 py-2 text-center text-xs font-bold text-white hover:bg-[#7F2312] md:flex-none"
+              >
+                Focar itens
+              </button>
+              <button
+                type="button"
+                onClick={handleLimparDestaqueBalanco}
+                data-testid="limpar-sugestao-balanco-btn"
+                className="inline-flex min-h-[44px] min-w-0 flex-1 touch-manipulation items-center justify-center rounded-xl border border-[#B53A22]/35 bg-[#FFF8F6] px-3 py-2 text-center text-xs font-semibold text-[#7F2312] hover:bg-white md:flex-none"
+              >
+                Limpar destaque
+              </button>
+            </div>
+          </div>
+        </aside>
+      )}
+
       {/* Cabeçalho enxuto para celular */}
       <div className="flex w-full max-w-full min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="w-full min-w-0 md:flex-1">
@@ -632,7 +758,10 @@ export function VitrineDashboardView() {
               type="button"
               aria-pressed={ativo}
               data-testid={`filtro-setor-${setor.id}`}
-              onClick={() => setFiltroSetor(setor.id)}
+              onClick={() => {
+                setFiltroSetor(setor.id);
+                setFocarItensBalanco(false);
+              }}
               className={`min-h-[40px] shrink-0 touch-manipulation whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                 ativo
                   ? 'bg-[#C86D51] text-[#FAF4EC]'
@@ -756,13 +885,17 @@ export function VitrineDashboardView() {
           {/* Espelho da Vitrine por nível de estoque (botão oculto em OK sem alerta, discreto em Atenção, chamativo em Crítico/Zerado) */}
           <div
             data-testid="vitrine-espelho-list"
+            ref={listaItensVitrineRef}
             className="overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] shadow-vitra"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DACB] bg-[#F6EFE6] px-3.5 py-2.5 sm:px-4">
               <div className="flex items-center gap-2">
                 <Package className="h-4 w-4 shrink-0 text-[#4A3228]" />
-                <h2 className="text-xs font-bold uppercase tracking-wide tabular-nums text-[#2C1E18] sm:text-sm">
-                  Itens na Vitrine ({itensVitrineFiltrados.length})
+                <h2 className="min-w-0 break-words text-xs font-bold uppercase tracking-wide tabular-nums text-[#2C1E18] sm:text-sm">
+                  {focarItensBalanco
+                    ? 'Itens sugeridos no Balanço'
+                    : 'Itens na Vitrine'}{' '}
+                  ({itensVitrineFiltrados.length})
                 </h2>
               </div>
               <span className="text-[11px] font-medium text-[#6E584C]">
@@ -781,6 +914,7 @@ export function VitrineDashboardView() {
                     key={item.id}
                     item={item}
                     emOperacao={Boolean(produtosEmOperacao[item.id])}
+                    sugestaoPosBalanco={sugestoesPorProduto.get(item.id)}
                     onSolicitar={solicitarReposicao}
                   />
                 ))}

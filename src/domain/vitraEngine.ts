@@ -2,6 +2,7 @@ import type {
   BasePesoReferenciaPaes,
   CategoriaProdutoVitrine,
   ItemReconciliacaoInventario,
+  ItemSugestaoReposicaoPosBalanco,
   ItemVitrineView,
   MovimentacaoVitrine,
   PapelUsuario,
@@ -382,6 +383,60 @@ export function classificarStatusItemVitrine(
   if (statusPorSaldo === 'atencao') return 'atencao';
   if (p.solicitacaoReposicaoAberta || p.nivelAlertaAberto) return 'atencao';
   return statusPorSaldo;
+}
+
+export function identificarSugestoesReposicaoPosBalanco(
+  produtos: ReadonlyArray<ProdutoSkina>,
+  itensConferidos: ReadonlyArray<
+    Pick<ItemReconciliacaoInventario, 'produtoId' | 'contagemFisica'>
+  >
+): ItemSugestaoReposicaoPosBalanco[] {
+  const produtosPorId = new Map(produtos.map((produto) => [produto.id, produto]));
+  const sugestoes: ItemSugestaoReposicaoPosBalanco[] = [];
+
+  const nivelUrgencia = (
+    estado: EstadoBotaoSolicitarReposicao
+  ): number => {
+    if (!estado.visivel || estado.faixaEstoque === 'ok') return 0;
+    if (estado.zerado) return 3;
+    return estado.faixaEstoque === 'critico' ? 2 : 1;
+  };
+
+  for (const item of itensConferidos) {
+    const produto = produtosPorId.get(item.produtoId);
+    if (!produto) continue;
+
+    const estadoAtual = obterEstadoBotaoSolicitarReposicao(produto);
+    const estadoConferido = obterEstadoBotaoSolicitarReposicao({
+      quantidadeAtual: item.contagemFisica,
+      estoqueMinimo: produto.estoqueMinimo,
+      estoqueIdeal: produto.estoqueIdeal,
+      solicitacaoReposicaoAberta: produto.solicitacaoReposicaoAberta,
+      nivelAlertaAberto: produto.nivelAlertaAberto,
+    });
+    if (!estadoConferido.visivel || estadoConferido.faixaEstoque === 'ok') {
+      continue;
+    }
+
+    sugestoes.push({
+      produtoId: produto.id,
+      produtoNome: produto.nome,
+      faixa: estadoConferido.zerado
+        ? 'zerado'
+        : estadoConferido.faixaEstoque,
+      novaUrgencia:
+        nivelUrgencia(estadoConferido) > nivelUrgencia(estadoAtual),
+    });
+  }
+
+  return sugestoes.sort((a, b) => {
+    const prioridade = { zerado: 0, critico: 1, atencao: 2 };
+    return (
+      Number(b.novaUrgencia) - Number(a.novaUrgencia) ||
+      prioridade[a.faixa] - prioridade[b.faixa] ||
+      a.produtoNome.localeCompare(b.produtoNome, 'pt-BR')
+    );
+  });
 }
 
 export type FaixaEstoqueBotaoSolicitar = 'ok' | 'atencao' | 'critico';

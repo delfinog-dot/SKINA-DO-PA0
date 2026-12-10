@@ -101,6 +101,7 @@ export function InventarioDiarioView() {
     salvarContagemVitrine,
     atualizarQuantidadeDireta,
     notificar,
+    selecionarAba,
   } = useBakery();
 
   const [hojeIso, setHojeIso] = useState<string>(() => dataLocalIso());
@@ -468,6 +469,7 @@ export function InventarioDiarioView() {
       setFiltroPeriodo((atual) =>
         escolherFiltroPeriodoParaData(atual, res.dados!.dataReferencia)
       );
+      selecionarAba('vitrine');
     }
   };
 

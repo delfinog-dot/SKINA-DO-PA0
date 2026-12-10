@@ -137,6 +137,24 @@ export interface RegistroInventarioDiario {
   registradoEm: string;
 }
 
+export type FaixaSugestaoReposicaoPosBalanco =
+  | 'zerado'
+  | 'critico'
+  | 'atencao';
+
+export interface ItemSugestaoReposicaoPosBalanco {
+  produtoId: string;
+  produtoNome: string;
+  faixa: FaixaSugestaoReposicaoPosBalanco;
+  novaUrgencia: boolean;
+}
+
+export interface SugestaoReposicaoPosBalanco {
+  turno: TurnoConferencia;
+  horarioConclusao: string;
+  itens: ItemSugestaoReposicaoPosBalanco[];
+}
+
 export interface EstadoVitra {
   produtos: ProdutoSkina[];
   movimentacoes: MovimentacaoVitrine[];

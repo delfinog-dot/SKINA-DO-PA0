@@ -54,6 +54,7 @@ import {
   formatarPesoKgBr,
   formatarRotuloDiaConsolidadoBr,
   gerarTextoListaWhatsApp,
+  identificarSugestoesReposicaoPosBalanco,
   inicializarFormularioModalProduto,
   limitarTamanhoFonteGestao,
   localizarProdutoPorCodigoOuQr,
@@ -2526,6 +2527,87 @@ test('Transição imediata do botão Solicitar reposição ao editar saldo ou re
   produtos = aplicarReposicaoEmLista(produtos, 'coxinha-frango', 10);
   assert.equal(estadoBotaoCoxinha().faixaEstoque, 'ok');
   assert.equal(estadoBotaoCoxinha().visivel, false);
+});
+
+test('Sugestões pós-balanço incluem Zerado, Crítico e Atenção e identificam urgência nova', () => {
+  const produtos = criarEstadoInicial().produtos;
+  const pao = {
+    ...produtos.find((produto) => produto.categoria === 'forno')!,
+    quantidadeAtual: 20,
+    estoqueMinimo: 5,
+    estoqueIdeal: 30,
+    solicitacaoReposicaoAberta: false,
+    nivelAlertaAberto: null,
+  };
+  const salgado = {
+    ...produtos.find((produto) => produto.categoria === 'salgados')!,
+    quantidadeAtual: 50,
+    estoqueMinimo: 10,
+    estoqueIdeal: 30,
+    solicitacaoReposicaoAberta: false,
+    nivelAlertaAberto: null,
+  };
+  const bebida = {
+    ...produtos.find((produto) => produto.categoria === 'bebidas')!,
+    quantidadeAtual: 20,
+    estoqueMinimo: 3,
+    estoqueIdeal: 15,
+    solicitacaoReposicaoAberta: false,
+    nivelAlertaAberto: null,
+  };
+  const criticoAnterior = {
+    ...produtos.find((produto) => produto.id !== pao.id && produto.id !== salgado.id && produto.id !== bebida.id)!,
+    quantidadeAtual: 0,
+    estoqueMinimo: 5,
+    estoqueIdeal: 20,
+    solicitacaoReposicaoAberta: false,
+    nivelAlertaAberto: null,
+  };
+
+  const sugestoes = identificarSugestoesReposicaoPosBalanco(
+    [pao, salgado, bebida, criticoAnterior],
+    [
+      { produtoId: pao.id, contagemFisica: 0 },
+      { produtoId: salgado.id, contagemFisica: 10 },
+      { produtoId: bebida.id, contagemFisica: 14 },
+      { produtoId: criticoAnterior.id, contagemFisica: 0 },
+    ]
+  );
+
+  assert.deepEqual(
+    sugestoes.map((item) => [item.produtoId, item.faixa, item.novaUrgencia]),
+    [
+      [pao.id, 'zerado', true],
+      [salgado.id, 'critico', true],
+      [bebida.id, 'atencao', true],
+      [criticoAnterior.id, 'zerado', false],
+    ]
+  );
+});
+
+test('Contagem confirmada publica o destaque pós-balanço, redireciona e oferece foco/limpeza', () => {
+  const context = readFileSync(
+    new URL('../context/BakeryContext.tsx', import.meta.url),
+    'utf8'
+  );
+  const inventario = readFileSync(
+    new URL('../features/InventarioDiarioView.tsx', import.meta.url),
+    'utf8'
+  );
+  const vitrine = readFileSync(
+    new URL('../features/VitrineDashboardView.tsx', import.meta.url),
+    'utf8'
+  );
+
+  assert.match(context, /setSugestaoReposicaoPosBalanco\(sugestaoPosBalanco\)/);
+  assert.match(context, /horarioConclusao,\s*itens: itensSugeridosReposicao/);
+  assert.match(context, /obterStatusNotificacao\(\) === 'granted'/);
+  assert.match(context, /dispararNotificacaoNativa\(\s*'Vitra · Reposição após balanço'/);
+  assert.match(inventario, /selecionarAba\('vitrine'\)/);
+  assert.match(vitrine, /data-testid="sugestao-reposicao-pos-balanco"/);
+  assert.match(vitrine, /data-testid="focar-itens-sugeridos-balanco-btn"/);
+  assert.match(vitrine, /data-testid="limpar-sugestao-balanco-btn"/);
+  assert.match(vitrine, /focarItensBalanco && !sugestoesPorProduto\.has\(item\.id\)/);
 });
 
 test('Pós-apresentação: SQL, views e domínio garantem teto 120, painel Pedir para repor, resumo em colunas e evoluções de fluxo', () => {
