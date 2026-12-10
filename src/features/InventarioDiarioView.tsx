@@ -577,15 +577,15 @@ export function InventarioDiarioView() {
       className="w-full max-w-full min-w-0 space-y-3.5 overflow-x-hidden sm:space-y-4"
     >
       {/* Cabeçalho com botão Nova contagem */}
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="w-full min-w-0 md:flex-1">
           <h1
             id="contagem-heading"
-            className="break-words text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
+            className="max-w-full break-words text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
           >
             Balanço & Conferência
           </h1>
-          <p className="break-words text-xs text-[#6E584C]">
+          <p className="max-w-full break-words text-xs text-[#6E584C]">
             Contagem manual ou via código de barras com ajuste automático de
             entrada e saída
           </p>
@@ -596,7 +596,7 @@ export function InventarioDiarioView() {
           onClick={handleIniciarNovaContagem}
           disabled={salvandoContagemLote}
           data-testid="nova-contagem-btn"
-          className="inline-flex min-h-[44px] max-w-full shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3.5 py-2 text-xs font-semibold text-[#4A3228] shadow-vitra transition-colors hover:bg-[#EDE0D1] disabled:opacity-50"
+          className="inline-flex min-h-[44px] w-fit max-w-full min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3.5 py-2 text-xs font-semibold text-[#4A3228] shadow-vitra transition-colors hover:bg-[#EDE0D1] disabled:opacity-50"
         >
           <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#C86D51]" />
           <span className="break-words whitespace-normal">Nova contagem</span>

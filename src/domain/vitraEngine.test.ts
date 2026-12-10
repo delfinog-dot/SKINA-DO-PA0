@@ -3013,6 +3013,11 @@ test('Responsividade 360px–414px: Histórico de Balanços, cabeçalhos, cartõ
   assert.match(shell, /inline-flex min-h-\[48px\] w-fit/);
   assert.doesNotMatch(shell, /className="truncate text-\[11px\] leading-none"/);
   assert.match(shell, /<main className="[^"]*min-w-0[^"]*overflow-x-hidden/);
+  assert.match(vitrine, /flex[^"]*flex-col gap-3 md:flex-row md:items-center md:justify-between/);
+  assert.match(estoque, /flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between/);
+  assert.match(inventario, /flex min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between/);
+  assert.match(vitrine, /data-testid="vitrine-summary-cards"/);
+  assert.match(css, /\[data-testid="vitrine-summary-cards"\] > div\s*\{\s*min-width: 0;/);
 
   // Cartões de Alertas e Estoque sem whitespace-nowrap nos botões de ação
   assert.doesNotMatch(vitrine, /whitespace-nowrap">Confirmar reposição/);

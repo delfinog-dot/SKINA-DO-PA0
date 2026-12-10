@@ -176,32 +176,32 @@ export function EstoqueListaView() {
       className="w-full max-w-full min-w-0 space-y-3.5 overflow-x-hidden sm:space-y-4"
     >
       {/* Cabeçalho: somente consulta para Colaboradoras; Gestão cadastra/edita catálogo */}
-      <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0">
+      <div className="flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="w-full min-w-0 md:flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1
               id="estoque-lista-heading"
-              className="text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
+              className="max-w-full break-words text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
             >
               Estoque Atual
             </h1>
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#DFD2C2] bg-[#FBF6EF] px-2.5 py-0.5 text-[11px] font-semibold text-[#6E584C]">
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1 break-words rounded-full border border-[#DFD2C2] bg-[#FBF6EF] px-2.5 py-0.5 text-[11px] font-semibold text-[#6E584C]">
               <Eye className="h-3 w-3 shrink-0" />
-              <span>Somente consulta</span>
+              <span className="min-w-0 break-words">Somente consulta</span>
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-[#6E584C]">
+          <p className="mt-0.5 max-w-full break-words text-xs text-[#6E584C]">
             Para ajustar saldos físicos, utilize a tela de Balanço
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full min-w-0 flex-wrap gap-2 md:w-auto md:justify-end">
           {podeGerenciarCatalogo ? (
             <button
               type="button"
               onClick={abrirModalCadastro}
               data-testid="open-novo-produto-btn"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E]"
+              className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#3D281E] md:flex-none"
             >
               <Plus className="h-4 w-4 shrink-0 text-[#E39A81]" />
               <span>Novo Produto</span>
@@ -210,10 +210,10 @@ export function EstoqueListaView() {
             <button
               type="button"
               onClick={() => selecionarAba('contagem')}
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-2 text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1]"
+              className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-2 text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1] md:flex-none"
             >
               <ClipboardCheck className="h-3.5 w-3.5 shrink-0 text-[#C86D51]" />
-              <span>Fazer Balanço</span>
+              <span className="min-w-0 break-words">Fazer Balanço</span>
             </button>
           )}
         </div>
