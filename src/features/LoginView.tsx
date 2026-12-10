@@ -93,14 +93,16 @@ export function LoginView() {
         <div
           role="alert"
           data-testid="offline-banner"
-          className="mx-auto mb-4 flex w-full max-w-md items-center justify-center gap-2 rounded-xl border border-[#B53A22]/30 bg-[#FCE8E4] px-4 py-2.5 text-center text-xs font-semibold text-[#7F2312]"
+          className="mx-auto mb-4 flex w-full max-w-md min-w-0 items-center justify-center gap-2 overflow-hidden rounded-xl border border-[#B53A22]/30 bg-[#FCE8E4] px-4 py-2.5 text-center text-xs font-semibold text-[#7F2312]"
         >
           <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#B53A22]" />
-          <span>Sem conexão com a internet — verifique sua rede para entrar</span>
+          <span className="min-w-0 break-words">
+            Sem conexão com a internet — verifique sua rede para entrar
+          </span>
         </div>
       )}
 
-      <div className="w-full max-w-md space-y-6">
+      <div className="w-full max-w-md min-w-0 space-y-6">
         {/* Identidade Vitra | Skina do Pão */}
         <div className="flex flex-col items-center text-center">
           <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#4A3228] text-[#FAF4EC] shadow-vitra">
@@ -119,25 +121,25 @@ export function LoginView() {
           <div
             role="alert"
             data-testid="supabase-config-warning"
-            className="rounded-2xl border border-[#B45309]/45 bg-[#FBF0D9] p-4 text-[#78350F] shadow-vitra"
+            className="min-w-0 overflow-hidden rounded-2xl border border-[#B45309]/45 bg-[#FBF0D9] p-4 text-[#78350F] shadow-vitra"
           >
-            <div className="flex items-start gap-3">
+            <div className="flex min-w-0 items-start gap-3">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
-              <div className="space-y-1.5 text-xs leading-relaxed sm:text-sm">
+              <div className="min-w-0 space-y-1.5 break-words text-xs leading-relaxed sm:text-sm">
                 <p className="font-bold text-[#2C1E18]">
                   Configuração pendente
                 </p>
                 <p>
                   Defina{' '}
-                  <code className="rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]">
+                  <code className="break-all rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]">
                     VITE_SUPABASE_URL
                   </code>{' '}
                   e{' '}
-                  <code className="rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]">
+                  <code className="break-all rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]">
                     VITE_SUPABASE_ANON_KEY
                   </code>{' '}
                   no arquivo{' '}
-                  <code className="rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]">
+                  <code className="break-all rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]">
                     .env.local
                   </code>{' '}
                   e reinicie o servidor.
@@ -148,7 +150,7 @@ export function LoginView() {
         )}
 
         {/* Cartão de Login com E-mail e Senha */}
-        <div className="rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-5 shadow-vitra sm:p-6">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 shadow-vitra sm:p-6">
           {carregandoSessao ? (
             <div
               role="status"
@@ -236,7 +238,7 @@ export function LoginView() {
                 <div
                   role="alert"
                   data-testid="login-error-msg"
-                  className="rounded-xl border border-[#B53A22]/35 bg-[#FCE8E4] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#9A2F1B]"
+                  className="min-w-0 break-words rounded-xl border border-[#B53A22]/35 bg-[#FCE8E4] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#9A2F1B]"
                 >
                   {erro}
                 </div>

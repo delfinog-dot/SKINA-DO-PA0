@@ -296,4 +296,28 @@
   .vitra-a11y-gestao main li button span.whitespace-nowrap {
     white-space: normal;
   }
+
+  /* Cabeçalhos de tabela em caixa alta (ex.: MOVIMENTAÇÃO) sem estourar a coluna */
+  .vitra-a11y-gestao .vitra-tabela-cabecalho,
+  .vitra-a11y-gestao .vitra-tabela-cabecalho .text-\[10px\] {
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+  }
+
+  /* Valores numéricos nas tabelas do histórico ligeiramente compactados */
+  .vitra-a11y-gestao [data-testid^="linha-resumo-dia-"],
+  .vitra-a11y-gestao [data-testid^="linha-turno-"] {
+    font-size: 0.84375rem;
+  }
+}
+
+/* Segurança contra rolagem horizontal em modais e cartões */
+[role="dialog"] > div {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+main {
+  overflow-wrap: break-word;
 }

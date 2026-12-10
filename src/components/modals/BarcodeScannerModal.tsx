@@ -391,7 +391,7 @@ export function BarcodeScannerModal({
       data-testid="barcode-scanner-modal"
       className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full items-end justify-center overflow-hidden bg-[#2C1E18]/65 p-0 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-xs sm:items-center sm:p-4"
     >
-      <div className="max-h-[92dvh] w-full max-w-md space-y-4 overflow-y-auto overscroll-contain rounded-t-3xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-vitra-lg sm:rounded-2xl sm:p-5">
+      <div className="max-h-[92dvh] w-full max-w-md min-w-0 space-y-4 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-vitra-lg sm:rounded-2xl sm:p-5">
         <div className="flex items-center justify-between gap-3 border-b border-[#DFD2C2] pb-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#4A3228] text-[#FAF4EC]">
@@ -455,13 +455,15 @@ export function BarcodeScannerModal({
               className="flex min-h-[140px] flex-col items-center justify-center gap-2 p-5 text-center text-xs text-[#FAF4EC]"
             >
               <AlertTriangle className="h-6 w-6 text-[#FDBA9F]" />
-              <p className="leading-relaxed text-[#FAF4EC]">{mensagemCamera}</p>
+              <p className="max-w-full break-words leading-relaxed text-[#FAF4EC]">
+                {mensagemCamera}
+              </p>
             </div>
           )}
         </div>
 
         {/* Alternativa sempre disponível: entrada manual ou leitor físico USB/Bluetooth com Enter e botão Usar */}
-        <form onSubmit={handleConfirmarManual} className="space-y-2">
+        <form onSubmit={handleConfirmarManual} className="min-w-0 space-y-2">
           <label
             htmlFor="scanner-manual-input"
             className="flex items-center gap-1.5 text-xs font-semibold text-[#4A3228]"
@@ -469,7 +471,7 @@ export function BarcodeScannerModal({
             <Keyboard className="h-3.5 w-3.5 shrink-0 text-[#C86D51]" />
             <span>Digitar código ou usar leitor:</span>
           </label>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <input
               ref={manualInputRef}
               id="scanner-manual-input"
@@ -478,13 +480,13 @@ export function BarcodeScannerModal({
               value={codigoManual}
               onChange={(e) => setCodigoManual(e.target.value)}
               placeholder="Ex.: 7894900011517 ou 101 (Enter)"
-              className="h-12 min-h-[48px] min-w-0 flex-1 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3.5 text-base font-semibold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
+              className="h-12 min-h-[48px] w-full min-w-0 flex-1 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-3 text-base font-semibold tabular-nums text-[#2C1E18] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
             />
             <button
               type="submit"
               disabled={!codigoManual.trim()}
               data-testid="scanner-confirmar-manual-btn"
-              className="inline-flex min-h-[48px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-4 text-xs font-bold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:opacity-45"
+              className="inline-flex min-h-[48px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3.5 text-xs font-bold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:opacity-45"
             >
               <Check className="h-4 w-4 shrink-0" />
               <span>Usar</span>

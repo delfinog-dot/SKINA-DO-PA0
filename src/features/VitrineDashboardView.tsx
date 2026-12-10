@@ -108,7 +108,7 @@ function LinhaAlertaReposicao({
   return (
     <li
       data-testid={`alert-item-${item.id}`}
-      className={`flex min-w-0 flex-col gap-2.5 px-3.5 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-4 ${
+      className={`flex min-w-0 flex-col gap-2.5 overflow-hidden px-3 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-4 ${
         destaqueTempoReal
           ? 'bg-[#FCE8E4]/90'
           : isZerado || isCritico
@@ -129,11 +129,11 @@ function LinhaAlertaReposicao({
 
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="min-w-0 break-words text-sm font-bold leading-snug text-[#2C1E18]">
+            <span className="min-w-0 break-words whitespace-normal text-sm font-bold leading-snug text-[#2C1E18]">
               {item.nome}
             </span>
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
                 isZerado
                   ? 'bg-[#9A2F1B] text-white'
                   : isCritico
@@ -142,20 +142,20 @@ function LinhaAlertaReposicao({
               }`}
             >
               <AlertTriangle className="h-3 w-3 shrink-0" />
-              <span>
+              <span className="break-words whitespace-normal">
                 {isZerado ? 'Zerado' : isCritico ? 'Crítico' : 'Atenção'}
               </span>
             </span>
-            <span className="rounded-md bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-medium text-[#4A3228]">
+            <span className="max-w-full break-words whitespace-normal rounded-md bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-medium text-[#4A3228]">
               {ROTULO_CURTO_SETOR_VITRINE[item.categoria]}
             </span>
-            <span className="rounded-md border border-[#DFD2C2] bg-[#FBF6EF] px-1.5 py-0.5 text-[10px] font-semibold text-[#6E584C]">
+            <span className="max-w-full break-words whitespace-normal rounded-md border border-[#DFD2C2] bg-[#FBF6EF] px-1.5 py-0.5 text-[10px] font-semibold text-[#6E584C]">
               {ROTULO_ORIGEM_PRODUTO[origemEfetiva]}
             </span>
           </div>
 
-          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs tabular-nums text-[#6E584C]">
-            <span>
+          <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 break-words whitespace-normal text-xs tabular-nums text-[#6E584C]">
+            <span className="min-w-0 break-words">
               Saldo:{' '}
               <strong className="font-bold text-[#2C1E18]">
                 {item.quantidadeAtual} {item.unidade}
@@ -171,14 +171,14 @@ function LinhaAlertaReposicao({
               Meta: {item.estoqueIdeal} {item.unidade}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="font-bold text-[#9A2F1B]">
+            <span className="min-w-0 break-words font-bold text-[#9A2F1B]">
               {sugestao.rotuloAcao}
             </span>
           </p>
         </div>
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
         {editandoQtd ? (
           <div className="flex items-center gap-1.5">
             <label htmlFor={`repor-rapido-${item.id}`} className="sr-only">
@@ -231,17 +231,21 @@ function LinhaAlertaReposicao({
           }
           onClick={() => void handleConfirmar()}
           data-testid={`alert-repor-btn-${item.id}`}
-          className="inline-flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3.5 py-2 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial"
+          className="inline-flex min-h-[44px] max-w-full min-w-0 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3 py-2 text-center text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial sm:px-3.5"
         >
           {bloqueado ? (
             <>
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-              <span>Repondo...</span>
+              <span className="min-w-0 break-words whitespace-normal leading-tight">
+                Repondo...
+              </span>
             </>
           ) : (
             <>
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              <span className="whitespace-nowrap">Confirmar reposição</span>
+              <span className="min-w-0 break-words whitespace-normal leading-tight">
+                Confirmar reposição
+              </span>
             </>
           )}
         </button>
@@ -312,7 +316,7 @@ function LinhaItemVitrine({
       data-testid={`vitrine-row-${item.id}`}
       data-status={item.status}
       data-faixa-estoque={botaoSolicitar.faixaEstoque}
-      className={`flex min-w-0 flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 ${
+      className={`flex min-w-0 flex-col gap-2.5 overflow-hidden px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 ${
         isCriticoOuZerado
           ? 'bg-[#FCE8E4]/35'
           : isAtencao || botaoSolicitar.alertaAtivo
@@ -335,28 +339,30 @@ function LinhaItemVitrine({
 
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="min-w-0 break-words text-sm font-bold text-[#2C1E18]">
+            <span className="min-w-0 break-words whitespace-normal text-sm font-bold text-[#2C1E18]">
               {item.nome}
             </span>
-            <span className="rounded-md bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-medium text-[#4A3228]">
+            <span className="max-w-full break-words whitespace-normal rounded-md bg-[#EDE0D1] px-1.5 py-0.5 text-[11px] font-medium text-[#4A3228]">
               {ROTULO_CURTO_SETOR_VITRINE[item.categoria]}
             </span>
             {isCriticoOuZerado ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#FCE8E4] px-2 py-0.5 text-[11px] font-bold text-[#9A2F1B]">
+              <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-[#FCE8E4] px-2 py-0.5 text-[11px] font-bold text-[#9A2F1B]">
                 <AlertTriangle className="h-3 w-3 shrink-0" />
-                <span>{botaoSolicitar.zerado ? 'Zerado' : 'Crítico'}</span>
+                <span className="break-words whitespace-normal">
+                  {botaoSolicitar.zerado ? 'Zerado' : 'Crítico'}
+                </span>
               </span>
             ) : isAtencao || botaoSolicitar.alertaAtivo ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#FBF0D9] px-2 py-0.5 text-[11px] font-semibold text-[#8A3E07]">
+              <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-[#FBF0D9] px-2 py-0.5 text-[11px] font-semibold text-[#8A3E07]">
                 <AlertTriangle className="h-3 w-3 shrink-0" />
-                <span>
+                <span className="break-words whitespace-normal">
                   {botaoSolicitar.alertaAtivo && !isAtencao
                     ? 'Alerta pendente'
                     : 'Atenção'}
                 </span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#E7F2EA] px-2 py-0.5 text-[11px] font-semibold text-[#2A4C32]">
+              <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-[#E7F2EA] px-2 py-0.5 text-[11px] font-semibold text-[#2A4C32]">
                 <CheckCircle2 className="h-3 w-3 shrink-0" />
                 <span>OK</span>
               </span>
@@ -364,15 +370,17 @@ function LinhaItemVitrine({
             {botaoSolicitar.alertaAtivo && (
               <span
                 data-testid={`vitrine-fila-ativa-${item.id}`}
-                className="inline-flex items-center gap-1 rounded-full border border-[#4E7A58]/35 bg-[#E7F2EA] px-2 py-0.5 text-[10px] font-bold text-[#2A4C32]"
+                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[#4E7A58]/35 bg-[#E7F2EA] px-2 py-0.5 text-[10px] font-bold text-[#2A4C32]"
               >
                 <CheckCircle2 className="h-3 w-3 shrink-0" />
-                <span>Em Pedir p/ Repor</span>
+                <span className="break-words whitespace-normal">
+                  Em Pedir p/ Repor
+                </span>
               </span>
             )}
           </div>
 
-          <p className="mt-0.5 text-xs tabular-nums text-[#6E584C]">
+          <p className="mt-0.5 min-w-0 break-words whitespace-normal text-xs tabular-nums text-[#6E584C]">
             Atual:{' '}
             <strong
               data-testid={`saldo-vitrine-${item.id}`}
@@ -385,16 +393,16 @@ function LinhaItemVitrine({
             {item.unidade}
           </p>
 
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
             <span
-              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium ${
+              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium ${
                 indicadorTempo.exigeConferenciaFrescor
                   ? 'border border-[#B45309]/35 bg-[#FBF0D9] text-[#8A3E07]'
                   : 'bg-[#F5ECE2] text-[#6E584C]'
               }`}
             >
               <Clock className="h-3 w-3 shrink-0" />
-              <span>
+              <span className="min-w-0 break-words whitespace-normal">
                 {indicadorTempo.rotuloValidade}
                 {indicadorTempo.rotuloTempoDesdeAtualizacao
                   ? ` · ${indicadorTempo.rotuloTempoDesdeAtualizacao}`
@@ -404,14 +412,16 @@ function LinhaItemVitrine({
 
             {indicadorPico && (
               <span
-                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium ${
+                className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium ${
                   indicadorPico.emHorarioDePico
                     ? 'border border-[#C86D51]/40 bg-[#C86D51]/15 font-semibold text-[#8F3A20]'
                     : 'bg-[#F5ECE2] text-[#6E584C]'
                 }`}
               >
                 <Flame className="h-3 w-3 shrink-0 text-[#C86D51]" />
-                <span>{indicadorPico.rotuloCurto}</span>
+                <span className="min-w-0 break-words whitespace-normal">
+                  {indicadorPico.rotuloCurto}
+                </span>
               </span>
             )}
           </div>
@@ -419,7 +429,7 @@ function LinhaItemVitrine({
             <p
               role="alert"
               data-testid={`vitrine-solicitar-erro-${item.id}`}
-              className="mt-1.5 rounded-lg border border-[#B53A22]/40 bg-[#FCE8E4] px-2.5 py-1.5 text-[11px] font-semibold text-[#9A2F1B]"
+              className="mt-1.5 min-w-0 break-words rounded-lg border border-[#B53A22]/40 bg-[#FCE8E4] px-2.5 py-1.5 text-[11px] font-semibold text-[#9A2F1B]"
             >
               {erroLocal}
             </p>
@@ -428,7 +438,7 @@ function LinhaItemVitrine({
       </div>
 
       {botaoSolicitar.visivel && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
           <button
             type="button"
             disabled={bloqueado}
@@ -436,7 +446,7 @@ function LinhaItemVitrine({
             data-testid={`vitrine-solicitar-btn-${item.id}`}
             data-faixa-estoque={botaoSolicitar.faixaEstoque}
             data-prioridade={botaoSolicitar.variante}
-            className={`flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-center text-xs leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial ${
+            className={`flex min-h-[44px] max-w-full min-w-0 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-center text-xs leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial ${
               confirmadoRecente
                 ? 'border border-[#3B6244] bg-[#2A4C32] font-bold text-white shadow-sm'
                 : botaoSolicitar.variante === 'alta_prioridade'
@@ -449,17 +459,23 @@ function LinhaItemVitrine({
             {solicitandoLocal ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                <span>Solicitando...</span>
+                <span className="min-w-0 break-words whitespace-normal">
+                  Solicitando...
+                </span>
               </>
             ) : confirmadoRecente ? (
               <>
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                <span className="whitespace-nowrap">Solicitação enviada!</span>
+                <span className="min-w-0 break-words whitespace-normal">
+                  Solicitação enviada!
+                </span>
               </>
             ) : (
               <>
                 <BellRing className="h-3.5 w-3.5 shrink-0" />
-                <span className="whitespace-nowrap">{botaoSolicitar.rotulo}</span>
+                <span className="min-w-0 break-words whitespace-normal">
+                  {botaoSolicitar.rotulo}
+                </span>
               </>
             )}
           </button>
@@ -519,42 +535,42 @@ export function VitrineDashboardView() {
     >
       {/* Cabeçalho enxuto para celular */}
       <div className="flex w-full max-w-full min-w-0 flex-wrap items-center justify-between gap-2">
-        <div>
+        <div className="min-w-0 flex-1">
           <h1
             id="vitrine-heading"
-            className="text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
+            className="break-words text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
           >
             Vitrine & Painel de Reposição
           </h1>
-          <p className="text-xs text-[#6E584C]">
+          <p className="break-words text-xs text-[#6E584C]">
             Níveis da vitrine em tempo real e lista unificada para WhatsApp
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => selecionarAba('estoque')}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-2 text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1]"
+            className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-2 text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1]"
           >
             <Package className="h-3.5 w-3.5 shrink-0 text-[#C86D51]" />
-            <span>Ver Estoque</span>
+            <span className="break-words whitespace-normal">Ver Estoque</span>
           </button>
           <button
             type="button"
             onClick={() => selecionarAba('contagem')}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#4A3228] px-3 py-2 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E]"
+            className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3 py-2 text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E]"
           >
             <ClipboardCheck className="h-3.5 w-3.5 shrink-0 text-[#E39A81]" />
-            <span>Balanço</span>
+            <span className="break-words whitespace-normal">Balanço</span>
           </button>
         </div>
       </div>
 
       {/* Resumo compacto em 3 indicadores (responsivo de 360px a desktop sem truncar rótulos) */}
-      <div className="grid w-full grid-cols-3 gap-2">
-        <div className="min-w-0 rounded-2xl border border-[#B53A22]/25 bg-[#FCE8E4] px-2.5 py-2.5 shadow-vitra sm:px-3">
-          <p className="break-words text-[11px] font-semibold leading-tight text-[#9A2F1B]">
+      <div className="grid w-full min-w-0 grid-cols-3 gap-2">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-[#B53A22]/25 bg-[#FCE8E4] px-2 py-2.5 shadow-vitra sm:px-3">
+          <p className="break-words whitespace-normal text-[11px] font-semibold leading-tight text-[#9A2F1B]">
             Crítico
           </p>
           <p
@@ -565,8 +581,8 @@ export function VitrineDashboardView() {
           </p>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-[#B45309]/25 bg-[#FBF0D9] px-2.5 py-2.5 shadow-vitra sm:px-3">
-          <p className="break-words text-[11px] font-semibold leading-tight text-[#92400E]">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-[#B45309]/25 bg-[#FBF0D9] px-2 py-2.5 shadow-vitra sm:px-3">
+          <p className="break-words whitespace-normal text-[11px] font-semibold leading-tight text-[#92400E]">
             Atenção
           </p>
           <p
@@ -577,8 +593,8 @@ export function VitrineDashboardView() {
           </p>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-[#4E7A58]/25 bg-[#E7F2EA] px-2.5 py-2.5 shadow-vitra sm:px-3">
-          <p className="break-words text-[11px] font-semibold leading-tight text-[#3B6244]">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-[#4E7A58]/25 bg-[#E7F2EA] px-2 py-2.5 shadow-vitra sm:px-3">
+          <p className="break-words whitespace-normal text-[11px] font-semibold leading-tight text-[#3B6244]">
             Abastecidos
           </p>
           <p
@@ -687,25 +703,29 @@ export function VitrineDashboardView() {
 
               {(perfilAtivo?.papel === 'gestao' ||
                 alertasReposicao.length > 0) && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid w-full min-w-0 grid-cols-1 gap-2 min-[420px]:flex min-[420px]:w-auto min-[420px]:flex-wrap min-[420px]:items-center">
                   <button
                     type="button"
                     onClick={() => void copiarListaReposicaoWhatsApp()}
                     data-testid="copy-whatsapp-list-btn"
-                    className="inline-flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[#C86D51]/45 bg-[#FBF6EF] px-3.5 py-2 text-xs font-bold text-[#9A3F24] transition-colors hover:bg-[#F5ECE2] sm:flex-initial"
+                    className="inline-flex min-h-[44px] max-w-full min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[#C86D51]/45 bg-[#FBF6EF] px-3.5 py-2 text-center text-xs font-bold text-[#9A3F24] transition-colors hover:bg-[#F5ECE2]"
                   >
                     <Copy className="h-3.5 w-3.5 shrink-0" />
-                    <span>Copiar p/ WhatsApp</span>
+                    <span className="min-w-0 break-words whitespace-normal leading-tight">
+                      Copiar p/ WhatsApp
+                    </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => void enviarListaReposicaoWhatsApp()}
                     data-testid="send-whatsapp-list-btn"
-                    className="inline-flex min-h-[44px] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#C86D51] px-3.5 py-2 text-xs font-bold text-[#FAF4EC] transition-colors hover:bg-[#B35A3E] sm:flex-initial"
+                    className="inline-flex min-h-[44px] max-w-full min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#C86D51] px-3.5 py-2 text-center text-xs font-bold text-[#FAF4EC] transition-colors hover:bg-[#B35A3E]"
                   >
                     <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                    <span>Enviar WhatsApp</span>
+                    <span className="min-w-0 break-words whitespace-normal leading-tight">
+                      Enviar WhatsApp
+                    </span>
                   </button>
                 </div>
               )}

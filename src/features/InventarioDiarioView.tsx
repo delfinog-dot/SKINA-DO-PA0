@@ -577,15 +577,15 @@ export function InventarioDiarioView() {
       className="w-full max-w-full min-w-0 space-y-3.5 overflow-x-hidden sm:space-y-4"
     >
       {/* Cabeçalho com botão Nova contagem */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2.5">
+        <div className="min-w-0 flex-1">
           <h1
             id="contagem-heading"
-            className="text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
+            className="break-words text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
           >
             Balanço & Conferência
           </h1>
-          <p className="text-xs text-[#6E584C]">
+          <p className="break-words text-xs text-[#6E584C]">
             Contagem manual ou via código de barras com ajuste automático de
             entrada e saída
           </p>
@@ -596,32 +596,32 @@ export function InventarioDiarioView() {
           onClick={handleIniciarNovaContagem}
           disabled={salvandoContagemLote}
           data-testid="nova-contagem-btn"
-          className="inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3.5 py-2 text-xs font-semibold text-[#4A3228] shadow-vitra transition-colors hover:bg-[#EDE0D1] disabled:opacity-50"
+          className="inline-flex min-h-[44px] max-w-full shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3.5 py-2 text-xs font-semibold text-[#4A3228] shadow-vitra transition-colors hover:bg-[#EDE0D1] disabled:opacity-50"
         >
           <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#C86D51]" />
-          <span>Nova contagem</span>
+          <span className="break-words whitespace-normal">Nova contagem</span>
         </button>
       </div>
 
       {/* Resumo compacto de Balanço de Terceirizados e Picos de Fabricação quando aplicável */}
       {(resumoTerceirizados.aplicavel || resumoPicosSetores.aplicavel) && (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-2">
           {resumoTerceirizados.aplicavel && (
             <div
               data-testid="balanco-terceirizados-card"
-              className="flex flex-col justify-between gap-2 rounded-2xl border border-[#C86D51]/35 bg-[#FBF6EF] p-3.5 shadow-vitra"
+              className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-2xl border border-[#C86D51]/35 bg-[#FBF6EF] p-3.5 shadow-vitra"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <ShoppingBag className="h-4 w-4 shrink-0 text-[#9A3F24]" />
-                  <h2 className="truncate text-xs font-bold uppercase tracking-wide text-[#2C1E18]">
+                  <h2 className="min-w-0 break-words whitespace-normal text-xs font-bold uppercase tracking-wide text-[#2C1E18]">
                     Balanço de Terceirizados
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSetoresSelecionados(setoresTerceirizados)}
-                  className={`min-h-[32px] shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  className={`min-h-[32px] max-w-full shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     apenasTerceirizadosAtivo
                       ? 'bg-[#C86D51] text-[#FAF4EC]'
                       : 'border border-[#C86D51]/35 bg-[#F5ECE2] text-[#9A3F24] hover:bg-[#EDE0D1]'
@@ -633,7 +633,7 @@ export function InventarioDiarioView() {
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-[#6E584C]">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-[#6E584C]">
                 <span>
                   Vitrine:{' '}
                   <strong className="font-bold text-[#2C1E18]">
@@ -659,11 +659,11 @@ export function InventarioDiarioView() {
           {resumoPicosSetores.aplicavel && (
             <div
               data-testid="balanco-picos-fabricacao-card"
-              className="flex flex-col justify-between gap-2 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-3.5 shadow-vitra"
+              className="flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-3.5 shadow-vitra"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <Flame className="h-4 w-4 shrink-0 text-[#C86D51]" />
-                <h2 className="truncate text-xs font-bold uppercase tracking-wide text-[#2C1E18]">
+                <h2 className="min-w-0 break-words whitespace-normal text-xs font-bold uppercase tracking-wide text-[#2C1E18]">
                   Picos de Fabricação (Produção Própria)
                 </h2>
               </div>
@@ -707,11 +707,11 @@ export function InventarioDiarioView() {
       ) : (
         <div className="space-y-3.5">
           {/* Bloco 1: Seleção de Setores + Busca / Código de Barras (Câmera ou Leitor com Enter) */}
-          <div className="space-y-3 rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-3.5 shadow-vitra sm:p-4">
+          <div className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-3 shadow-vitra sm:p-4">
             {/* Busca por nome ou código + botão Câmera */}
             <form
               onSubmit={handleSubmitBuscaCodigo}
-              className="flex flex-col gap-2 sm:flex-row"
+              className="flex min-w-0 flex-col gap-2 sm:flex-row"
             >
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6E584C]" />
@@ -723,7 +723,7 @@ export function InventarioDiarioView() {
                   data-testid="cnt-busca-codigo-input"
                   placeholder="Buscar nome ou ler código de barras (Enter)..."
                   aria-label="Buscar produto ou código de barras para conferência"
-                  className="h-12 min-h-[48px] w-full rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] pl-10 pr-9 text-sm font-medium text-[#2C1E18] placeholder:text-[#8E786B] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
+                  className="h-12 min-h-[48px] w-full min-w-0 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] pl-10 pr-9 text-sm font-medium text-[#2C1E18] placeholder:text-[#8E786B] focus:border-[#4A3228] focus:bg-[#FBF6EF] focus:outline-none"
                 />
                 {termoBuscaOuCodigo && (
                   <button
@@ -741,10 +741,12 @@ export function InventarioDiarioView() {
                 type="button"
                 onClick={() => setScannerAberto(true)}
                 data-testid="abrir-scanner-btn"
-                className="inline-flex min-h-[48px] shrink-0 touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#C86D51] px-4 py-2.5 text-xs font-bold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#B35A3E]"
+                className="inline-flex min-h-[48px] max-w-full shrink-0 touch-manipulation items-center justify-center gap-2 rounded-xl bg-[#C86D51] px-4 py-2.5 text-center text-xs font-bold text-[#FAF4EC] shadow-vitra transition-colors hover:bg-[#B35A3E]"
               >
                 <ScanLine className="h-4 w-4 shrink-0" />
-                <span>Escanear código (Câmera)</span>
+                <span className="break-words whitespace-normal">
+                  Escanear código (Câmera)
+                </span>
               </button>
             </form>
 
@@ -838,15 +840,15 @@ export function InventarioDiarioView() {
                           alternarSelecaoSetorConferencia(atuais, setor.id)
                         )
                       }
-                      className={`inline-flex min-h-[40px] touch-manipulation items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`inline-flex min-h-[40px] max-w-full min-w-0 touch-manipulation flex-wrap items-center gap-1.5 rounded-xl border px-3 py-1.5 text-left text-xs font-semibold transition-colors ${
                         selecionado
                           ? 'border-[#3D281E] bg-[#4A3228] text-[#FAF4EC]'
                           : 'border-[#DFD2C2] bg-[#F5ECE2] text-[#6E584C] hover:bg-[#EDE0D1] hover:text-[#2C1E18]'
                       }`}
                     >
-                      <span>{setor.rotuloCurto}</span>
+                      <span className="min-w-0 break-words">{setor.rotuloCurto}</span>
                       <span
-                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                        className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
                           selecionado
                             ? 'bg-[#C86D51] text-[#FAF4EC]'
                             : 'bg-[#E8DCCE] text-[#4A3228]'
@@ -865,7 +867,7 @@ export function InventarioDiarioView() {
           {produtoDestaque && (
             <div
               data-testid={`cnt-spotlight-${produtoDestaque.id}`}
-              className="space-y-3 rounded-2xl border-2 border-[#C86D51] bg-[#FBF6EF] p-4 shadow-vitra"
+              className="min-w-0 space-y-3 overflow-hidden rounded-2xl border-2 border-[#C86D51] bg-[#FBF6EF] p-3.5 shadow-vitra sm:p-4"
             >
               {(() => {
                 const rawSpot =
@@ -974,10 +976,10 @@ export function InventarioDiarioView() {
                         />
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <span
                           data-testid={`cnt-spotlight-ajuste-${produtoDestaque.id}`}
-                          className={`inline-flex min-h-[48px] items-center gap-1 rounded-xl px-3 text-xs font-bold tabular-nums ${
+                          className={`inline-flex min-h-[48px] max-w-full min-w-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold tabular-nums ${
                             ajusteSpot.tipoAjuste === 'entrada'
                               ? 'border border-[#4E7A58]/35 bg-[#E7F2EA] text-[#2A4C32]'
                               : ajusteSpot.tipoAjuste === 'saida'
@@ -991,7 +993,9 @@ export function InventarioDiarioView() {
                           {ajusteSpot.tipoAjuste === 'saida' && (
                             <ArrowDownRight className="h-4 w-4 shrink-0" />
                           )}
-                          <span>{ajusteSpot.rotuloCurto}</span>
+                          <span className="min-w-0 break-words whitespace-normal">
+                            {ajusteSpot.rotuloCurto}
+                          </span>
                         </span>
 
                         <button
@@ -1003,14 +1007,16 @@ export function InventarioDiarioView() {
                             )
                           }
                           data-testid={`confirmar-item-individual-btn-${produtoDestaque.id}`}
-                          className="inline-flex min-h-[48px] flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-4 text-xs font-bold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:opacity-50 sm:flex-initial"
+                          className="inline-flex min-h-[48px] max-w-full min-w-0 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-4 py-2 text-center text-xs font-bold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:opacity-50 sm:flex-initial"
                         >
                           {bloqueadoSpot ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                           ) : (
-                            <Check className="h-4 w-4" />
+                            <Check className="h-4 w-4 shrink-0" />
                           )}
-                          <span>Confirmar ajuste</span>
+                          <span className="break-words whitespace-normal">
+                            Confirmar ajuste
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -1164,7 +1170,7 @@ export function InventarioDiarioView() {
                           <li
                             key={produto.id}
                             data-testid={`contagem-row-${produto.id}`}
-                            className={`flex min-w-0 flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 ${
+                            className={`flex min-w-0 flex-col gap-2 overflow-hidden px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 ${
                               inputForaDoLimite
                                 ? 'bg-[#FCE8E4]/65'
                                 : ajuste.tipoAjuste !== 'sem_alteracao'
@@ -1172,8 +1178,8 @@ export function InventarioDiarioView() {
                                 : ''
                             }`}
                           >
-                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EDE0D1] text-[#4A3228]">
+                            <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
+                              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EDE0D1] text-[#4A3228] sm:mt-0">
                                 <ProductIcon
                                   icone={produto.icone}
                                   className="h-5 w-5"
@@ -1184,24 +1190,24 @@ export function InventarioDiarioView() {
                                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                                   <label
                                     htmlFor={`cnt-input-${produto.id}`}
-                                    className="cursor-pointer break-words text-sm font-bold leading-snug text-[#2C1E18]"
+                                    className="min-w-0 cursor-pointer break-words whitespace-normal text-sm font-bold leading-snug text-[#2C1E18]"
                                   >
                                     {produto.nome}
                                   </label>
                                   {produto.codigoPdv && (
-                                    <span className="rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#6E584C]">
+                                    <span className="max-w-full break-all rounded bg-[#EDE0D1] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#6E584C]">
                                       #{produto.codigoPdv}
                                     </span>
                                   )}
                                   {indicadorTempo.exigeConferenciaFrescor && (
-                                    <span className="rounded bg-[#FBF0D9] px-1.5 py-0.5 text-[10px] font-semibold text-[#8A3E07]">
+                                    <span className="max-w-full break-words whitespace-normal rounded bg-[#FBF0D9] px-1.5 py-0.5 text-[10px] font-semibold text-[#8A3E07]">
                                       Revisar turno
                                     </span>
                                   )}
                                 </div>
 
-                                <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs tabular-nums text-[#6E584C]">
-                                  <span>
+                                <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs tabular-nums text-[#6E584C]">
+                                  <span className="min-w-0 break-words">
                                     Saldo anterior:{' '}
                                     <strong className="font-semibold text-[#2C1E18]">
                                       {produto.quantidadeAtual} {produto.unidade}
@@ -1210,7 +1216,7 @@ export function InventarioDiarioView() {
                                   {eqBandeja && (
                                     <span
                                       data-testid={`cnt-equivalencia-paes-${produto.id}`}
-                                      className="rounded-md border border-[#C86D51]/30 bg-[#F5ECE2] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]"
+                                      className="max-w-full break-words whitespace-normal rounded-md border border-[#C86D51]/30 bg-[#F5ECE2] px-1.5 py-0.5 text-[11px] font-semibold text-[#4A3228]"
                                     >
                                       {eqBandeja}
                                     </span>
@@ -1219,11 +1225,11 @@ export function InventarioDiarioView() {
                               </div>
                             </div>
 
-                            <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
+                            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 sm:shrink-0 sm:flex-nowrap sm:justify-end">
                               {/* Indicador de ajuste automático (Entrada ou Saída) */}
                               <span
                                 data-testid={`cnt-ajuste-${produto.id}`}
-                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold tabular-nums ${
+                                className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold tabular-nums ${
                                   ajuste.tipoAjuste === 'entrada'
                                     ? 'bg-[#E7F2EA] text-[#2A4C32]'
                                     : ajuste.tipoAjuste === 'saida'
@@ -1237,10 +1243,12 @@ export function InventarioDiarioView() {
                                 {ajuste.tipoAjuste === 'saida' && (
                                   <ArrowDownRight className="h-3.5 w-3.5 shrink-0" />
                                 )}
-                                <span>{ajuste.rotuloCurto}</span>
+                                <span className="min-w-0 break-words whitespace-normal">
+                                  {ajuste.rotuloCurto}
+                                </span>
                               </span>
 
-                              <div className="flex items-center gap-1.5">
+                              <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:ml-0">
                                 <input
                                   id={`cnt-input-${produto.id}`}
                                   data-testid={`cnt-input-${produto.id}`}
@@ -1290,7 +1298,7 @@ export function InventarioDiarioView() {
                                       : 'border-[#DFD2C2] bg-[#F5ECE2] focus:border-[#4A3228] focus:bg-[#FBF6EF]'
                                   }`}
                                 />
-                                <span className="w-7 text-xs font-semibold text-[#6E584C]">
+                                <span className="min-w-[1.75rem] shrink-0 text-xs font-semibold text-[#6E584C]">
                                   {produto.unidade}
                                 </span>
                               </div>
@@ -1435,19 +1443,19 @@ export function InventarioDiarioView() {
       {/* Histórico Consolidado de Conferências (Lista alinhada em colunas no celular) */}
       <div
         data-testid="ultimas-contagens-section"
-        className="w-full overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-3.5 shadow-vitra sm:p-5"
+        className="w-full min-w-0 overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] p-3 shadow-vitra sm:p-5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <History className="h-4 w-4 shrink-0 text-[#C86D51]" />
-            <h2 className="text-base font-bold tabular-nums text-[#2C1E18]">
+            <h2 className="min-w-0 break-words text-base font-bold tabular-nums text-[#2C1E18]">
               Histórico de Balanços ({conferenciasFiltradas.length})
             </h2>
           </div>
 
           <span
             data-testid="ultimas-contagens-periodo-resumo"
-            className="text-xs font-medium tabular-nums text-[#6E584C]"
+            className="min-w-0 break-words text-xs font-medium tabular-nums text-[#6E584C]"
           >
             {ROTULO_FILTRO_PERIODO[filtroPeriodo]} · {diasConsolidados.length}{' '}
             {diasConsolidados.length === 1 ? 'dia' : 'dias'}
@@ -1459,7 +1467,7 @@ export function InventarioDiarioView() {
           role="group"
           aria-label="Filtrar histórico de contagens por período"
           data-testid="filtros-periodo-contagens"
-          className="mt-2.5 grid grid-cols-4 gap-1 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] p-1"
+          className="mt-2.5 grid min-w-0 grid-cols-2 gap-1.5 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] p-1 min-[420px]:grid-cols-4 min-[420px]:gap-1"
         >
           {OPCOES_FILTRO_PERIODO.map((opcao) => {
             const ativo = filtroPeriodo === opcao.id;
@@ -1472,18 +1480,20 @@ export function InventarioDiarioView() {
                 aria-label={`${opcao.rotulo} (${qtdPeriodo})`}
                 data-testid={`filtro-periodo-${opcao.id}`}
                 onClick={() => setFiltroPeriodo(opcao.id)}
-                className={`inline-flex min-h-[44px] min-w-0 touch-manipulation items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold tabular-nums transition-colors sm:gap-1.5 sm:px-2.5 sm:text-xs ${
+                className={`inline-flex min-h-[44px] min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-center text-xs font-semibold tabular-nums transition-colors sm:px-2.5 ${
                   ativo
                     ? 'bg-[#4A3228] text-[#FAF4EC] shadow-vitra'
                     : 'text-[#4A3228] hover:bg-[#EDE0D1]'
                 }`}
               >
-                <span className="truncate sm:hidden">{opcao.rotuloCurto}</span>
-                <span className="hidden truncate sm:inline">
+                <span className="min-w-0 break-words whitespace-normal leading-tight sm:hidden">
+                  {opcao.rotuloCurto}
+                </span>
+                <span className="hidden min-w-0 break-words whitespace-normal leading-tight sm:inline">
                   {opcao.rotulo}
                 </span>
                 <span
-                  className={`inline-flex min-w-[18px] shrink-0 items-center justify-center rounded-full px-1 py-0.5 text-[10px] font-bold tabular-nums sm:text-[11px] ${
+                  className={`inline-flex min-w-[20px] shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums sm:text-[11px] ${
                     ativo
                       ? 'bg-[#C86D51] text-[#FAF4EC]'
                       : 'bg-[#DFD2C2]/80 text-[#4A3228]'
@@ -1506,13 +1516,13 @@ export function InventarioDiarioView() {
             <span>Sincronizando histórico...</span>
           </div>
         ) : diasConsolidados.length === 0 ? (
-          <p className="mt-3 text-xs text-[#6E584C]">
+          <p className="mt-3 break-words text-xs text-[#6E584C]">
             {ultimasConferencias.length === 0
               ? 'Nenhuma conferência registrada no banco ainda.'
               : `Nenhuma conferência encontrada em "${ROTULO_FILTRO_PERIODO[filtroPeriodo]}".`}
           </p>
         ) : (
-          <div className="mt-3.5 space-y-3.5">
+          <div className="mt-3.5 min-w-0 space-y-3.5">
             {diasConsolidados.map((dia) => {
               const fluxoAberto = Boolean(diasFluxoAberto[dia.dataIso]);
               const turnosComRegistro = dia.turnos.filter(
@@ -1523,17 +1533,17 @@ export function InventarioDiarioView() {
                 <article
                   key={dia.dataIso}
                   data-testid={`grupo-data-${dia.dataIso}`}
-                  className="space-y-3 overflow-hidden rounded-2xl border border-[#E2D5C6] bg-[#F6EFE6]/80 p-3.5 sm:p-4"
+                  className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-[#E2D5C6] bg-[#F6EFE6]/80 p-3 sm:p-4"
                 >
-                  <div className="flex flex-col gap-2 border-b border-[#DFD2C2]/75 pb-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex min-w-0 flex-col gap-2 border-b border-[#DFD2C2]/75 pb-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <h3
                         data-testid={`titulo-dia-${dia.dataIso}`}
-                        className="text-sm font-bold tabular-nums text-[#2C1E18] sm:text-base"
+                        className="break-words text-sm font-bold tabular-nums text-[#2C1E18] sm:text-base"
                       >
                         {dia.rotuloData}
                       </h3>
-                      <p className="text-xs tabular-nums text-[#6E584C]">
+                      <p className="break-words text-xs tabular-nums text-[#6E584C]">
                         {dia.totalCheckpoints}{' '}
                         {dia.totalCheckpoints === 1
                           ? 'conferência realizada'
@@ -1544,12 +1554,12 @@ export function InventarioDiarioView() {
 
                     <div
                       data-testid={`responsaveis-dia-${dia.dataIso}`}
-                      className="flex flex-wrap items-center gap-1.5"
+                      className="flex min-w-0 flex-wrap items-center gap-1.5"
                     >
                       {dia.responsaveis.map((resp) => (
                         <span
                           key={resp.rotulo}
-                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          className={`inline-flex max-w-full min-w-0 items-center break-words whitespace-normal rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-snug ${
                             resp.tomPerfil === 'balcao'
                               ? 'border-[#4E7A58]/30 bg-[#E7F2EA] text-[#2A4C32]'
                               : 'border-[#D5C3B0] bg-[#EDE0D1] text-[#4A3228]'
@@ -1564,20 +1574,26 @@ export function InventarioDiarioView() {
                   {/* Resumo do Dia em lista alinhada por colunas (Produto | Saldo final | Movimentação) */}
                   <div
                     data-testid={`resumo-dia-${dia.dataIso}`}
-                    className="space-y-1.5"
+                    className="min-w-0 space-y-1.5 overflow-hidden"
                   >
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-[#6E584C]">
+                    <p className="break-words text-[11px] font-bold uppercase tracking-wide text-[#6E584C]">
                       Resumo do Dia
                     </p>
 
-                    <div className="overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF]">
-                      <div className="grid grid-cols-[minmax(0,1fr)_4.25rem_6rem] items-center gap-2 border-b border-[#E6DACB] bg-[#EFE5D8]/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-[#6E584C] sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:px-3.5 sm:text-[11px]">
-                        <span>Produto</span>
-                        <span className="text-right">Saldo final</span>
-                        <span className="text-right">Movimentação</span>
+                    <div className="min-w-0 overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF]">
+                      <div className="vitra-tabela-cabecalho grid min-w-0 grid-cols-[minmax(0,1fr)_4rem_6.25rem] items-center gap-1.5 border-b border-[#E6DACB] bg-[#EFE5D8]/75 px-2.5 py-2 text-[10px] font-bold uppercase tracking-tight text-[#6E584C] min-[390px]:grid-cols-[minmax(0,1fr)_4.5rem_6.75rem] sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:gap-2 sm:px-3.5 sm:text-[11px] sm:tracking-wide">
+                        <span className="min-w-0 break-words whitespace-normal leading-tight">
+                          Produto
+                        </span>
+                        <span className="min-w-0 break-words whitespace-normal text-right leading-tight">
+                          Saldo final
+                        </span>
+                        <span className="min-w-0 break-words whitespace-normal text-right leading-tight">
+                          Movimentação
+                        </span>
                       </div>
 
-                      <ul className="divide-y divide-[#E6DACB]">
+                      <ul className="min-w-0 divide-y divide-[#E6DACB]">
                         {dia.resumoProdutos.map((item) => {
                           const mov = formatarMovimentacaoResumoDia(item);
 
@@ -1585,23 +1601,23 @@ export function InventarioDiarioView() {
                             <li
                               key={item.produtoId}
                               data-testid={`linha-resumo-dia-${dia.dataIso}-${item.produtoId}`}
-                              className={`grid grid-cols-[minmax(0,1fr)_4.25rem_6rem] items-center gap-2 px-3 py-2.5 text-xs tabular-nums sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:px-3.5 ${
+                              className={`grid min-w-0 grid-cols-[minmax(0,1fr)_4rem_6.25rem] items-center gap-1.5 overflow-hidden px-2.5 py-2.5 text-xs tabular-nums min-[390px]:grid-cols-[minmax(0,1fr)_4.5rem_6.75rem] sm:grid-cols-[minmax(0,1fr)_6.5rem_8.75rem] sm:gap-2 sm:px-3.5 ${
                                 item.zerado ? 'bg-[#FCE8E4]/45' : ''
                               }`}
                             >
-                              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                <span className="min-w-0 break-words font-semibold text-[#2C1E18]">
+                              <div className="flex min-w-0 flex-wrap items-center gap-1">
+                                <span className="min-w-0 break-words whitespace-normal font-semibold leading-snug text-[#2C1E18]">
                                   {item.produtoNome}
                                 </span>
                                 {item.zerado && (
-                                  <span className="rounded bg-[#FCE8E4] px-1.5 py-0.5 text-[10px] font-bold text-[#9A2F1B]">
+                                  <span className="max-w-full shrink-0 break-words whitespace-normal rounded bg-[#FCE8E4] px-1.5 py-0.5 text-[10px] font-bold leading-tight text-[#9A2F1B]">
                                     Zerado
                                   </span>
                                 )}
                               </div>
 
                               <span
-                                className={`text-right font-bold tabular-nums ${
+                                className={`min-w-0 break-words whitespace-normal text-right font-bold leading-snug tabular-nums ${
                                   item.zerado
                                     ? 'text-[#9A2F1B]'
                                     : 'text-[#2C1E18]'
@@ -1610,9 +1626,9 @@ export function InventarioDiarioView() {
                                 {item.saldoFinal} {item.unidade}
                               </span>
 
-                              <span className="flex flex-wrap items-center justify-end gap-x-1 text-right font-semibold tabular-nums">
+                              <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-1 gap-y-0.5 break-words whitespace-normal text-right font-semibold leading-snug tabular-nums">
                                 {mov.entradaTexto && (
-                                  <span className="text-[#2A4C32]">
+                                  <span className="min-w-0 break-words text-[#2A4C32]">
                                     {mov.entradaTexto}
                                     {!mov.saidaTexto ? ` ${item.unidade}` : ''}
                                   </span>
@@ -1626,12 +1642,12 @@ export function InventarioDiarioView() {
                                   </span>
                                 )}
                                 {mov.saidaTexto && (
-                                  <span className="text-[#9A2F1B]">
+                                  <span className="min-w-0 break-words text-[#9A2F1B]">
                                     {mov.saidaTexto} {item.unidade}
                                   </span>
                                 )}
                                 {mov.neutroTexto && (
-                                  <span className="text-[#6E584C]">
+                                  <span className="min-w-0 break-words whitespace-normal text-[#6E584C]">
                                     {mov.neutroTexto}
                                   </span>
                                 )}
@@ -1643,16 +1659,16 @@ export function InventarioDiarioView() {
                     </div>
                   </div>
 
-                  <div className="border-t border-[#DFD2C2]/75 pt-3">
+                  <div className="min-w-0 border-t border-[#DFD2C2]/75 pt-3">
                     <button
                       type="button"
                       aria-expanded={fluxoAberto}
                       aria-controls={`fluxos-turno-${dia.dataIso}`}
                       data-testid={`toggle-fluxos-${dia.dataIso}`}
                       onClick={() => alternarFluxoDoDia(dia.dataIso)}
-                      className="flex min-h-[44px] w-full touch-manipulation items-center justify-between gap-2 rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-2 text-left text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1]"
+                      className="flex min-h-[44px] w-full min-w-0 touch-manipulation items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-3 py-2 text-left text-xs font-semibold text-[#4A3228] transition-colors hover:bg-[#EDE0D1]"
                     >
-                      <span>
+                      <span className="min-w-0 flex-1 break-words whitespace-normal leading-snug">
                         Ver por turno — Manhã e Tarde ({turnosComRegistro} de{' '}
                         {dia.turnos.length})
                       </span>
@@ -1668,7 +1684,7 @@ export function InventarioDiarioView() {
                       <div
                         id={`fluxos-turno-${dia.dataIso}`}
                         data-testid={`painel-fluxos-${dia.dataIso}`}
-                        className="mt-2.5 space-y-2"
+                        className="mt-2.5 min-w-0 space-y-2"
                       >
                         {dia.turnos.map((resumoTurno) => {
                           const chaveTurno = `${dia.dataIso}:${resumoTurno.turno}`;
@@ -1680,12 +1696,12 @@ export function InventarioDiarioView() {
                               <div
                                 key={resumoTurno.turno}
                                 data-testid={`fluxo-turno-vazio-${dia.dataIso}-${resumoTurno.turno}`}
-                                className="flex min-h-[40px] items-center justify-between gap-2 rounded-xl border border-[#DFD2C2]/70 bg-[#F5ECE2]/65 px-3 py-2 text-xs text-[#6E584C]"
+                                className="flex min-h-[40px] min-w-0 flex-wrap items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#DFD2C2]/70 bg-[#F5ECE2]/65 px-3 py-2 text-xs text-[#6E584C]"
                               >
-                                <span className="font-semibold text-[#4A3228]/80">
+                                <span className="min-w-0 break-words font-semibold text-[#4A3228]/80">
                                   Turno da {resumoTurno.rotuloTurno}
                                 </span>
-                                <span className="text-[11px] tabular-nums">
+                                <span className="min-w-0 break-words text-[11px] tabular-nums">
                                   Sem contagem registrada
                                 </span>
                               </div>
@@ -1700,7 +1716,7 @@ export function InventarioDiarioView() {
                             <div
                               key={resumoTurno.turno}
                               data-testid={`fluxo-turno-${dia.dataIso}-${resumoTurno.turno}`}
-                              className="overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF]"
+                              className="min-w-0 overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF]"
                             >
                               <button
                                 type="button"
@@ -1713,21 +1729,21 @@ export function InventarioDiarioView() {
                                     resumoTurno.turno
                                   )
                                 }
-                                className="flex min-h-[44px] w-full touch-manipulation items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[#F5ECE2]"
+                                className="flex min-h-[44px] w-full min-w-0 touch-manipulation items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[#F5ECE2]"
                               >
                                 <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-xs font-bold text-[#2C1E18]">
+                                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                    <span className="min-w-0 break-words text-xs font-bold text-[#2C1E18]">
                                       Turno da {resumoTurno.rotuloTurno}
                                     </span>
-                                    <span className="rounded-full bg-[#EDE0D1] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#4A3228]">
+                                    <span className="max-w-full shrink-0 rounded-full bg-[#EDE0D1] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#4A3228]">
                                       {resumoTurno.totalCheckpoints}{' '}
                                       {resumoTurno.totalCheckpoints === 1
                                         ? 'contagem'
                                         : 'contagens'}
                                     </span>
                                   </div>
-                                  <span className="mt-0.5 block break-words text-[11px] font-medium tabular-nums text-[#6E584C]">
+                                  <span className="mt-0.5 block min-w-0 break-words whitespace-normal text-[11px] font-medium tabular-nums text-[#6E584C]">
                                     Horários: {horariosTurno} ·{' '}
                                     {resumoTurno.totalItensConferidos}{' '}
                                     {resumoTurno.totalItensConferidos === 1
@@ -1748,32 +1764,32 @@ export function InventarioDiarioView() {
                                 <div
                                   id={`itens-turno-${dia.dataIso}-${resumoTurno.turno}`}
                                   data-testid={`itens-turno-${dia.dataIso}-${resumoTurno.turno}`}
-                                  className="space-y-2.5 border-t border-[#DFD2C2]/70 bg-[#F6EFE6]/60 p-3"
+                                  className="min-w-0 space-y-2.5 border-t border-[#DFD2C2]/70 bg-[#F6EFE6]/60 p-2.5 sm:p-3"
                                 >
                                   {resumoTurno.registros.map((reg) => (
                                     <div
                                       key={reg.id}
                                       data-testid={`contagem-turno-${dia.dataIso}-${resumoTurno.turno}-${reg.id}`}
-                                      className="overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] shadow-xs"
+                                      className="min-w-0 overflow-hidden rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] shadow-xs"
                                     >
                                       {/* Cabeçalho de cada contagem realizada no turno: horário exato HH:mm, itens conferidos e perfil responsável */}
-                                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DACB] bg-[#EFE5D8]/65 px-3 py-2">
-                                        <div className="flex flex-wrap items-center gap-1.5">
+                                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[#E6DACB] bg-[#EFE5D8]/65 px-2.5 py-2 sm:px-3">
+                                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                                           <span
                                             data-testid={`horario-contagem-${reg.id}`}
-                                            className="inline-flex items-center gap-1 rounded-lg bg-[#4A3228] px-2 py-0.5 text-xs font-bold tabular-nums text-[#FAF4EC]"
+                                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#4A3228] px-2 py-0.5 text-xs font-bold tabular-nums text-[#FAF4EC]"
                                           >
                                             <Clock className="h-3 w-3 shrink-0 text-[#E39A81]" />
                                             <span>{reg.horario}</span>
                                           </span>
-                                          <span className="text-[11px] font-semibold tabular-nums text-[#4A3228]">
+                                          <span className="min-w-0 break-words text-[11px] font-semibold tabular-nums text-[#4A3228]">
                                             {reg.totalItens}{' '}
                                             {reg.totalItens === 1
                                               ? 'item conferido'
                                               : 'itens conferidos'}
                                           </span>
                                           {reg.descricao && (
-                                            <span className="break-words text-[11px] font-medium text-[#6E584C]">
+                                            <span className="min-w-0 break-words whitespace-normal text-[11px] font-medium text-[#6E584C]">
                                               · &ldquo;{reg.descricao}&rdquo;
                                             </span>
                                           )}
@@ -1781,7 +1797,7 @@ export function InventarioDiarioView() {
 
                                         <span
                                           data-testid={`perfil-contagem-${reg.id}`}
-                                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                          className={`inline-flex max-w-full min-w-0 items-center break-words whitespace-normal rounded-full border px-2.5 py-0.5 text-[10px] font-bold leading-snug ${
                                             reg.tomPerfil === 'balcao'
                                               ? 'border-[#4E7A58]/35 bg-[#E7F2EA] text-[#2A4C32]'
                                               : 'border-[#C86D51]/40 bg-[#F5ECE2] text-[#4A3228]'
@@ -1792,7 +1808,7 @@ export function InventarioDiarioView() {
                                         </span>
                                       </div>
 
-                                      <ul className="divide-y divide-[#E6DACB]">
+                                      <ul className="min-w-0 divide-y divide-[#E6DACB]">
                                         {reg.itens.map((item) => {
                                           const delta = item.variacao;
                                           const zerado =
@@ -1812,22 +1828,22 @@ export function InventarioDiarioView() {
                                             <li
                                               key={`${reg.id}-${item.produtoId}`}
                                               data-testid={`linha-turno-${dia.dataIso}-${resumoTurno.turno}-${item.produtoId}`}
-                                              className={`grid grid-cols-[minmax(0,1fr)_4.25rem_4.75rem] items-center gap-2 px-3 py-2 text-xs tabular-nums sm:grid-cols-[minmax(0,1fr)_5.5rem_6rem] ${
+                                              className={`grid min-w-0 grid-cols-[minmax(0,1fr)_3.75rem_4.5rem] items-center gap-1.5 overflow-hidden px-2.5 py-2 text-xs tabular-nums min-[390px]:grid-cols-[minmax(0,1fr)_4.5rem_5.25rem] sm:grid-cols-[minmax(0,1fr)_5.5rem_6rem] sm:gap-2 sm:px-3 ${
                                                 zerado ? 'bg-[#FCE8E4]/45' : ''
                                               }`}
                                             >
                                               <div className="min-w-0">
-                                                <span className="block break-words font-medium text-[#2C1E18]">
+                                                <span className="block min-w-0 break-words whitespace-normal font-medium leading-snug text-[#2C1E18]">
                                                   {item.produtoNome}
                                                 </span>
                                                 {eqPaesItem && (
-                                                  <span className="block text-[10px] font-semibold tabular-nums text-[#6E584C]">
+                                                  <span className="mt-0.5 block min-w-0 break-words whitespace-normal text-[10px] font-semibold leading-snug tabular-nums text-[#6E584C]">
                                                     {eqPaesItem}
                                                   </span>
                                                 )}
                                               </div>
                                               <span
-                                                className={`text-right font-bold tabular-nums ${
+                                                className={`min-w-0 break-words whitespace-normal text-right font-bold leading-snug tabular-nums ${
                                                   zerado
                                                     ? 'text-[#9A2F1B]'
                                                     : 'text-[#2C1E18]'
@@ -1837,7 +1853,7 @@ export function InventarioDiarioView() {
                                                 {item.unidade}
                                               </span>
                                               <span
-                                                className={`text-right font-semibold tabular-nums ${
+                                                className={`min-w-0 break-words whitespace-normal text-right font-semibold leading-snug tabular-nums ${
                                                   delta !== null && delta > 0
                                                     ? 'text-[#2A4C32]'
                                                     : delta !== null &&

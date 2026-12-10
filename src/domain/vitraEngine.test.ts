@@ -2971,3 +2971,47 @@ test('Atualizações Vitra (Itens 1 a 5): Solicitar reposição em Zerado/Críti
   assert.equal(a11yBalcao.exibirBotaoAlternancia, false);
   assert.equal(a11yBalcao.fonteGrandeAtiva, false);
 });
+
+test('Responsividade 360px–414px: Histórico de Balanços, cabeçalhos, cartões e modais sem estouro horizontal', () => {
+  const ler = (rel: string) =>
+    readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const inventario = ler('../features/InventarioDiarioView.tsx');
+  const shell = ler('../components/layout/AppShell.tsx');
+  const vitrine = ler('../features/VitrineDashboardView.tsx');
+  const estoque = ler('../features/EstoqueListaView.tsx');
+  const modalProduto = ler('../components/modals/NovoProdutoModal.tsx');
+  const scanner = ler('../components/modals/BarcodeScannerModal.tsx');
+  const css = ler('../index.css');
+
+  // RESUMO DO DIA: colunas equilibradas, min-w-0 e quebra segura nos cabeçalhos
+  assert.match(inventario, /vitra-tabela-cabecalho/);
+  assert.match(inventario, /grid-cols-\[minmax\(0,1fr\)_4rem_6\.25rem\]/);
+  assert.match(
+    inventario,
+    /min-w-0 break-words whitespace-normal text-right leading-tight">\s*Movimentação/
+  );
+  assert.match(inventario, /data-testid=\{`resumo-dia-\$\{dia\.dataIso\}`\}\s*className="min-w-0 space-y-1\.5 overflow-hidden"/);
+  // Filtros de período em 2 colunas no celular estreito (sem truncar "7 dias"/"Todas")
+  assert.match(inventario, /grid-cols-2 gap-1\.5[^"]*min-\[420px\]:grid-cols-4/);
+  assert.doesNotMatch(inventario, /className="truncate sm:hidden"/);
+  // Acordeão Ver por turno quebra linha sem cortar
+  assert.match(inventario, /min-w-0 flex-1 break-words whitespace-normal leading-snug">\s*Ver por turno/);
+
+  // Cabeçalho, barra de Fonte Grande e navegação inferior
+  assert.match(shell, /toggle-fonte-grande-gestao-btn[\s\S]{0,200}w-full max-w-full min-w-0/);
+  assert.doesNotMatch(shell, /className="truncate text-\[11px\] leading-none"/);
+  assert.match(shell, /<main className="[^"]*min-w-0[^"]*overflow-x-hidden/);
+
+  // Cartões de Alertas e Estoque sem whitespace-nowrap nos botões de ação
+  assert.doesNotMatch(vitrine, /whitespace-nowrap">Confirmar reposição/);
+  assert.doesNotMatch(vitrine, /whitespace-nowrap">\{botaoSolicitar\.rotulo\}/);
+  assert.match(estoque, /estoque-equivalencia-paes-[\s\S]{0,120}max-w-full min-w-0/);
+
+  // Modais: grid de quantidades e entradas com min-w-0
+  assert.doesNotMatch(modalProduto, /min-\[360px\]:grid-cols-3/);
+  assert.match(modalProduto, /min-\[420px\]:grid-cols-3/);
+  assert.match(scanner, /max-w-md min-w-0 space-y-4 overflow-x-hidden/);
+
+  // CSS: cabeçalho de tabela compacto apenas na Gestão em telas estreitas
+  assert.match(css, /\.vitra-a11y-gestao \.vitra-tabela-cabecalho/);
+});

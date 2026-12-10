@@ -156,7 +156,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Cabeçalho Cacau/Espresso (#4A3228) com Safe Area */}
       <div className="sticky top-0 z-30 w-full max-w-full">
         <header className="w-full max-w-full border-b border-[#3D281E] bg-[#4A3228] pb-2.5 pl-[max(0px,env(safe-area-inset-left))] pr-[max(0px,env(safe-area-inset-right))] pt-[calc(env(safe-area-inset-top)+0.75rem)] text-[#FAF4EC] shadow-vitra">
-          <div className="mx-auto flex min-h-[44px] w-full max-w-5xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
+          <div className="mx-auto flex min-h-[44px] w-full max-w-5xl min-w-0 flex-wrap items-center justify-between gap-2 px-3 sm:flex-nowrap sm:gap-3 sm:px-6">
             {/* Zona 1: Marca Vitra */}
             <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-initial">
               <span
@@ -320,7 +320,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {acessibilidadeVisual.exibirBotaoAlternancia && (
         <div
           data-testid="barra-acessibilidade-gestao"
-          className="w-full max-w-full border-b border-[#C9B59F] bg-[#EFE4D6] px-3.5 py-2 sm:px-6"
+          className="w-full max-w-full overflow-x-hidden border-b border-[#C9B59F] bg-[#EFE4D6] px-3 py-2 sm:px-6"
         >
           <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-wrap items-center justify-between gap-2">
             <span className="min-w-0 break-words text-xs font-bold text-[#2C1E18]">
@@ -331,32 +331,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={alternarFonteGrandeGestao}
               aria-pressed={acessibilidadeVisual.fonteGrandeAtiva}
               data-testid="toggle-fonte-grande-gestao-btn"
-              className={`inline-flex min-h-[44px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors ${
+              className={`inline-flex min-h-[44px] w-full max-w-full min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-center text-xs font-bold transition-colors min-[410px]:w-auto sm:px-3.5 ${
                 acessibilidadeVisual.fonteGrandeAtiva
                   ? 'border-[#2C1A12] bg-[#2C1A12] text-white shadow-xs hover:bg-[#1E110B]'
                   : 'border-[#8C735F] bg-[#FFFDF9] text-[#2C1E18] hover:bg-[#EDE0D1]'
               }`}
             >
               <Type className="h-4 w-4 shrink-0" />
-              <span>{acessibilidadeVisual.rotuloBotao}</span>
+              <span className="min-w-0 break-words whitespace-normal leading-tight">
+                {acessibilidadeVisual.rotuloBotao}
+              </span>
             </button>
           </div>
         </div>
       )}
 
       {/* Conteúdo Principal otimizado para leitura em lista no celular */}
-      <main className="mx-auto w-full max-w-5xl space-y-3.5 overflow-x-hidden px-3.5 pb-[calc(env(safe-area-inset-bottom)+6.25rem)] pt-3.5 sm:space-y-4 sm:px-6 sm:pt-5 md:pb-8">
+      <main className="mx-auto w-full max-w-5xl min-w-0 space-y-3.5 overflow-x-hidden px-3 pb-[calc(env(safe-area-inset-bottom)+6.5rem)] pt-3.5 sm:space-y-4 sm:px-6 sm:pt-5 md:pb-8">
         {/* Aviso compacto nas telas de Estoque e Balanço quando há alertas pendentes */}
         {totalAlertas > 0 && abaAtiva !== 'vitrine' && (
           <button
             type="button"
             onClick={() => selecionarAba('vitrine')}
             data-testid="compact-urgent-alerts-bar"
-            className="flex min-h-[44px] w-full max-w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-2xl border border-[#B53A22]/35 bg-[#FCE8E4] px-3.5 py-2.5 text-left text-xs font-semibold text-[#7F2312] shadow-vitra transition-colors hover:bg-[#F9D8D1]"
+            className="flex min-h-[44px] w-full max-w-full min-w-0 flex-wrap items-center justify-between gap-2 overflow-hidden rounded-2xl border border-[#B53A22]/35 bg-[#FCE8E4] px-3 py-2.5 text-left text-xs font-semibold text-[#7F2312] shadow-vitra transition-colors hover:bg-[#F9D8D1] sm:flex-nowrap sm:px-3.5"
           >
-            <span className="flex min-w-0 flex-1 items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-[#B53A22]" />
-              <span className="min-w-0 truncate tabular-nums">
+            <span className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B53A22] sm:mt-0" />
+              <span className="min-w-0 break-words whitespace-normal leading-snug tabular-nums">
                 {totalAlertas}{' '}
                 {totalAlertas === 1
                   ? 'alerta de reposição'
@@ -368,7 +370,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   .join(', ')}
               </span>
             </span>
-            <span className="shrink-0 whitespace-nowrap rounded-lg bg-[#9A2F1B] px-2.5 py-1.5 text-[11px] font-bold text-[#FAF4EC]">
+            <span className="shrink-0 rounded-lg bg-[#9A2F1B] px-2.5 py-1.5 text-[11px] font-bold text-[#FAF4EC]">
               Ver Alertas
             </span>
           </button>
@@ -466,8 +468,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         className="fixed bottom-0 inset-x-0 z-40 w-full max-w-full border-t border-[#3D281E] bg-[#4A3228] pb-[max(0.25rem,env(safe-area-inset-bottom))] pl-[max(0px,env(safe-area-inset-left))] pr-[max(0px,env(safe-area-inset-right))] text-[#FAF4EC] shadow-vitra md:hidden"
       >
         <div
-          className={`mx-auto grid w-full max-w-lg grid-cols-3 items-center gap-1.5 px-3 ${
-            acessibilidadeVisual.fonteGrandeAtiva ? 'h-[4.5rem]' : 'h-16'
+          className={`mx-auto grid w-full max-w-lg min-w-0 grid-cols-3 items-center gap-1 px-2.5 sm:gap-1.5 sm:px-3 ${
+            acessibilidadeVisual.fonteGrandeAtiva
+              ? 'min-h-[4.75rem] py-1'
+              : 'min-h-[4rem] py-1'
           }`}
         >
           {abasPermitidas.map((aba) => {
@@ -481,7 +485,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-current={ativa ? 'page' : undefined}
                 onClick={() => selecionarAba(aba)}
                 data-testid={`mobile-nav-${aba}`}
-                className={`relative flex h-12 min-h-[44px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1.5 transition-colors ${
+                className={`relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-xl px-1 py-1 transition-colors ${
                   ativa
                     ? 'bg-[#3D281E] font-semibold text-[#FAF4EC]'
                     : 'text-[#D9C8B8] hover:text-[#FAF4EC]'
@@ -503,7 +507,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </span>
                   )}
                 </div>
-                <span className="truncate text-[11px] leading-none">
+                <span className="max-w-full min-w-0 break-words text-center text-[11px] leading-tight">
                   {cfg.rotuloMobile}
                 </span>
               </button>

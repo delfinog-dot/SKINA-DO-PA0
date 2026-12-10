@@ -395,7 +395,7 @@ export function NovoProdutoModal({
         data-testid="novo-produto-modal"
         className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-full items-end justify-center overflow-hidden bg-[#2C1E18]/55 p-0 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-xs sm:items-center sm:p-4"
       >
-        <div className="max-h-[90dvh] w-full max-w-lg overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-vitra-lg sm:rounded-2xl sm:p-6">
+        <div className="max-h-[90dvh] w-full max-w-lg min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-[#DFD2C2] bg-[#FBF6EF] p-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-vitra-lg sm:rounded-2xl sm:p-6">
           <div className="flex min-w-0 items-center justify-between gap-3 border-b border-[#DFD2C2] pb-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#4A3228] text-[#FAF4EC]">
@@ -558,7 +558,7 @@ export function NovoProdutoModal({
             </div>
 
             {/* Saldo, Meta ideal e Estoque mínimo (teto 120, máx. 3 dígitos) */}
-            <div className="grid min-w-0 grid-cols-1 gap-3 min-[360px]:grid-cols-3">
+            <div className="grid min-w-0 grid-cols-2 gap-3 min-[420px]:grid-cols-3">
               <div className="min-w-0">
                 <label
                   htmlFor="np-saldo"
@@ -615,7 +615,7 @@ export function NovoProdutoModal({
                 />
               </div>
 
-              <div className="min-w-0">
+              <div className="col-span-2 min-w-0 min-[420px]:col-span-1">
                 <label
                   htmlFor="np-minimo"
                   className="mb-1 block break-words text-xs font-semibold text-[#4A3228]"
@@ -647,17 +647,17 @@ export function NovoProdutoModal({
             {/* Sugestão de Quantidade Mínima (pode ser aceita ou editada manualmente) */}
             <div
               data-testid="sugestao-estoque-minimo-box"
-              className="flex flex-col gap-2 rounded-xl border border-[#D97706]/30 bg-[#FBF0D9]/65 p-3 sm:flex-row sm:items-center sm:justify-between"
+              className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-xl border border-[#D97706]/30 bg-[#FBF0D9]/65 p-3 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0 flex-1 space-y-0.5">
-                <p className="flex items-center gap-1.5 text-xs font-bold text-[#78350F]">
-                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#B45309]" />
-                  <span>
+                <p className="flex min-w-0 items-start gap-1.5 text-xs font-bold text-[#78350F]">
+                  <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+                  <span className="min-w-0 break-words">
                     Sugestão de mínimo: {sugestaoMinimo.minimoSugerido}{' '}
                     {unidadeEfetiva}
                   </span>
                 </p>
-                <p className="text-[11px] leading-snug text-[#8A3E07]">
+                <p className="break-words text-[11px] leading-snug text-[#8A3E07]">
                   {sugestaoMinimo.justificativa}
                 </p>
               </div>
@@ -667,7 +667,7 @@ export function NovoProdutoModal({
                 disabled={salvando || minimoJaIgualSugestao}
                 onClick={handleAplicarSugestaoMinimo}
                 data-testid="sugerir-minimo-btn"
-                className="inline-flex min-h-[40px] shrink-0 touch-manipulation items-center justify-center rounded-xl border border-[#B45309]/40 bg-[#FBF6EF] px-3 py-1.5 text-xs font-bold text-[#78350F] transition-colors hover:bg-[#F6E3BC] disabled:opacity-55"
+                className="inline-flex min-h-[40px] max-w-full shrink-0 touch-manipulation items-center justify-center whitespace-normal break-words rounded-xl border border-[#B45309]/40 bg-[#FBF6EF] px-3 py-1.5 text-center text-xs font-bold text-[#78350F] transition-colors hover:bg-[#F6E3BC] disabled:opacity-55"
               >
                 {minimoJaIgualSugestao
                   ? 'Sugestão aplicada'
@@ -683,7 +683,7 @@ export function NovoProdutoModal({
               >
                 Código de barras / ref. (opcional)
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <input
                   id="np-codigo-pdv"
                   data-testid="novo-produto-codigo-input"
@@ -700,7 +700,7 @@ export function NovoProdutoModal({
                   }}
                   onChange={(e) => setCodigoPdv(e.target.value)}
                   placeholder="Ex.: 7894900011517 ou 105"
-                  className={`${classeInputBase} flex-1 font-semibold tabular-nums`}
+                  className={`${classeInputBase} min-w-0 flex-1 font-semibold tabular-nums`}
                 />
                 <button
                   type="button"
@@ -736,7 +736,7 @@ export function NovoProdutoModal({
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
                     <input
                       id="np-cap"
                       data-testid="novo-produto-cap-input"
@@ -756,7 +756,7 @@ export function NovoProdutoModal({
                         )
                       }
                       placeholder={`Ex.: ${PADRAO_LOJA_CAPACIDADE_BANDEJA_PAES}`}
-                      className={`${classeInputBase} bg-[#FBF6EF] font-bold tabular-nums`}
+                      className={`${classeInputBase} min-w-0 flex-1 bg-[#FBF6EF] font-bold tabular-nums`}
                     />
                     {capacidadeBandeja.trim() !==
                       String(PADRAO_LOJA_CAPACIDADE_BANDEJA_PAES) && (
@@ -780,19 +780,19 @@ export function NovoProdutoModal({
                 {/* Peso de referência para conversão em kg (exclusivo do setor de Pães) */}
                 <div
                   data-testid="novo-produto-peso-paes-group"
-                  className="space-y-2 border-t border-[#DFD2C2]/80 pt-3"
+                  className="min-w-0 space-y-2 border-t border-[#DFD2C2]/80 pt-3"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <label
                       htmlFor="np-peso-kg"
-                      className="block text-xs font-semibold text-[#4A3228]"
+                      className="block min-w-0 break-words text-xs font-semibold text-[#4A3228]"
                     >
                       Peso de referência em kg (exclusivo Pães)
                     </label>
                     <div
                       role="group"
                       aria-label="Base do peso de referência"
-                      className="inline-flex rounded-lg border border-[#DFD2C2] bg-[#FBF6EF] p-0.5"
+                      className="inline-flex max-w-full flex-wrap rounded-lg border border-[#DFD2C2] bg-[#FBF6EF] p-0.5"
                     >
                       <button
                         type="button"
@@ -825,8 +825,8 @@ export function NovoProdutoModal({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative min-w-[140px] flex-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <div className="relative min-w-[9rem] flex-1">
                       <input
                         id="np-peso-kg"
                         data-testid="novo-produto-peso-kg-input"
@@ -890,7 +890,7 @@ export function NovoProdutoModal({
                   {previaEquivalenciaPaes && (
                     <p
                       data-testid="novo-produto-previa-equivalencia-paes"
-                      className="rounded-lg border border-[#4E7A58]/30 bg-[#E7F2EA]/75 px-2.5 py-1.5 text-[11px] font-semibold tabular-nums text-[#2A4C32]"
+                      className="break-words rounded-lg border border-[#4E7A58]/30 bg-[#E7F2EA]/75 px-2.5 py-1.5 text-[11px] font-semibold tabular-nums text-[#2A4C32]"
                     >
                       Equivalência na vitrine: {previaEquivalenciaPaes}
                     </p>
