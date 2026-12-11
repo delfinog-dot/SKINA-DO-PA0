@@ -1,119 +1,127 @@
-# Vitra | Skina do Pão
+# 🥖 Vitra (Skina do Pão)
 
-Aplicação web responsiva (mobile-first para celular e tablet) focada exclusivamente na **Vitrine Virtual de Reposição** da padaria **Skina do Pão**: espelho visual de saldos por setor físico (teto operacional unificado de `120` itens / máx. 3 dígitos), contagem manual ou via código de barras (`BarcodeDetector` / leitor com `Enter`) com ajuste automático de entradas e saídas, painel unificado **Pedir para repor** com geração rápida de **lista para WhatsApp** (**Copiar p/ WhatsApp**, somente quantidades, zero módulo financeiro e sem controle de descarte) e sincronização instantânea via **Supabase Auth + PostgreSQL (RLS nas 6 tabelas) + Supabase Realtime (Postgres Changes + Broadcast)**.
+**Vitrine Virtual Operacional (PWA Mobile-First)** desenvolvida sob medida para eliminar rupturas na frente de loja e organizar a reposição diária, o catálogo por setores e o balanço físico por turno da padaria e confeitaria **Skina do Pão**.
 
----
-
-## Principais Recursos da Vitrine Virtual
-
-- **Painel de Reposição Unificado ("Pedir para repor")**:
-  - Consolida todos os alertas pendentes da vitrine em uma única seção e contador (**Pedir para repor**), com confirmação rápida de reposição/chegada e botão **Copiar p/ WhatsApp** preservado para os itens pendentes.
-  - **Botão de reposição inteligente por nível de estoque na Vitrine**: oculto quando o item está **OK** (`saldoAtual >= estoqueIdeal`, salvo alerta pendente), discreto em **Atenção** (`estoqueMinimo < saldoAtual < estoqueIdeal`) e chamativo (respeitando `prefers-reduced-motion`) em **Crítico** ou **Zerado**.
-- **Estoque (Somente Consulta) & Balanço por Setores / Código de Barras**:
-  - Visualização limpa de estoque agrupada por setores (**Pães**, **Salgados**, **Lanches**, **Bolos / Doces**, **Frios**, **Bebidas / Freezer** e **Outros**), com sugestão de estoque mínimo no cadastro, indicadores de validade/tempo, balanço de terceirizados e picos de fabricação quando aplicável.
-  - Histórico de Balanços otimizado para celular com lista alinhada em colunas (`tabular-nums`: **Saldo final** e **Movimentação** `+` entrada / `-` saída) e barra compacta de filtros de período acessível.
-- **Copiar p/ WhatsApp (Zero Dados Financeiros)**: copia com 1 toque o resumo formatado apenas com quantidades e unidades (`pedir X un | atual | meta`) — toda a parte financeira permanece exclusivamente no **VR Tech** (sem integração direta).
+🌐 **Aplicação em Produção:** https://skina-do-pa0.vercel.app/
 
 ---
 
-## 1. Pré-requisitos
+## 🎯 Visão Geral e Recorte do MVP
 
-- **Node.js 22+** e **npm**
-- Um projeto ativo no **[Supabase](https://supabase.com)**
+O **Vitra** substitui controles informais e anotações dispersas por um fluxo digital ágil no celular com sincronização em tempo real, operando de forma independente de frente de caixa/PDV (VR Tech) ou balança e sem módulo financeiro.
 
----
+### Perfis de Acesso
+* **Equipe Balcão (`balcao`):** consulta saldos e status da vitrine e do estoque em modo **Somente consulta**, realiza contagens físicas por setor ou leitor de código de barras nos turnos **Manhã** e **Tarde**, solicita reposição e confirma chegadas na vitrine.
+* **Gestão / Empresária (`gestao`):** visão completa da vitrine, do estoque e do histórico auditável; cadastra, edita e desativa produtos do catálogo; dispara listas consolidadas via WhatsApp; e conta com barra exclusiva de acessibilidade visual (`[ + ] Fonte [ - ]`).
 
-## 2. Instalação e Configuração Passo a Passo
-
-### Passo 1 — Instalar dependências
-
-```bash
-npm install
-```
-
-### Passo 2 — Configurar variáveis de ambiente (`.env.local`)
-
-Copie o arquivo `.env.example` para `.env.local` na raiz do projeto e preencha com a URL e a chave pública (`anon` / `publishable`) do seu projeto Supabase:
-
-```env
-VITE_SUPABASE_URL=https://SEU-PROJETO.supabase.co
-VITE_SUPABASE_ANON_KEY=SUA_CHAVE_PUBLICA_SUPABASE
-PORT=3000
-```
-
-> Nunca coloque a `service_role` key no `.env.local` ou no frontend. O arquivo `.env.local` já está listado no `.gitignore`.
-
-### Passo 3 — Criar as tabelas, políticas RLS, Realtime e carga inicial no Supabase
-
-No painel do Supabase, abra **SQL Editor → New query** e execute, nesta ordem:
-
-1. Todo o conteúdo de [`src/db/schema_vitrine.sql`](./src/db/schema_vitrine.sql) (cria exclusivamente as 6 tabelas normalizadas da vitrine, funções auxiliares sem recursão, políticas de Row Level Security, índice único parcial `idx_alerta_ativo_unico` e publicação Realtime em `estoque_vitrine` e `alertas_reposicao`).
-2. Todo o conteúdo de [`src/db/seed_vitrine.sql`](./src/db/seed_vitrine.sql) (insere de forma idempotente os 6 produtos reais de exemplo da vitrine — Pão Francês, Coxinha de Frango, Enroladinho Assado, Bolo de Cenoura, Coca-Cola Lata e Água Mineral 500ml — e inicializa seus saldos em `estoque_vitrine`).
-
-### Passo 4 — Criar usuários no Supabase Auth e vincular em `public.usuarios`
-
-1. No painel do Supabase, acesse **Authentication → Users → Add user → Create new user** (marque **Auto Confirm User**) e crie contas de teste com **E-mail e Senha**, por exemplo:
-   - `gestao@skinadopao.local` (papel `gestao` — acesso total + botão **+ Novo Produto**)
-   - `balcao@skinadopao.local` (papel `balcao` — contagem digitada, alertas e reposição)
-   - `producao@skinadopao.local` (papel `producao` — acompanhamento de alertas e reposição)
-2. Em seguida, no **SQL Editor**, vincule os usuários criados na tabela `public.usuarios`:
-
-```sql
-INSERT INTO public.usuarios (auth_user_id, nome, papel, ativo)
-SELECT id, 'Gestão Skina do Pão', 'gestao', TRUE
-FROM auth.users
-WHERE email = 'gestao@skinadopao.local'
-ON CONFLICT (auth_user_id) DO UPDATE
-SET nome = EXCLUDED.nome, papel = EXCLUDED.papel, ativo = TRUE;
-
-INSERT INTO public.usuarios (auth_user_id, nome, papel, ativo)
-SELECT id, 'Atendimento Balcão', 'balcao', TRUE
-FROM auth.users
-WHERE email = 'balcao@skinadopao.local'
-ON CONFLICT (auth_user_id) DO UPDATE
-SET nome = EXCLUDED.nome, papel = EXCLUDED.papel, ativo = TRUE;
-
-INSERT INTO public.usuarios (auth_user_id, nome, papel, ativo)
-SELECT id, 'Equipe Produção', 'producao', TRUE
-FROM auth.users
-WHERE email = 'producao@skinadopao.local'
-ON CONFLICT (auth_user_id) DO UPDATE
-SET nome = EXCLUDED.nome, papel = EXCLUDED.papel, ativo = TRUE;
-```
-
-### Passo 5 — Executar a aplicação
-
-```bash
-npm run dev
-```
-
-Acesse `http://localhost:3000` no navegador (ou em janelas lado a lado simulando celular e tablet no DevTools).
+### Regras de Negócio Validadas
+* **Conversão em `kg` e Bandeja (`bdj`) exclusivas para Pães:** a parametrização de capacidade de bandeja e exibição de peso equivalente (ex.: `6 bdj · 60 un · 3,00 kg`) aplica-se exclusivamente aos produtos do setor **Pães**. Demais setores operam estritamente por unidade (`un`).
+* **Teto numérico unificado (`120`):** todos os campos quantitativos (contagem, reposição, saldo inicial, mínimo e meta ideal) aceitam até 3 dígitos com limite máximo de `120`.
+* **Turnos Manhã e Tarde com horário exato (`HH:mm`):** remoção de *Troca de Turno*; toda contagem registra o turno (**Manhã** ou **Tarde**) e o horário exato de conclusão no Histórico de Balanços.
+* **Solicitação Unificada de Reposição:** o botão **Solicitar reposição** funciona em `Zerado`, `Crítico` e `Atenção`, atualizando o estado e a interface na hora sem recarregamento.
+* **Fluxo Pós-Balanço:** ao encerrar uma contagem, o sistema redireciona automaticamente para a tela de **Alertas** destacando os itens que necessitam de reposição urgente naquele momento.
+* **Operação sem Kanban e sem Descarte Manual:** entradas e saídas líquidas são deduzidas automaticamente pela diferença entre os saldos físicos conferidos.
 
 ---
 
-## 3. Comandos de Verificação e Testes
+## 🛠️ Stack Tecnológica
+
+| Tecnologia | Versão | Papel no Projeto |
+| :--- | :--- | :--- |
+| **TypeScript** | `7.0+ (Strict)` | Tipagem estática das entidades, regras de domínio, perfis e componentes React |
+| **React** | `19.0.1` | Interface reativa para Alertas, Estoque Atual, Balanço e Histórico |
+| **Tailwind CSS** | `4.3.3` | Design system mobile-first responsivo (`360px`–`414px`), safe-area iOS e escala proporcional de acessibilidade |
+| **Vite + PWA** | `8.3.0 / 2.0.0` | Build rápido e suporte PWA com `vite-plugin-pwa`, Service Worker (`sw.js`) e `manifest.webmanifest` |
+| **ZXing (`@zxing`)** | `0.2.1 / 0.23.0` | Leitura óptica de código de barras via câmera traseira (Android e iOS/Safari) com fallback manual/leitor físico |
+| **Supabase** | `2.119.2` | Banco PostgreSQL relacional (6 tabelas), autenticação, Row Level Security (RLS) e sincronização Realtime + Broadcast |
+| **Vercel + GitHub** | Produção | Deploy contínuo sob HTTPS habilitando câmera mobile e atualizações instantâneas |
+
+---
+
+## 📂 Estrutura Principal do Projeto
+
+```text
+SKINA-DO-PA0/
+├── public/
+│   ├── manifest.webmanifest              # Manifesto PWA (Adicionar à Tela de Início)
+│   └── pwa-192x192.png                   # Ícones do aplicativo mobile
+├── src/
+│   ├── components/
+│   │   └── layout/
+│   │       └── AppShell.tsx              # Cabeçalho, navegação mobile e controle [ + ] Fonte [ - ] da Gestão
+│   ├── context/
+│   │   └── BakeryContext.tsx             # Estado global, Supabase Realtime/Broadcast e fluxo pós-balanço
+│   ├── domain/
+│   │   ├── vitraEngine.ts                # Regras puras de negócio (status, sugestão, kg em Pães e WhatsApp)
+│   │   └── vitraEngine.test.ts           # Testes unitários automatizados do domínio
+│   ├── features/
+│   │   ├── LoginView.tsx                 # Autenticação vinculada aos perfis da Skina do Pão
+│   │   ├── VitrineDashboardView.tsx      # Painel de Alertas, prioridades, reposição unificada e WhatsApp
+│   │   ├── EstoqueListaView.tsx          # Estoque por setor (Somente consulta) e cadastro/edição (Gestão)
+│   │   └── InventarioDiarioView.tsx      # Balanço por turno (Manhã/Tarde), scanner de barras e Histórico
+│   ├── lib/
+│   │   └── supabase.ts                   # Cliente Supabase e configuração de canais em tempo real
+│   ├── App.tsx                           # Roteamento por perfil e abas principais
+│   ├── index.css                         # Tema Vitra e escala responsiva .vitra-a11y-gestao
+│   └── main.tsx                          # Inicialização da aplicação e atualização automática do PWA
+├── index.html
+├── package.json
+└── vite.config.ts
+```
+
+---
+
+## ⚙️ Requisitos e Instalação Local
+
+### Pré-requisitos
+* **Node.js** `20.x` ou superior e **npm** `10.x+`
+* Projeto configurado no **Supabase** com as 6 tabelas normalizadas (`usuarios`, `produtos`, `estoque_vitrine`, `conferencias_vitrine`, `alertas_reposicao` e `reposicoes_vitrine`), políticas **RLS** e **Realtime** habilitados
+
+### Passo a Passo
+
+1. **Clone o repositório e instale as dependências:**
+   ```bash
+   git clone https://github.com/delfinog-dot/SKINA-DO-PA0.git
+   cd SKINA-DO-PA0
+   npm install
+   ```
+
+2. **Configure as variáveis de ambiente:**
+   Crie um arquivo `.env` na raiz do projeto (a partir do `.env.example`) e preencha com as credenciais públicas do seu projeto Supabase:
+   ```env
+   VITE_SUPABASE_URL=https://seu-projeto.supabase.co
+   VITE_SUPABASE_ANON_KEY=sua-chave-publica-anon
+   ```
+   > ⚠️ **Segurança:** nunca versione o arquivo `.env` nem exponha chaves privadas (`service_role`) no código frontend.
+
+3. **Execute o servidor de desenvolvimento:**
+   ```bash
+   npm run dev
+   ```
+   Acesse `http://localhost:5173` no navegador.
+
+---
+
+## 🧪 Scripts Disponíveis
 
 | Comando | Descrição |
-| --- | --- |
-| `npm run dev` | Inicia o servidor Express + Vite em `http://localhost:3000` |
-| `npm run lint` | Verifica toda a tipagem TypeScript (`tsc --noEmit`) |
-| `npm test` | Executa a suíte de testes unitários de domínio (`src/domain/vitraEngine.test.ts`) |
-| `npm run build` | Gera o bundle otimizado de produção em `dist/` |
-
-### Roteiro rápido para validar a demonstração
-
-1. **Login real e controle de acesso**: entre com `gestao@skinadopao.local` (vê o botão **+ Novo Produto**) e em outra aba anônima/aparelho com `balcao@skinadopao.local` (opera vitrine e contagem sem cadastro de catálogo).
-2. **Contagem digitada e alerta único**: digite um valor abaixo do mínimo ou `0` em um produto e clique em **Salvar** — o alerta abre sem duplicar mesmo após novas contagens baixas.
-3. **Tempo real entre dois aparelhos e duas filas de reposição**: observe a segunda aba/aparelho atualizar automaticamente o saldo, separar itens entre **Retirar para Vitrine** e **Pedir para Repor**, ou mover uma bebida para compra externa ao clicar em **Sem reserva (pedir compra)**.
-4. **Lista de WhatsApp sem valores financeiros**: clique em **Copiar lista para WhatsApp** na fila **Pedir para Repor** e cole o texto contendo exclusivamente quantidades e metas da vitrine.
-5. **Reposição encerrando alerta**: informe a quantidade reposta e clique em **Confirmar Reposição** (ou **Repor na Vitrine** / **Confirmar Chegada / Repor**) — ao ultrapassar o mínimo, o alerta passa para `resolvido` nas duas telas.
-6. **Saldo estático**: mantenha a tela aberta sem interagir — nenhum item sofre baixa automática em segundo plano.
-7. **Modo offline honesto**: ative *Offline* na aba *Network* do navegador e tente salvar uma contagem — o sistema exibe o banner `"Sem conexão com a internet — as alterações não foram sincronizadas"` e não simula gravação concluída.
+| :--- | :--- |
+| `npm run dev` | Inicia o servidor de desenvolvimento local |
+| `npm run lint` | Executa a verificação de tipos TypeScript (`tsc --noEmit`) |
+| `npm test` | Roda a suíte de testes unitários de domínio (`src/domain/vitraEngine.test.ts`) |
+| `npm run build` | Gera o pacote otimizado de produção e o Service Worker PWA |
+| `npm run preview` | Visualiza localmente o build gerado em `dist/` |
 
 ---
 
-## 4. Limitações Conhecidas desta Versão
+## 📱 Instalação como Aplicativo no Celular (PWA)
 
-- **Notificações com o navegador/aplicativo fechado**: nesta versão, os alertas funcionam em tempo real na tela (via Supabase Realtime), com aviso sonoro discreto e disparo pela `Notification API` do navegador enquanto o aplicativo estiver aberto em uma aba/tela. O envio de notificações push nativas com o navegador totalmente fechado em segundo plano exige infraestrutura adicional de **Web Push (chaves VAPID) + Service Worker + Supabase Edge Function/Webhook**, prevista para evolução futura.
-- **Sem integração direta com o caixa VR Tech**: o sistema não realiza polling nem importa vendas automaticamente do PDV/balança VR Tech nesta etapa. Toda alteração de saldo na vitrine ocorre exclusivamente por ação explícita da equipe (contagem digitada ou reposição confirmada).
-- **Escopo estrito de vitrine**: módulos de leitura de notas fiscais, compras, estoque de depósito/câmara fria e relatórios financeiros não fazem parte desta versão (as rotas `/api/notas` e `/api/notas/*` permanecem bloqueadas com HTTP `403`).
+1. Abra **https://skina-do-pa0.vercel.app/** no **Chrome** (Android) ou **Safari** (iPhone/iOS).
+2. Toque no menu do navegador (**Compartilhar** no iOS ou **⋮** no Android) e selecione **Adicionar à Tela de Início** / **Instalar aplicativo**.
+3. O Vitra será instalado como aplicativo nativo em tela cheia, com suporte à câmera traseira para leitura de código de barras.
+
+---
+
+## 👩‍💻 Autoria
+
+Desenvolvido por **Gabrielly Delfino de Souza Pereira** para a **Skina do Pão**.
