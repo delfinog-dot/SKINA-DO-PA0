@@ -25,11 +25,11 @@ ALTER TABLE public.produtos
 UPDATE public.produtos
 SET
   unidade_controle = CASE
-    WHEN categoria = 'panificacao' AND origem = 'producao_propria'
+    WHEN categoria = 'panificacao'
+      AND origem = 'producao_propria'
+      AND unidade_controle IN ('unidade', 'bandeja', 'kg')
       THEN unidade_controle
-    WHEN unidade_controle = 'bandeja'
-      THEN 'unidade'
-    ELSE unidade_controle
+    ELSE 'unidade'
   END,
   capacidade_bandeja = CASE
     WHEN categoria = 'panificacao'
@@ -41,8 +41,9 @@ SET
 WHERE
   (
     NOT (categoria = 'panificacao' AND origem = 'producao_propria')
-    AND (capacidade_bandeja IS NOT NULL OR unidade_controle = 'bandeja')
+    AND (capacidade_bandeja IS NOT NULL OR unidade_controle <> 'unidade')
   )
+  OR unidade_controle = 'duzia'
   OR (
     capacidade_bandeja IS NOT NULL
     AND (capacidade_bandeja < 1 OR capacidade_bandeja > 120)
@@ -64,8 +65,12 @@ ALTER TABLE public.produtos
   DROP CONSTRAINT IF EXISTS chk_vitra_unidade_bandeja_valida,
   ADD CONSTRAINT chk_vitra_unidade_bandeja_valida
   CHECK (
-    unidade_controle <> 'bandeja'
-    OR (categoria = 'panificacao' AND origem = 'producao_propria')
+    unidade_controle = 'unidade'
+    OR (
+      unidade_controle IN ('bandeja', 'kg')
+      AND categoria = 'panificacao'
+      AND origem = 'producao_propria'
+    )
   );
 
 -- [BUG-03] Tetos numéricos unificados em 120 (estoque_minimo/estoque_ideal vivem em estoque_vitrine)

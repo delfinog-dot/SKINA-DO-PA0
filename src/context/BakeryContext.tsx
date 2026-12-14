@@ -801,6 +801,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const alertasRemotosRecentesRef = useRef<Map<string, number>>(new Map());
   const saldosTempoRealRecentesRef = useRef<Map<string, number>>(new Map());
   const produtosOcupadosSyncRef = useRef<Set<string>>(new Set());
+  const salvandoContagemLoteSyncRef = useRef<boolean>(false);
   const categoriasLocaisPorProdutoRef = useRef<
     Map<string, CategoriaProdutoVitrine>
   >(new Map());
@@ -1183,10 +1184,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       alertasLocaisRecentesRef.current.clear();
       alertasRemotosRecentesRef.current.clear();
       produtosOcupadosSyncRef.current.clear();
+      salvandoContagemLoteSyncRef.current = false;
       if (limparCategoriasLocais) {
         categoriasLocaisPorProdutoRef.current.clear();
       }
       setCarregandoVitrine(false);
+      setSalvandoContagemLote(false);
       setProdutosEmOperacao({});
       setPerfilAtivo(null);
       setAbaAtiva('vitrine');
@@ -1482,6 +1485,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
             : null;
         if (idRemovido) {
           saldosTempoRealRecentesRef.current.delete(idRemovido);
+          categoriasLocaisPorProdutoRef.current.delete(idRemovido);
           setAlertaTempoRealDestaqueId((prev) =>
             prev === idRemovido ? null : prev
           );
@@ -1492,6 +1496,11 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
             ...prev,
             produtos: removerProdutoDeLista(prev.produtos, idRemovido),
           }));
+        } else if (
+          payload.eventType === 'UPDATE' &&
+          payload.new.categoria !== 'outros'
+        ) {
+          categoriasLocaisPorProdutoRef.current.delete(payload.new.id);
         }
       },
       onAlertaChange: (payload) => {
@@ -1878,6 +1887,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       }
       if (!verificarConexaoAntesDeGravar()) {
         return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+      if (produtosOcupadosSyncRef.current.has(produtoId)) {
+        return {
+          ok: false,
+          erro: 'Operação já em andamento para este produto.',
+        };
       }
 
       const prod = estadoRef.current.produtos.find((p) => p.id === produtoId);
@@ -2269,6 +2284,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           erro: configPeso.erro ?? MENSAGEM_PESO_REFERENCIA_INVALIDO,
         };
       }
+      if (produtosOcupadosSyncRef.current.has(produtoId)) {
+        return {
+          ok: false,
+          erro: 'Atualização já em andamento para este produto.',
+        };
+      }
 
       marcarProdutoOcupado(produtoId, true);
       try {
@@ -2367,6 +2388,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       }
       if (!verificarConexaoAntesDeGravar()) {
         return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+      if (produtosOcupadosSyncRef.current.has(produtoId)) {
+        return {
+          ok: false,
+          erro: 'Operação já em andamento para este produto.',
+        };
       }
 
       const prod = estadoRef.current.produtos.find((p) => p.id === produtoId);
@@ -2583,10 +2610,13 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, erro: msgSessao };
       }
       if (!verificarConexaoAntesDeGravar()) {
-        const msgRede =
-          'Falha de conexão ao solicitar reposição — verifique a internet e tente novamente.';
-        notificar('erro', msgRede);
-        return { ok: false, erro: msgRede };
+        return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+      if (produtosOcupadosSyncRef.current.has(produtoId)) {
+        return {
+          ok: false,
+          erro: 'Solicitação já em andamento para este produto.',
+        };
       }
 
       const prod = estadoRef.current.produtos.find((p) => p.id === produtoId);
@@ -2666,10 +2696,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         alertasLocaisRecentesRef.current.delete(prod.id);
         if (ehErroDeRede(err)) {
           setFalhaRedePendente(true);
-          const msgRede =
-            'Erro de rede ao registrar solicitação no Supabase — verifique sua conexão e tente novamente.';
-          notificar('erro', msgRede);
-          return { ok: false, erro: msgRede };
+          return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
         }
         const diag = diagnosticarErroSupabase(
           err,
@@ -2710,6 +2737,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       }
       if (!verificarConexaoAntesDeGravar()) {
         return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
+      }
+      if (salvandoContagemLoteSyncRef.current) {
+        return {
+          ok: false,
+          erro: 'Uma conferência em lote já está sendo sincronizada.',
+        };
       }
 
       const atual = estadoRef.current;
@@ -2784,6 +2817,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         );
       });
 
+      salvandoContagemLoteSyncRef.current = true;
       setSalvandoContagemLote(true);
       if (sincronizarSaldoAoVivo) {
         for (const rec of itensReconciliados) {
@@ -2990,6 +3024,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         notificar('erro', diag.mensagemAmigavel);
         return { ok: false, erro: diag.mensagemAmigavel };
       } finally {
+        salvandoContagemLoteSyncRef.current = false;
         setSalvandoContagemLote(false);
       }
     },

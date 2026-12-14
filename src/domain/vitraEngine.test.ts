@@ -36,10 +36,12 @@ import {
   codificarCodigoReferenciaSetorLegado,
   consolidarHistoricoPorDiaETurnos,
   contarConferenciasPorPeriodo,
+  criarErroOperacionalSupabase,
   decodificarCodigoPdvParaExibicao,
   descreverConfirmacaoSolicitacaoReposicao,
   descreverSugestaoAlertaReposicao,
   deveSincronizarSaldoAoVivoNaContagem,
+  diagnosticarErroSupabase,
   ehTimestampAjusteAvulsoVitrine,
   escolherFiltroPeriodoParaData,
   executarEmLotesConcorrentes,
@@ -3221,4 +3223,104 @@ test('Refinamentos UI/UX: badge sem corte, alto contraste em Solicitar reposiç�
   assert.match(estoque, /!ehSetorPaes && indicadorTempo/);
   const setorPaes = CATALOGO_SETORES_VITRINE.find((s) => s.id === 'forno')!;
   assert.equal(setorPaes.giroDescricao, 'Giro diário (bdj/un/kg)');
+});
+
+test('Auditoria Técnica & Segurança Full-Stack (Fases 1 a 3): SQL kg/bdj, RLS, erros 401/403, offline único, concorrência e PWA', () => {
+  const ler = (rel: string) =>
+    readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const schema = ler('../db/schema_vitrine.sql');
+  const migracao = ler('../db/migracao_auditoria_lotes_1_4.sql');
+  const service = ler('../services/vitraService.ts');
+  const contexto = ler('../context/BakeryContext.tsx');
+  const supabaseLib = ler('../lib/supabase.ts');
+  const pwaUpdate = ler('../pwa/pwaUpdate.ts');
+  const viteConfig = ler('../../vite.config.ts');
+  const gitignore = ler('../../.gitignore');
+  const manifest = JSON.parse(
+    ler('../../public/manifest.webmanifest')
+  ) as { icons: Array<{ purpose?: string }> };
+
+  // 1) SQL: unidade_controle 'bandeja' e 'kg' restritas exclusivamente a panificacao + producao_propria
+  for (const sql of [schema, migracao]) {
+    assert.match(sql, /unidade_controle IN \('bandeja', 'kg'\)/);
+  }
+
+  // 2) RLS ativo nas 6 tabelas, anon revogado e mutação de produtos exclusiva para vitra_eh_gestao()
+  for (const tabela of [
+    'usuarios',
+    'produtos',
+    'estoque_vitrine',
+    'conferencias_vitrine',
+    'alertas_reposicao',
+    'reposicoes_vitrine',
+  ]) {
+    assert.match(
+      schema,
+      new RegExp(`ALTER TABLE public\\.${tabela} ENABLE ROW LEVEL SECURITY;`)
+    );
+  }
+  assert.match(schema, /REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;/);
+  assert.match(
+    schema,
+    /CREATE POLICY produtos_insert_gestao ON public\.produtos[\s\S]{0,120}public\.vitra_eh_gestao\(\)/
+  );
+  assert.match(
+    schema,
+    /CREATE POLICY produtos_update_gestao ON public\.produtos[\s\S]{0,140}public\.vitra_eh_gestao\(\)/
+  );
+  assert.match(
+    schema,
+    /CREATE POLICY produtos_delete_gestao ON public\.produtos[\s\S]{0,120}public\.vitra_eh_gestao\(\)/
+  );
+
+  // 3) Nenhuma service_role exposta no cliente e .env protegido no .gitignore
+  assert.doesNotMatch(supabaseLib, /service_role/i);
+  assert.doesNotMatch(service, /service_role/i);
+  assert.doesNotMatch(contexto, /service_role/i);
+  assert.match(gitignore, /^\.env$/m);
+  assert.match(gitignore, /^\.env\.local$/m);
+
+  // 4) Preservação de erros 401/403/42501 via criarErroOperacionalSupabase e sem banner offline duplicado
+  const erro403 = criarErroOperacionalSupabase(
+    { code: '42501', status: 403, message: 'new row violates row-level security policy' },
+    'Falha ao atualizar produto'
+  );
+  const diag403 = diagnosticarErroSupabase(erro403);
+  assert.equal(diag403.sessaoOuPermissaoInvalida, true);
+
+  const erro401 = criarErroOperacionalSupabase(
+    { code: 'PGRST301', status: 401, message: 'JWT expired' },
+    'Falha de sessão'
+  );
+  assert.equal(diagnosticarErroSupabase(erro401).sessaoOuPermissaoInvalida, true);
+
+  assert.doesNotMatch(
+    contexto,
+    /Falha de conexão ao solicitar reposição — verifique a internet/
+  );
+  assert.match(contexto, /salvandoContagemLoteSyncRef/);
+
+  // 5) Setor Outros ('subprodutos') com origem manual 'revenda' preserva categoria após reload
+  assert.equal(
+    mapearCategoriaDbParaUi(
+      mapearCategoriaUiParaDb('subprodutos'),
+      'revenda',
+      'Guardanapo Folha Dupla',
+      '710'
+    ),
+    'subprodutos'
+  );
+
+  // 6) Manifesto W3C e Service Worker iOS/Android sem callbacks inválidas nem purpose combinado depreciado
+  assert.equal(
+    manifest.icons.some((i) => i.purpose === 'any maskable'),
+    false
+  );
+  assert.equal(
+    manifest.icons.some((i) => i.purpose === 'maskable'),
+    true
+  );
+  assert.doesNotMatch(pwaUpdate, /onNeedReload/);
+  assert.match(pwaUpdate, /addEventListener\('controllerchange'/);
+  assert.match(viteConfig, /injectRegister:\s*false/);
 });

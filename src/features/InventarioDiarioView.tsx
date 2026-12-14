@@ -925,7 +925,7 @@ export function InventarioDiarioView() {
                         type="button"
                         onClick={() => setProdutoDestaqueId(null)}
                         aria-label="Fechar destaque do item"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#6E584C] hover:bg-[#EDE0D1]"
+                        className="flex min-h-[44px] min-w-[44px] shrink-0 touch-manipulation items-center justify-center rounded-xl text-[#6E584C] hover:bg-[#EDE0D1]"
                       >
                         <X className="h-4 w-4" />
                       </button>

@@ -182,12 +182,22 @@ export function iniciarAtualizacaoAutomaticaPwa(): void {
   }
 
   inicializado = true;
+  const tinhaControllerInicial = Boolean(navigator.serviceWorker.controller);
+
+  // Quando o novo SW ativa via skipWaiting() + clientsClaim(), sinaliza a nova versão
+  // e agenda reload seguro apenas se o operador não estiver preenchendo formulário/modal.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (recarregandoPagina) {
+      executarReloadUnico();
+      return;
+    }
+    if (tinhaControllerInicial) {
+      sinalizarNovaVersaoDisponivel();
+    }
+  });
 
   dispararUpdateSw = registerSW({
     immediate: true,
-    onNeedReload() {
-      sinalizarNovaVersaoDisponivel();
-    },
     onNeedRefresh() {
       sinalizarNovaVersaoDisponivel();
     },

@@ -564,8 +564,9 @@ async function sincronizarAlertaPorSaldoNoBanco(params: {
       .eq('status', 'aberto');
 
     if (errResolve) {
-      throw new Error(
-        `Falha ao encerrar alerta de reposição: ${errResolve.message}`
+      throw criarErroOperacionalSupabase(
+        errResolve,
+        'Falha ao encerrar alerta de reposição'
       );
     }
     return null;
@@ -581,8 +582,9 @@ async function sincronizarAlertaPorSaldoNoBanco(params: {
     .maybeSingle();
 
   if (errBuscaAlerta) {
-    throw new Error(
-      `Falha ao verificar alerta ativo: ${errBuscaAlerta.message}`
+    throw criarErroOperacionalSupabase(
+      errBuscaAlerta,
+      'Falha ao verificar alerta ativo'
     );
   }
 
@@ -598,8 +600,9 @@ async function sincronizarAlertaPorSaldoNoBanco(params: {
       .maybeSingle();
 
     if (errUpdAlerta) {
-      throw new Error(
-        `Falha ao atualizar nível do alerta: ${errUpdAlerta.message}`
+      throw criarErroOperacionalSupabase(
+        errUpdAlerta,
+        'Falha ao atualizar nível do alerta'
       );
     }
     return atualizado ?? { ...alertaAberto, nivel };
@@ -630,8 +633,9 @@ async function sincronizarAlertaPorSaldoNoBanco(params: {
       .maybeSingle();
 
     if (errConcorrente) {
-      throw new Error(
-        `Falha ao recuperar alerta aberto concorrente: ${errConcorrente.message}`
+      throw criarErroOperacionalSupabase(
+        errConcorrente,
+        'Falha ao recuperar alerta aberto concorrente'
       );
     }
 
@@ -647,16 +651,18 @@ async function sincronizarAlertaPorSaldoNoBanco(params: {
         .maybeSingle();
 
       if (errUpdConc) {
-        throw new Error(
-          `Falha ao sincronizar nível do alerta concorrente: ${errUpdConc.message}`
+        throw criarErroOperacionalSupabase(
+          errUpdConc,
+          'Falha ao sincronizar nível do alerta concorrente'
         );
       }
       return atualizadoConc ?? { ...concorrente, nivel };
     }
   }
 
-  throw new Error(
-    `Falha ao abrir alerta de reposição: ${errInsAlerta?.message ?? 'erro desconhecido'}`
+  throw criarErroOperacionalSupabase(
+    errInsAlerta,
+    'Falha ao abrir alerta de reposição'
   );
 }
 
@@ -823,8 +829,9 @@ export async function registrarReposicaoNoBanco({
     .maybeSingle();
 
   if (errAlertaBusca) {
-    throw new Error(
-      `Falha ao consultar alerta antes da reposição: ${errAlertaBusca.message}`
+    throw criarErroOperacionalSupabase(
+      errAlertaBusca,
+      'Falha ao consultar alerta antes da reposição'
     );
   }
 
@@ -843,8 +850,9 @@ export async function registrarReposicaoNoBanco({
       .maybeSingle();
 
     if (errLeituraEstoque) {
-      throw new Error(
-        `Falha ao consultar saldo atual antes da reposição: ${errLeituraEstoque.message}`
+      throw criarErroOperacionalSupabase(
+        errLeituraEstoque,
+        'Falha ao consultar saldo atual antes da reposição'
       );
     }
 
@@ -932,8 +940,9 @@ export async function registrarReposicaoNoBanco({
       .eq('status', 'aberto');
 
     if (errResolve) {
-      throw new Error(
-        `Falha ao resolver alerta após reposição: ${errResolve.message}`
+      throw criarErroOperacionalSupabase(
+        errResolve,
+        'Falha ao resolver alerta após reposição'
       );
     }
   } else if (alertaAberto) {
@@ -946,8 +955,9 @@ export async function registrarReposicaoNoBanco({
         .eq('id', alertaAberto.id);
 
       if (errUpdNivel) {
-        throw new Error(
-          `Falha ao atualizar nível do alerta após reposição: ${errUpdNivel.message}`
+        throw criarErroOperacionalSupabase(
+          errUpdNivel,
+          'Falha ao atualizar nível do alerta após reposição'
         );
       }
     }
@@ -1378,9 +1388,15 @@ export async function atualizarProdutoVitrineNoBanco(
     .select('*')
     .maybeSingle();
 
-  if (errEst || !estoque) {
+  if (errEst) {
+    throw criarErroOperacionalSupabase(
+      errEst,
+      'Falha ao atualizar parâmetros de estoque'
+    );
+  }
+  if (!estoque) {
     throw new Error(
-      `Falha ao atualizar parâmetros de estoque: ${errEst?.message ?? 'registro não encontrado'}`
+      'Falha ao atualizar parâmetros de estoque: registro não encontrado.'
     );
   }
 
@@ -1430,8 +1446,9 @@ export async function removerProdutoVitrineNoBanco(
     .eq('status', 'aberto');
 
   if (errResAlertas) {
-    throw new Error(
-      `Falha ao encerrar alertas do produto: ${errResAlertas.message}`
+    throw criarErroOperacionalSupabase(
+      errResAlertas,
+      'Falha ao encerrar alertas do produto'
     );
   }
 

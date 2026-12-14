@@ -12,7 +12,10 @@ import {
   Package,
   ShoppingBag,
 } from 'lucide-react';
-import { useBakery } from '../context/BakeryContext.tsx';
+import {
+  MENSAGEM_SEM_CONEXAO,
+  useBakery,
+} from '../context/BakeryContext.tsx';
 import { ProductIcon } from '../components/ui/ProductIcon.tsx';
 import {
   CATALOGO_SETORES_VITRINE,
@@ -83,6 +86,14 @@ function LinhaAlertaReposicao({
   const origemEfetiva = item.origem ?? obterOrigemPadraoPorSetor(item.categoria);
 
   const validacaoQtd = validarQuantidadeReposicaoVitrine(qtdDigitada);
+  const margemAteTeto = Math.max(
+    0,
+    LIMITE_MAXIMO_QUANTIDADE_VITRINE - item.quantidadeAtual
+  );
+  const qtdPadraoTeto = Math.min(
+    margemAteTeto,
+    sugestao.quantidadeParaConfirmar
+  );
   const excedeTeto =
     validacaoQtd.valido &&
     validacaoQtd.quantidade !== null &&
@@ -90,10 +101,7 @@ function LinhaAlertaReposicao({
       LIMITE_MAXIMO_QUANTIDADE_VITRINE;
   const qtdConfirmar = editandoQtd
     ? extrairQuantidadeReposicaoInput(qtdDigitada)
-    : Math.min(
-        LIMITE_MAXIMO_QUANTIDADE_VITRINE - item.quantidadeAtual,
-        sugestao.quantidadeParaConfirmar
-      );
+    : qtdPadraoTeto;
 
   const bloqueado = emOperacao || repondoLocal;
 
@@ -216,10 +224,10 @@ function LinhaAlertaReposicao({
         ) : (
           <button
             type="button"
-            disabled={bloqueado}
+            disabled={bloqueado || margemAteTeto < 1}
             onClick={() => {
               const sugerida = Math.min(
-                Math.max(1, LIMITE_MAXIMO_QUANTIDADE_VITRINE - item.quantidadeAtual),
+                Math.max(1, margemAteTeto),
                 calcularQuantidadeSugeridaReposicao(item)
               );
               setQtdDigitada(String(sugerida));
@@ -227,7 +235,9 @@ function LinhaAlertaReposicao({
             }}
             className="min-h-[44px] rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-2.5 py-2 text-xs font-semibold tabular-nums text-[#4A3228] transition-colors hover:bg-[#EDE0D1] disabled:opacity-50"
           >
-            +{Math.max(1, sugestao.quantidadeParaConfirmar)} {item.unidade}
+            {margemAteTeto < 1
+              ? `Teto ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}`
+              : `+${Math.max(1, qtdPadraoTeto)} ${item.unidade}`}
           </button>
         )}
 
@@ -308,7 +318,7 @@ function LinhaItemVitrine({
         window.setTimeout(() => {
           setConfirmadoRecente(false);
         }, 4000);
-      } else {
+      } else if (resultado.erro !== MENSAGEM_SEM_CONEXAO) {
         setErroLocal(
           resultado.erro ??
             'Não foi possível solicitar a reposição. Tente novamente.'

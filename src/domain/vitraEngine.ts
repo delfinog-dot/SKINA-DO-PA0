@@ -704,13 +704,21 @@ export function mapearCategoriaDbParaUi(
       ) {
         return categoriaLocalSalva;
       }
-      if (origem === 'revenda') {
-        return 'frios';
-      }
       const nomeLimpo = (nome ?? '')
         .toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '');
+      if (
+        origem === 'revenda' &&
+        (nomeLimpo.includes('queijo') ||
+          nomeLimpo.includes('presunto') ||
+          nomeLimpo.includes('mussarela') ||
+          nomeLimpo.includes('mortadela') ||
+          nomeLimpo.includes('manteiga') ||
+          nomeLimpo.includes('requeijao'))
+      ) {
+        return 'frios';
+      }
       if (
         nomeLimpo.includes('tapioca') ||
         nomeLimpo.includes('misto') ||
