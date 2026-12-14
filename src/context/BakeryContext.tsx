@@ -88,10 +88,7 @@ import {
   reconciliarItemInventario,
   removerProdutoDeLista,
   ROTULO_TURNO_CONFERENCIA,
-<<<<<<< HEAD
   TAMANHO_FONTE_BALCAO_PADRAO,
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   TAMANHO_FONTE_GESTAO_PADRAO,
   validarParametrosEstoqueProduto,
   validarQuantidadeContagemVitrine,
@@ -121,12 +118,9 @@ const STORAGE_TURNOS_CONFERENCIAS_KEY = 'vitra_skina_turnos_conferencias_v1';
 const STORAGE_COLD_START_CACHE_KEY = 'vitra_skina_cold_start_v1';
 const STORAGE_PESOS_PAES_KEY = 'vitra_skina_pesos_paes_v1';
 const STORAGE_TAMANHO_FONTE_GESTAO_KEY = 'vitra_skina_tamanho_fonte_gestao_v1';
-<<<<<<< HEAD
 const STORAGE_TAMANHO_FONTE_BALCAO_KEY = 'vitra_skina_tamanho_fonte_balcao_v1';
 const STORAGE_CONTRASTE_GESTAO_KEY = 'vitra_skina_contraste_gestao_v1';
 const STORAGE_CONTRASTE_BALCAO_KEY = 'vitra_skina_contraste_balcao_v1';
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 const LIMITE_CONCORRENCIA_CONTAGEM_LOTE = 5;
 const TTL_PODAR_ALERTA_MS = 12_000;
 const LIMITE_CHAVES_MAPA_ALERTAS = 100;
@@ -194,10 +188,7 @@ interface BakeryContextValue {
   modalNotificacaoBloqueadaAberto: boolean;
   acessibilidadeVisual: EstadoAcessibilidadeVisualGestao;
   ajustarTamanhoFonteGestao: (variacao: 1 | -1) => void;
-<<<<<<< HEAD
   alternarContrasteAcessibilidade: () => void;
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   limparSugestaoReposicaoPosBalanco: () => void;
 
   // Sessão real Supabase Auth
@@ -327,7 +318,6 @@ function persistirPesosPaesSalvos(
   }
 }
 
-<<<<<<< HEAD
 function carregarTamanhoFontePorChave(
   chaveStorage: string,
   padrao: number
@@ -355,18 +345,6 @@ function carregarContrastePorChave(
     return padrao;
   } catch {
     return padrao;
-=======
-function carregarTamanhoFonteGestao(): number {
-  try {
-    const salvo = localStorage.getItem(STORAGE_TAMANHO_FONTE_GESTAO_KEY);
-    if (salvo === null) return TAMANHO_FONTE_GESTAO_PADRAO;
-    const tamanho = Number(salvo);
-    return Number.isFinite(tamanho)
-      ? limitarTamanhoFonteGestao(tamanho)
-      : TAMANHO_FONTE_GESTAO_PADRAO;
-  } catch {
-    return TAMANHO_FONTE_GESTAO_PADRAO;
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   }
 }
 
@@ -403,13 +381,7 @@ function mapearCombinadoBancoParaProdutoUi(
   pesoPaesSalvo?: PesoPaesPersistido
 ): ProdutoSkina {
   const origemFinal: ProdutoSkina['origem'] =
-<<<<<<< HEAD
     item.produto.origem ?? obterOrigemPadraoPorSetor(item.produto.categoria);
-=======
-    item.produto.categoria === 'salgados_terceirizados'
-      ? 'terceirizado'
-      : item.produto.origem;
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   const permiteBandeja = permiteBandejaProducaoPaes(
     item.produto.categoria,
     origemFinal
@@ -659,7 +631,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [falhaRedePendente, setFalhaRedePendente] = useState<boolean>(false);
-<<<<<<< HEAD
   const [tamanhoFonteGestao, setTamanhoFonteGestao] = useState<number>(() =>
     carregarTamanhoFontePorChave(
       STORAGE_TAMANHO_FONTE_GESTAO_KEY,
@@ -680,17 +651,11 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   );
 
   const ehPerfilGestaoAtivo = perfilAtivo?.papel === 'gestao';
-=======
-  const [tamanhoFonteGestao, setTamanhoFonteGestao] = useState<number>(
-    carregarTamanhoFonteGestao
-  );
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 
   const acessibilidadeVisual = useMemo(
     () =>
       obterEstadoAcessibilidadeVisual(
         perfilAtivo?.papel,
-<<<<<<< HEAD
         ehPerfilGestaoAtivo ? tamanhoFonteGestao : tamanhoFonteBalcao,
         ehPerfilGestaoAtivo ? altoContrasteGestao : altoContrasteBalcao
       ),
@@ -762,28 +727,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       });
     }
   }, [ehPerfilGestaoAtivo]);
-=======
-        tamanhoFonteGestao
-      ),
-    [perfilAtivo?.papel, tamanhoFonteGestao]
-  );
-
-  const ajustarTamanhoFonteGestao = useCallback((variacao: 1 | -1) => {
-    setTamanhoFonteGestao((atual) => {
-      const proximo = limitarTamanhoFonteGestao(atual + variacao);
-      if (proximo === atual) return atual;
-      try {
-        localStorage.setItem(
-          STORAGE_TAMANHO_FONTE_GESTAO_KEY,
-          String(proximo)
-        );
-      } catch {
-        // ignora erro de armazenamento
-      }
-      return proximo;
-    });
-  }, []);
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -797,7 +740,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       document.documentElement.removeAttribute('data-a11y-gestao');
       document.documentElement.style.removeProperty('--vitra-a11y-font-size');
     }
-<<<<<<< HEAD
     if (acessibilidadeVisual.altoContrasteAtivo) {
       document.documentElement.setAttribute('data-a11y-contraste', 'ativo');
     } else {
@@ -806,18 +748,11 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     return () => {
       document.documentElement.removeAttribute('data-a11y-gestao');
       document.documentElement.removeAttribute('data-a11y-contraste');
-=======
-    return () => {
-      document.documentElement.removeAttribute('data-a11y-gestao');
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
       document.documentElement.style.removeProperty('--vitra-a11y-font-size');
     };
   }, [
     acessibilidadeVisual.fonteGrandeAtiva,
-<<<<<<< HEAD
     acessibilidadeVisual.altoContrasteAtivo,
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
     acessibilidadeVisual.tamanhoFontePx,
   ]);
 
@@ -2126,13 +2061,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       const codigoParaBanco = params.codigoPdv.trim();
 
       const origemFinal: OrigemProdutoDb =
-<<<<<<< HEAD
         params.origemProduto || obterOrigemPadraoPorSetor(params.categoria);
-=======
-        params.categoria === 'salgados'
-          ? 'terceirizado'
-          : params.origemProduto || obterOrigemPadraoPorSetor(params.categoria);
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 
       const configBandeja = normalizarConfiguracaoBandejaProduto({
         setor: params.categoria,
@@ -2313,13 +2242,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       }
 
       const origemFinal: OrigemProdutoDb =
-<<<<<<< HEAD
         params.origemProduto || obterOrigemPadraoPorSetor(params.categoria);
-=======
-        params.categoria === 'salgados'
-          ? 'terceirizado'
-          : params.origemProduto || obterOrigemPadraoPorSetor(params.categoria);
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 
       const configBandeja = normalizarConfiguracaoBandejaProduto({
         setor: params.categoria,
@@ -3255,10 +3178,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       modalNotificacaoBloqueadaAberto,
       acessibilidadeVisual,
       ajustarTamanhoFonteGestao,
-<<<<<<< HEAD
       alternarContrasteAcessibilidade,
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
       limparSugestaoReposicaoPosBalanco,
       autenticarComCredenciais,
       definirSessaoAutenticada,
@@ -3302,10 +3222,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       modalNotificacaoBloqueadaAberto,
       acessibilidadeVisual,
       ajustarTamanhoFonteGestao,
-<<<<<<< HEAD
       alternarContrasteAcessibilidade,
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
       limparSugestaoReposicaoPosBalanco,
       autenticarComCredenciais,
       definirSessaoAutenticada,

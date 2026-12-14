@@ -6,10 +6,7 @@ import {
   BellRing,
   CheckCircle2,
   ClipboardCheck,
-<<<<<<< HEAD
   Contrast,
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   Loader2,
   Lock,
   LogOut,
@@ -122,10 +119,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     alternarSomAlertas,
     acessibilidadeVisual,
     ajustarTamanhoFonteGestao,
-<<<<<<< HEAD
     alternarContrasteAcessibilidade,
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   } = useBakery();
 
   const [saindo, setSaindo] = useState<boolean>(false);
@@ -162,7 +156,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       data-a11y-gestao={
         acessibilidadeVisual.fonteGrandeAtiva ? 'ativa' : 'padrao'
       }
-<<<<<<< HEAD
       data-a11y-contraste={
         acessibilidadeVisual.altoContrasteAtivo ? 'ativo' : 'padrao'
       }
@@ -170,10 +163,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         acessibilidadeVisual.fonteGrandeAtiva ? 'vitra-a11y-gestao' : ''
       } ${
         acessibilidadeVisual.altoContrasteAtivo ? 'vitra-a11y-contraste' : ''
-=======
-      className={`min-h-screen min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#F2E9DF] text-[#2C1E18] ${
-        acessibilidadeVisual.fonteGrandeAtiva ? 'vitra-a11y-gestao' : ''
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
       }`}
     >
       {/* Cabeçalho Cacau/Espresso (#4A3228) com Safe Area */}
@@ -339,21 +328,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-<<<<<<< HEAD
       {/* Controle de escala de fonte e leitura/contraste disponível para Gestão e Equipe Balcão */}
-=======
-      {/* Controle de escala e alto contraste exclusivo da Gestão */}
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
       {acessibilidadeVisual.exibirControleFonte && (
         <div
           data-testid="barra-acessibilidade-gestao"
           className="w-full max-w-full overflow-x-hidden border-b border-[#C9B59F] bg-[#EFE4D6] px-3 py-2 sm:px-6"
         >
-<<<<<<< HEAD
           <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-wrap items-center justify-between gap-2">
-=======
-          <div className="mx-auto flex w-full max-w-5xl min-w-0 items-center">
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
             <div
               role="group"
               aria-label={`Tamanho da fonte: ${acessibilidadeVisual.tamanhoFontePx}px`}
@@ -394,7 +375,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Minus className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-<<<<<<< HEAD
 
             <button
               type="button"
@@ -424,18 +404,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {acessibilidadeVisual.tamanhoFontePx}px
               </span>
             </button>
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
           </div>
         </div>
       )}
 
       {/* Conteúdo Principal otimizado para leitura em lista no celular */}
-<<<<<<< HEAD
       <main className="mx-auto w-full max-w-5xl min-w-0 space-y-3.5 overflow-x-hidden px-3 pb-[calc(env(safe-area-inset-bottom)+7.25rem)] pt-3.5 sm:space-y-4 sm:px-6 sm:pt-5 md:pb-8">
-=======
-      <main className="mx-auto w-full max-w-5xl min-w-0 space-y-3.5 overflow-x-hidden px-3 pb-[calc(env(safe-area-inset-bottom)+6.5rem)] pt-3.5 sm:space-y-4 sm:px-6 sm:pt-5 md:pb-8">
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
         {/* Aviso compacto nas telas de Estoque e Balanço quando há alertas pendentes */}
         {totalAlertas > 0 && abaAtiva !== 'vitrine' && (
           <button
@@ -553,7 +527,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <nav
         aria-label="Navegação móvel"
         data-testid="mobile-bottom-nav"
-<<<<<<< HEAD
         className="fixed bottom-0 inset-x-0 z-40 w-full max-w-full overflow-visible border-t border-[#3D281E] bg-[#4A3228] pb-[max(0.25rem,env(safe-area-inset-bottom))] pl-[max(0px,env(safe-area-inset-left))] pr-[max(0px,env(safe-area-inset-right))] text-[#FAF4EC] shadow-vitra md:hidden"
       >
         <div
@@ -561,15 +534,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             acessibilidadeVisual.fonteGrandeAtiva
               ? 'min-h-[5.25rem] py-1.5'
               : 'min-h-[4.5rem] py-1.5'
-=======
-        className="fixed bottom-0 inset-x-0 z-40 w-full max-w-full border-t border-[#3D281E] bg-[#4A3228] pb-[max(0.25rem,env(safe-area-inset-bottom))] pl-[max(0px,env(safe-area-inset-left))] pr-[max(0px,env(safe-area-inset-right))] text-[#FAF4EC] shadow-vitra md:hidden"
-      >
-        <div
-          className={`mx-auto grid w-full max-w-lg min-w-0 grid-cols-3 items-center gap-1 px-2.5 sm:gap-1.5 sm:px-3 ${
-            acessibilidadeVisual.fonteGrandeAtiva
-              ? 'min-h-[4.75rem] py-1'
-              : 'min-h-[4rem] py-1'
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
           }`}
         >
           {abasPermitidas.map((aba) => {
@@ -583,21 +547,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-current={ativa ? 'page' : undefined}
                 onClick={() => selecionarAba(aba)}
                 data-testid={`mobile-nav-${aba}`}
-<<<<<<< HEAD
                 className={`relative flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-1 overflow-visible rounded-xl px-1 pb-1.5 pt-2.5 transition-colors ${
-=======
-                className={`relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-xl px-1 py-1 transition-colors ${
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                   ativa
                     ? 'bg-[#3D281E] font-semibold text-[#FAF4EC]'
                     : 'text-[#D9C8B8] hover:text-[#FAF4EC]'
                 }`}
               >
-<<<<<<< HEAD
                 <div className="relative inline-flex items-center justify-center overflow-visible px-2">
-=======
-                <div className="relative flex items-center justify-center">
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                   <Icone
                     className={`h-5 w-5 shrink-0 ${
                       ativa ? 'text-[#E39A81]' : ''
@@ -607,11 +563,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <span
                       data-testid="mobile-nav-vitrine-badge"
                       aria-label={`${totalAlertas} alertas de reposição`}
-<<<<<<< HEAD
                       className="absolute -right-2 -top-2 z-10 inline-flex items-center justify-center rounded-full border border-[#2C1E18]/50 bg-[#C86D51] px-1.5 py-0.5 text-[10px] font-extrabold leading-none tabular-nums text-[#FAF4EC] shadow-xs"
-=======
-                      className="absolute -right-3.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#C86D51] px-1 text-[10px] font-bold tabular-nums text-[#FAF4EC]"
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                     >
                       {totalAlertas}
                     </span>

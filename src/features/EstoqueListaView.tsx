@@ -4,10 +4,6 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
-<<<<<<< HEAD
-=======
-  Eye,
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   Flame,
   Loader2,
   Pencil,
@@ -178,7 +174,6 @@ export function EstoqueListaView() {
       data-testid="estoque-lista-view"
       className="w-full max-w-full min-w-0 space-y-3.5 overflow-x-hidden sm:space-y-4"
     >
-<<<<<<< HEAD
       {/* Cabeçalho de Estoque Atual: orientação de uso da tela de Balanço e gestão do catálogo */}
       <div className="flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="w-full min-w-0 md:flex-1">
@@ -189,24 +184,6 @@ export function EstoqueListaView() {
             Estoque Atual
           </h1>
           <p className="mt-0.5 max-w-full break-words text-xs font-medium text-[#4A3228]">
-=======
-      {/* Cabeçalho: somente consulta para Colaboradoras; Gestão cadastra/edita catálogo */}
-      <div className="flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div className="w-full min-w-0 md:flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1
-              id="estoque-lista-heading"
-              className="max-w-full break-words text-lg font-bold tracking-tight text-[#2C1E18] sm:text-xl"
-            >
-              Estoque Atual
-            </h1>
-            <span className="inline-flex max-w-full min-w-0 items-center gap-1 break-words rounded-full border border-[#DFD2C2] bg-[#FBF6EF] px-2.5 py-0.5 text-[11px] font-semibold text-[#6E584C]">
-              <Eye className="h-3 w-3 shrink-0" />
-              <span className="min-w-0 break-words">Somente consulta</span>
-            </span>
-          </div>
-          <p className="mt-0.5 max-w-full break-words text-xs text-[#6E584C]">
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
             Para ajustar saldos físicos, utilize a tela de Balanço
           </p>
         </div>
@@ -381,19 +358,11 @@ export function EstoqueListaView() {
                   <h2 className="text-xs font-bold uppercase tracking-wide text-[#2C1E18] sm:text-sm">
                     {setor.rotuloCurto}
                   </h2>
-<<<<<<< HEAD
                   <span className="rounded-full bg-[#EDE0D1] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#2C1E18]">
                     {itens.length}
                   </span>
                 </div>
                 <span className="text-[11px] font-semibold text-[#4A3228]">
-=======
-                  <span className="rounded-full bg-[#EDE0D1] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#4A3228]">
-                    {itens.length}
-                  </span>
-                </div>
-                <span className="text-[11px] font-medium text-[#6E584C]">
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                   {setor.giroDescricao}
                 </span>
               </div>
@@ -401,10 +370,7 @@ export function EstoqueListaView() {
               {/* Linhas resumidas de consulta rápida (divide-y) */}
               <ul className="divide-y divide-[#E6DACB]">
                 {itens.map((item) => {
-<<<<<<< HEAD
                   const ehSetorPaes = item.categoria === 'forno';
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                   const isZerado = item.quantidadeAtual === 0;
                   const isCritico =
                     isZerado || item.quantidadeAtual <= item.estoqueMinimo;
@@ -414,7 +380,6 @@ export function EstoqueListaView() {
                       item.quantidadeAtual < item.estoqueIdeal);
                   const equivalenciaBandeja =
                     formatarEquivalenciaBandejaPaes(item);
-<<<<<<< HEAD
                   const indicadorTempo = ehSetorPaes
                     ? null
                     : obterIndicadorValidadeTempoProduto(item);
@@ -425,16 +390,6 @@ export function EstoqueListaView() {
                     item.origem ?? obterOrigemPadraoPorSetor(item.categoria);
                   const ehTerceirizado = origemEfetiva === 'terceirizado';
                   const ehRevenda = origemEfetiva === 'revenda';
-=======
-                  const indicadorTempo =
-                    obterIndicadorValidadeTempoProduto(item);
-                  const indicadorPico =
-                    obterIndicadorPicoFabricacaoProduto(item);
-                  const ehTerceirizado =
-                    (item.origem ??
-                      obterOrigemPadraoPorSetor(item.categoria)) ===
-                    'terceirizado';
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 
                   return (
                     <li
@@ -453,17 +408,10 @@ export function EstoqueListaView() {
                         <div
                           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                             isCritico
-<<<<<<< HEAD
                               ? 'bg-[#B53A22]/20 text-[#7F2312]'
                               : isProximoMinimo
                               ? 'bg-[#B45309]/20 text-[#6E3005]'
                               : 'bg-[#DCEEE0] text-[#1F3F26]'
-=======
-                              ? 'bg-[#B53A22]/15 text-[#9A2F1B]'
-                              : isProximoMinimo
-                              ? 'bg-[#B45309]/15 text-[#8A3E07]'
-                              : 'bg-[#E7F2EA] text-[#3B6244]'
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                           }`}
                         >
                           <ProductIcon icone={item.icone} className="h-5 w-5" />
@@ -475,7 +423,6 @@ export function EstoqueListaView() {
                               {item.nome}
                             </span>
                             {ehTerceirizado && (
-<<<<<<< HEAD
                               <span className="max-w-full break-words whitespace-normal rounded-md border border-[#C86D51]/45 bg-[#FADAD3] px-1.5 py-0.5 text-[10px] font-bold text-[#7F2312]">
                                 Terceirizado
                               </span>
@@ -493,16 +440,6 @@ export function EstoqueListaView() {
                                     ? 'border border-[#7F2312] bg-[#9A2F1B] text-white'
                                     : 'border border-[#B53A22]/55 bg-[#FADAD3] text-[#7F2312]'
                                 }`}
-=======
-                              <span className="max-w-full break-words whitespace-normal rounded-md border border-[#C86D51]/35 bg-[#C86D51]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#8F3A20]">
-                                Terceirizado
-                              </span>
-                            )}
-                            {isCritico ? (
-                              <span
-                                data-testid={`estoque-alerta-${item.id}`}
-                                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-[#FCE8E4] px-2 py-0.5 text-[11px] font-bold text-[#9A2F1B]"
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                               >
                                 <AlertTriangle className="h-3 w-3 shrink-0" />
                                 <span className="break-words whitespace-normal">
@@ -512,11 +449,7 @@ export function EstoqueListaView() {
                             ) : isProximoMinimo ? (
                               <span
                                 data-testid={`estoque-alerta-${item.id}`}
-<<<<<<< HEAD
                                 className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[#B45309]/55 bg-[#F7E2B8] px-2 py-0.5 text-[11px] font-bold text-[#6E3005]"
-=======
-                                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-[#FBF0D9] px-2 py-0.5 text-[11px] font-semibold text-[#8A3E07]"
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                               >
                                 <AlertTriangle className="h-3 w-3 shrink-0" />
                                 <span className="break-words whitespace-normal">
@@ -526,7 +459,6 @@ export function EstoqueListaView() {
                                 </span>
                               </span>
                             ) : (
-<<<<<<< HEAD
                               <span
                                 aria-label="Estoque na meta"
                                 className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[#3B6244]/45 bg-[#DCEEE0] px-2 py-0.5 text-[11px] font-bold text-[#1F3F26]"
@@ -540,34 +472,17 @@ export function EstoqueListaView() {
                           <p className="mt-0.5 min-w-0 break-words whitespace-normal text-xs font-medium tabular-nums text-[#4A3228]">
                             Mín: <strong className="font-bold text-[#2C1E18]">{item.estoqueMinimo} {item.unidade}</strong> · Meta:{' '}
                             <strong className="font-bold text-[#2C1E18]">{item.estoqueIdeal} {item.unidade}</strong>
-=======
-                              <CheckCircle2
-                                aria-label="Estoque na meta"
-                                className="h-3.5 w-3.5 shrink-0 text-[#4E7A58]"
-                              />
-                            )}
-                          </div>
-
-                          <p className="mt-0.5 min-w-0 break-words whitespace-normal text-[11px] tabular-nums text-[#6E584C]">
-                            Mín: {item.estoqueMinimo} {item.unidade} · Meta:{' '}
-                            {item.estoqueIdeal} {item.unidade}
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                             {item.codigoPdv ? ` · Cód: ${item.codigoPdv}` : ''}
                           </p>
                           {equivalenciaBandeja && (
                             <p
                               data-testid={`estoque-equivalencia-paes-${item.id}`}
-<<<<<<< HEAD
                               className="mt-1 inline-flex max-w-full min-w-0 flex-wrap items-center break-words whitespace-normal rounded-lg border border-[#4A3228]/35 bg-[#EDE0D1] px-2.5 py-1 text-xs font-bold tabular-nums text-[#2C1E18]"
-=======
-                              className="mt-1 inline-flex max-w-full min-w-0 flex-wrap items-center break-words whitespace-normal rounded-md border border-[#C86D51]/30 bg-[#F5ECE2] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#4A3228]"
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                             >
                               {equivalenciaBandeja}
                             </p>
                           )}
 
-<<<<<<< HEAD
                           {!ehSetorPaes && indicadorTempo && (
                             <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
                               <span
@@ -596,49 +511,16 @@ export function EstoqueListaView() {
                               )}
                             </div>
                           )}
-=======
-                          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
-                            <span
-                              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium ${
-                                indicadorTempo.exigeConferenciaFrescor
-                                  ? 'border border-[#B45309]/35 bg-[#FBF0D9] text-[#8A3E07]'
-                                  : 'bg-[#F5ECE2] text-[#6E584C]'
-                              }`}
-                            >
-                              <Clock className="h-3 w-3 shrink-0" />
-                              <span className="min-w-0 break-words whitespace-normal">
-                                {indicadorTempo.rotuloValidade}
-                                {indicadorTempo.rotuloTempoDesdeAtualizacao
-                                  ? ` · ${indicadorTempo.rotuloTempoDesdeAtualizacao}`
-                                  : ''}
-                              </span>
-                            </span>
-
-                            {indicadorPico && (
-                              <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-[#F5ECE2] px-1.5 py-0.5 font-medium text-[#6E584C]">
-                                <Flame className="h-3 w-3 shrink-0 text-[#C86D51]" />
-                                <span className="min-w-0 break-words whitespace-normal">
-                                  {indicadorPico.rotuloCurto}
-                                </span>
-                              </span>
-                            )}
-                          </div>
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                         </div>
                       </div>
 
                       {/* Direita: quantidade destacada + ações exclusivas da Empresária */}
-<<<<<<< HEAD
                       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#E6DACB]/65 pt-2 min-[440px]:justify-end min-[440px]:border-t-0 min-[440px]:pt-0">
-=======
-                      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#E6DACB]/65 pt-2 min-[440px]:justify-end min-[440px]:border-t-0 min-[440px]:pt-0">
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                         <div className="text-left min-[440px]:text-right">
                           <span
                             data-testid={`estoque-qtd-${item.id}`}
                             className={`block whitespace-nowrap text-base font-extrabold tabular-nums sm:text-lg ${
                               isCritico
-<<<<<<< HEAD
                                 ? 'text-[#7F2312]'
                                 : isProximoMinimo
                                 ? 'text-[#6E3005]'
@@ -647,16 +529,6 @@ export function EstoqueListaView() {
                           >
                             {item.quantidadeAtual}{' '}
                             <span className="text-xs font-bold">
-=======
-                                ? 'text-[#9A2F1B]'
-                                : isProximoMinimo
-                                ? 'text-[#8A3E07]'
-                                : 'text-[#2C1E18]'
-                            }`}
-                          >
-                            {item.quantidadeAtual}{' '}
-                            <span className="text-xs font-semibold">
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                               {item.unidade}
                             </span>
                           </span>

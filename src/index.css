@@ -191,7 +191,6 @@
 }
 
 /* ============================================================================
-<<<<<<< HEAD
    Modo de Conforto Visual, Escala Ajustável e Alto Contraste
    Disponível para Empresária / Gestão (18px padrão) e Equipe Balcão (16px padrão),
    evitando corte ou estouro horizontal em 360px–414px.
@@ -203,15 +202,6 @@
 .vitra-a11y-contraste {
   background-color: #EFE3D3;
   color: #160E0A;
-=======
-   Modo de Conforto Visual e Alto Contraste — Exclusivo Empresária / Gestão
-   Mantém Equipe Balcão na escala padrão e evita corte/estouro em 360px–414px.
-   ============================================================================ */
-.vitra-a11y-gestao {
-  background-color: #EFE3D3;
-  color: #160E0A;
-  font-size: var(--vitra-a11y-font-size, 18px);
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 }
 
 .vitra-a11y-gestao .text-\[10px\] {
@@ -257,7 +247,6 @@
   font-size: 1.6667em;
 }
 
-<<<<<<< HEAD
 /* Bolinha numérica da aba Alertas na barra inferior sempre 100% visível sem corte */
 [data-testid="mobile-nav-vitrine-badge"] {
   line-height: 1 !important;
@@ -268,16 +257,10 @@
 /* Maior contraste entre superfícies, bordas e tipografia secundária */
 .vitra-a11y-contraste header,
 .vitra-a11y-contraste nav[data-testid="mobile-bottom-nav"] {
-=======
-/* Maior contraste entre superfícies, bordas e tipografia secundária */
-.vitra-a11y-gestao header,
-.vitra-a11y-gestao nav[data-testid="mobile-bottom-nav"] {
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   background-color: #2E1C14;
   border-color: #1A0F0A;
 }
 
-<<<<<<< HEAD
 .vitra-a11y-contraste .bg-\[\#FBF6EF\] {
   background-color: #FFFFFF;
 }
@@ -293,28 +276,10 @@
 }
 
 .vitra-a11y-contraste .text-\[\#6E584C\] {
-=======
-.vitra-a11y-gestao .bg-\[\#FBF6EF\] {
-  background-color: #FFFFFF;
-}
-
-.vitra-a11y-gestao .border-\[\#DFD2C2\],
-.vitra-a11y-gestao .border-\[\#E2D5C6\],
-.vitra-a11y-gestao .border-\[\#E6DACB\] {
-  border-color: #B49A80;
-}
-
-.vitra-a11y-gestao .divide-\[\#E6DACB\] > :not([hidden]) ~ :not([hidden]) {
-  border-color: #C4AE96;
-}
-
-.vitra-a11y-gestao .text-\[\#6E584C\] {
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   color: #3A251B;
   font-weight: 500;
 }
 
-<<<<<<< HEAD
 .vitra-a11y-contraste .text-\[\#2C1E18\] {
   color: #160E0A;
 }
@@ -340,33 +305,6 @@
 }
 
 /* Áreas de toque confortáveis (>= 48px) em controles principais com escala ampliada */
-=======
-.vitra-a11y-gestao .text-\[\#2C1E18\] {
-  color: #160E0A;
-}
-
-.vitra-a11y-gestao .text-\[\#4A3228\] {
-  color: #26160F;
-}
-
-.vitra-a11y-gestao .text-\[\#9A2F1B\],
-.vitra-a11y-gestao .text-\[\#7F2312\] {
-  color: #7A1809;
-}
-
-.vitra-a11y-gestao .text-\[\#8A3E07\],
-.vitra-a11y-gestao .text-\[\#92400E\],
-.vitra-a11y-gestao .text-\[\#78350F\] {
-  color: #642B02;
-}
-
-.vitra-a11y-gestao .text-\[\#2A4C32\],
-.vitra-a11y-gestao .text-\[\#3B6244\] {
-  color: #163A1E;
-}
-
-/* Áreas de toque confortáveis (>= 48px) em controles principais da Gestão */
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 .vitra-a11y-gestao main button:not([aria-label="Limpar busca"]),
 .vitra-a11y-gestao main input,
 .vitra-a11y-gestao main select {
@@ -388,14 +326,11 @@
     padding-inline: 0.5rem;
   }
 
-<<<<<<< HEAD
   .vitra-a11y-gestao [data-testid="vitrine-summary-cards"] > div > p:first-child {
     font-size: 0.68em;
     line-height: 1.25;
   }
 
-=======
->>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   /* Cabeçalhos de tabela em caixa alta (ex.: MOVIMENTAÇÃO) sem estourar a coluna */
   .vitra-a11y-gestao .vitra-tabela-cabecalho,
   .vitra-a11y-gestao .vitra-tabela-cabecalho .text-\[10px\] {
