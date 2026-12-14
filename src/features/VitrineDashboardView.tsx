@@ -284,6 +284,7 @@ function LinhaItemVitrine({
   const [confirmadoRecente, setConfirmadoRecente] = useState<boolean>(false);
   const [erroLocal, setErroLocal] = useState<string | null>(null);
   const botaoSolicitar = obterEstadoBotaoSolicitarReposicao(item);
+<<<<<<< HEAD
   const ehSetorPaes = item.categoria === 'forno';
   const indicadorTempo = ehSetorPaes
     ? null
@@ -291,6 +292,10 @@ function LinhaItemVitrine({
   const indicadorPico = ehSetorPaes
     ? null
     : obterIndicadorPicoFabricacaoProduto(item);
+=======
+  const indicadorTempo = obterIndicadorValidadeTempoProduto(item);
+  const indicadorPico = obterIndicadorPicoFabricacaoProduto(item);
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   const equivalenciaBandeja = formatarEquivalenciaBandejaPaes(item);
   const bloqueado = emOperacao || solicitandoLocal;
 
@@ -403,7 +408,11 @@ function LinhaItemVitrine({
             )}
           </div>
 
+<<<<<<< HEAD
           <p className="mt-0.5 min-w-0 break-words whitespace-normal text-xs tabular-nums text-[#4A3228]">
+=======
+          <p className="mt-0.5 min-w-0 break-words whitespace-normal text-xs tabular-nums text-[#6E584C]">
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
             Atual:{' '}
             <strong
               data-testid={`saldo-vitrine-${item.id}`}
@@ -411,6 +420,7 @@ function LinhaItemVitrine({
             >
               {item.quantidadeAtual} {item.unidade}
             </strong>
+<<<<<<< HEAD
             {equivalenciaBandeja ? (
               <span className="font-semibold text-[#2C1E18]">
                 {` (${equivalenciaBandeja})`}
@@ -456,6 +466,45 @@ function LinhaItemVitrine({
               )}
             </div>
           )}
+=======
+            {equivalenciaBandeja ? ` (${equivalenciaBandeja})` : ''} · Mín:{' '}
+            {item.estoqueMinimo} {item.unidade} · Meta: {item.estoqueIdeal}{' '}
+            {item.unidade}
+          </p>
+
+          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
+            <span
+              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium ${
+                indicadorTempo.exigeConferenciaFrescor
+                  ? 'border border-[#B45309]/35 bg-[#FBF0D9] text-[#8A3E07]'
+                  : 'bg-[#F5ECE2] text-[#6E584C]'
+              }`}
+            >
+              <Clock className="h-3 w-3 shrink-0" />
+              <span className="min-w-0 break-words whitespace-normal">
+                {indicadorTempo.rotuloValidade}
+                {indicadorTempo.rotuloTempoDesdeAtualizacao
+                  ? ` · ${indicadorTempo.rotuloTempoDesdeAtualizacao}`
+                  : ''}
+              </span>
+            </span>
+
+            {indicadorPico && (
+              <span
+                className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium ${
+                  indicadorPico.emHorarioDePico
+                    ? 'border border-[#C86D51]/40 bg-[#C86D51]/15 font-semibold text-[#8F3A20]'
+                    : 'bg-[#F5ECE2] text-[#6E584C]'
+                }`}
+              >
+                <Flame className="h-3 w-3 shrink-0 text-[#C86D51]" />
+                <span className="min-w-0 break-words whitespace-normal">
+                  {indicadorPico.rotuloCurto}
+                </span>
+              </span>
+            )}
+          </div>
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
           {erroLocal && (
             <p
               role="alert"
@@ -477,6 +526,7 @@ function LinhaItemVitrine({
             data-testid={`vitrine-solicitar-btn-${item.id}`}
             data-faixa-estoque={botaoSolicitar.faixaEstoque}
             data-prioridade={botaoSolicitar.variante}
+<<<<<<< HEAD
             className={`flex min-h-[44px] max-w-full min-w-0 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3.5 py-2.5 text-center text-xs leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial ${
               confirmadoRecente
                 ? 'border border-[#23422A] bg-[#2A4C32] font-bold text-white shadow-sm'
@@ -485,6 +535,16 @@ function LinhaItemVitrine({
                 : botaoSolicitar.alertaAtivo
                 ? 'border border-[#3D281E] bg-[#4A3228] font-bold text-[#FAF4EC] shadow-sm hover:bg-[#3D281E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A3228] focus-visible:ring-offset-2'
                 : 'border border-[#6E3005] bg-[#8A3E07] font-bold text-white shadow-sm hover:bg-[#713105] active:bg-[#5C2704] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8A3E07] focus-visible:ring-offset-2'
+=======
+            className={`flex min-h-[44px] max-w-full min-w-0 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-center text-xs leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial ${
+              confirmadoRecente
+                ? 'border border-[#3B6244] bg-[#2A4C32] font-bold text-white shadow-sm'
+                : botaoSolicitar.variante === 'alta_prioridade'
+                ? 'animate-solicitar-critico-pulse motion-reduce:animate-none border border-[#7F2312] bg-[#9A2F1B] font-bold text-white shadow-md ring-2 ring-[#B53A22]/30 hover:bg-[#7F2312] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7F2312] focus-visible:ring-offset-2'
+                : botaoSolicitar.alertaAtivo
+                ? 'border border-[#B45309]/40 bg-[#F6E3BC]/85 font-semibold text-[#78350F] hover:bg-[#F0D7A4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B45309]/50 focus-visible:ring-offset-1'
+                : 'border border-[#D5C3B0] bg-[#F5ECE2] font-medium text-[#6E584C] hover:border-[#B45309]/45 hover:bg-[#FBF0D9] hover:text-[#78350F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B45309]/50 focus-visible:ring-offset-1'
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
             }`}
           >
             {solicitandoLocal ? (

@@ -85,7 +85,10 @@ import {
   resolverInputReposicaoCard,
   resumirAjustesAutomaticosLote,
   sincronizarDataReferenciaNaViradaDoDia,
+<<<<<<< HEAD
   TAMANHO_FONTE_BALCAO_PADRAO,
+=======
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   TAMANHO_FONTE_GESTAO_MAXIMO,
   TAMANHO_FONTE_GESTAO_MINIMO,
   TAMANHO_FONTE_GESTAO_PADRAO,
@@ -3053,6 +3056,7 @@ test('Atualizações Vitra (Itens 1 a 5): Solicitar reposição em Zerado/Críti
   assert.match(inventarioViewSrc, /<option value="manha">Manhã<\/option>/);
   assert.match(inventarioViewSrc, /<option value="tarde">Tarde<\/option>/);
 
+<<<<<<< HEAD
   // 5) Acessibilidade visual disponível para Gestão (18px padrão + alto contraste) e Equipe Balcão (16px padrão inicial + ajuste rápido)
   const a11yGestaoPadrao = obterEstadoAcessibilidadeVisual('gestao');
   assert.equal(a11yGestaoPadrao.exibirControleFonte, true);
@@ -3062,6 +3066,14 @@ test('Atualizações Vitra (Itens 1 a 5): Solicitar reposição em Zerado/Críti
   assert.equal(a11yGestaoPadrao.tamanhoFontePx, TAMANHO_FONTE_GESTAO_PADRAO);
   assert.equal(TAMANHO_FONTE_GESTAO_MINIMO, 16);
   assert.equal(TAMANHO_FONTE_BALCAO_PADRAO, 16);
+=======
+  // 5) Escala de fonte ajustável exclusiva para Empresária / Gestão
+  const a11yGestaoPadrao = obterEstadoAcessibilidadeVisual('gestao');
+  assert.equal(a11yGestaoPadrao.exibirControleFonte, true);
+  assert.equal(a11yGestaoPadrao.fonteGrandeAtiva, true);
+  assert.equal(a11yGestaoPadrao.tamanhoFontePx, TAMANHO_FONTE_GESTAO_PADRAO);
+  assert.equal(TAMANHO_FONTE_GESTAO_MINIMO, 16);
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   assert.equal(TAMANHO_FONTE_GESTAO_PADRAO, 18);
   assert.equal(TAMANHO_FONTE_GESTAO_MAXIMO, 22);
   assert.equal(limitarTamanhoFonteGestao(15), 16);
@@ -3073,6 +3085,7 @@ test('Atualizações Vitra (Itens 1 a 5): Solicitar reposição em Zerado/Críti
 
   const a11yGestaoMaior = obterEstadoAcessibilidadeVisual('gestao', 22);
   assert.equal(a11yGestaoMaior.tamanhoFontePx, 22);
+<<<<<<< HEAD
 
   const a11yBalcaoPadrao = obterEstadoAcessibilidadeVisual('balcao');
   assert.equal(a11yBalcaoPadrao.exibirControleFonte, true);
@@ -3093,6 +3106,12 @@ test('Atualizações Vitra (Itens 1 a 5): Solicitar reposição em Zerado/Críti
   const a11ySemSessao = obterEstadoAcessibilidadeVisual(null);
   assert.equal(a11ySemSessao.exibirControleFonte, false);
   assert.equal(a11ySemSessao.fonteGrandeAtiva, false);
+=======
+  const a11yBalcao = obterEstadoAcessibilidadeVisual('balcao', 22);
+  assert.equal(a11yBalcao.exibirControleFonte, false);
+  assert.equal(a11yBalcao.fonteGrandeAtiva, false);
+  assert.equal(a11yBalcao.tamanhoFontePx, 22);
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 });
 
 test('Responsividade 360px–414px: Histórico de Balanços, cabeçalhos, cartões e modais sem estouro horizontal', () => {
@@ -3153,6 +3172,7 @@ test('Responsividade 360px–414px: Histórico de Balanços, cabeçalhos, cartõ
   // CSS: cabeçalho de tabela compacto apenas na Gestão em telas estreitas
   assert.match(css, /\.vitra-a11y-gestao \.vitra-tabela-cabecalho/);
 });
+<<<<<<< HEAD
 
 test('Refinamentos UI/UX: badge sem corte, alto contraste em Solicitar reposição, seletor manual de Origem, limpeza de fornadas e Estoque Atual', () => {
   const ler = (rel: string) =>
@@ -3222,3 +3242,5 @@ test('Refinamentos UI/UX: badge sem corte, alto contraste em Solicitar reposiç�
   const setorPaes = CATALOGO_SETORES_VITRINE.find((s) => s.id === 'forno')!;
   assert.equal(setorPaes.giroDescricao, 'Giro diário (bdj/un/kg)');
 });
+=======
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e

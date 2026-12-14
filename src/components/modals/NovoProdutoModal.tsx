@@ -67,6 +67,7 @@ interface NovoProdutoModalProps {
   onSolicitarRemocao?: (produto: ItemVitrineView | ProdutoSkina) => void;
 }
 
+<<<<<<< HEAD
 const OPCOES_ORIGEM_PRODUTO: readonly OrigemProdutoDb[] = [
   'producao_propria',
   'revenda',
@@ -86,6 +87,18 @@ const ESTILO_SELO_ORIGEM: Record<OrigemProdutoDb, string> = {
   producao_propria: 'border-[#3B6244]/40 bg-[#DCEEE0] text-[#1F3F26]',
   terceirizado: 'border-[#C86D51]/45 bg-[#FADAD3] text-[#7F2312]',
   revenda: 'border-[#8C735F]/50 bg-[#EDE0D1] text-[#2C1E18]',
+=======
+const DESCRICAO_FLUXO_ORIGEM: Record<OrigemProdutoDb, string> = {
+  producao_propria: 'Entra em Pedir para Repor quando em alerta',
+  terceirizado: 'Entra em Pedir para Repor (fornecedor externo)',
+  revenda: 'Entra em Pedir para Repor quando em alerta',
+};
+
+const ESTILO_SELO_ORIGEM: Record<OrigemProdutoDb, string> = {
+  producao_propria: 'border-[#4E7A58]/30 bg-[#E7F2EA] text-[#2A4C32]',
+  terceirizado: 'border-[#C86D51]/35 bg-[#C86D51]/15 text-[#8F3A20]',
+  revenda: 'border-[#D5C3B0] bg-[#EDE0D1] text-[#4A3228]',
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 };
 
 export function NovoProdutoModal({
@@ -140,7 +153,12 @@ export function NovoProdutoModal({
   const abertoAnteriorRef = useRef<boolean>(false);
   const produtoIdSincronizadoRef = useRef<string | null>(null);
 
+<<<<<<< HEAD
   const origemSincronizada: OrigemProdutoDb = origemProduto;
+=======
+  const origemSincronizada: OrigemProdutoDb =
+    categoria === 'salgados' ? 'terceirizado' : origemProduto;
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   const permiteBandeja = permiteBandejaProducaoPaes(
     categoria,
     origemSincronizada
@@ -253,6 +271,7 @@ export function NovoProdutoModal({
     }
   };
 
+<<<<<<< HEAD
   const handleAlterarOrigem = (novaOrigem: OrigemProdutoDb) => {
     const aceitaBandeja = permiteBandejaProducaoPaes(categoria, novaOrigem);
     setOrigemProduto(novaOrigem);
@@ -269,6 +288,8 @@ export function NovoProdutoModal({
     }
   };
 
+=======
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   const handleAplicarSugestaoMinimo = () => {
     setEstoqueMinimo(String(sugestaoMinimo.minimoSugerido));
     if (erro) setErro(null);
@@ -564,6 +585,7 @@ export function NovoProdutoModal({
 
               <div
                 data-testid="novo-produto-origem-resumo"
+<<<<<<< HEAD
                 className="min-w-0 space-y-2 rounded-xl border border-[#DFD2C2] bg-[#F5ECE2]/80 p-3 text-xs"
               >
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -576,10 +598,20 @@ export function NovoProdutoModal({
                   <span
                     data-testid="novo-produto-origem-badge"
                     className={`inline-flex max-w-full min-w-0 items-center break-words rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${ESTILO_SELO_ORIGEM[origemSincronizada]}`}
+=======
+                className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DFD2C2]/85 bg-[#F5ECE2]/70 px-3 py-2 text-xs"
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="font-semibold text-[#4A3228]">Origem:</span>
+                  <span
+                    data-testid="novo-produto-origem-badge"
+                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${ESTILO_SELO_ORIGEM[origemSincronizada]}`}
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
                   >
                     {ROTULO_ORIGEM_PRODUTO[origemSincronizada]}
                   </span>
                 </div>
+<<<<<<< HEAD
 
                 <div
                   role="group"
@@ -617,6 +649,11 @@ export function NovoProdutoModal({
                 >
                   {DESCRICAO_FLUXO_ORIGEM[origemSincronizada]}
                 </p>
+=======
+                <span className="min-w-0 break-words text-[11px] text-[#6E584C]">
+                  {DESCRICAO_FLUXO_ORIGEM[origemSincronizada]}
+                </span>
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
               </div>
             </div>
 

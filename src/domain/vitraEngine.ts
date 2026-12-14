@@ -66,7 +66,11 @@ export const CATALOGO_SETORES_VITRINE: readonly ItemCatalogoSetorVitrine[] = [
     rotuloModal: 'Pães / Padaria',
     rotuloCurto: 'Pães',
     origemPadrao: 'producao_propria',
+<<<<<<< HEAD
     giroDescricao: 'Giro diário (bdj/un/kg)',
+=======
+    giroDescricao: 'Giro diário (bdj/un/kg) · Produção própria',
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
     validadeReferenciaDias: 1,
     giroDiario: true,
   },
@@ -1585,7 +1589,13 @@ export function inicializarFormularioModalProduto(
 
   const categoria = produtoEdicao.categoria;
   const origemProduto: OrigemProdutoDb =
+<<<<<<< HEAD
     produtoEdicao.origem ?? obterOrigemPadraoPorSetor(categoria);
+=======
+    categoria === 'salgados'
+      ? 'terceirizado'
+      : produtoEdicao.origem ?? obterOrigemPadraoPorSetor(categoria);
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   const aceitaBandeja = permiteBandejaProducaoPaes(categoria, origemProduto);
   const capSalva = produtoEdicao.equivalencia.capacidadeBandeja;
   const pesoSalvo = produtoEdicao.equivalencia.pesoReferenciaKg;
@@ -3811,7 +3821,11 @@ export function obterIndicadorValidadeTempoProduto(
 
   let rotuloValidade: string;
   if (produto.categoria === 'forno') {
+<<<<<<< HEAD
     rotuloValidade = 'Giro diário';
+=======
+    rotuloValidade = 'Giro diário · Fornada 24h';
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   } else if (produto.categoria === 'salgados') {
     rotuloValidade = 'Estufa · Giro do turno';
   } else if (produto.categoria === 'tapioca_lanches') {
@@ -4207,22 +4221,32 @@ export function calcularResumoPicosFabricacao(params: {
 }
 
 // ============================================================================
+<<<<<<< HEAD
 // 6. ACESSIBILIDADE VISUAL (GESTÃO E EQUIPE BALCÃO)
+=======
+// 6. ACESSIBILIDADE VISUAL (FONTE GRANDE + ALTO CONTRASTE EXCLUSIVOS NA GESTÃO)
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 // ============================================================================
 
 export interface EstadoAcessibilidadeVisualGestao {
   ehPerfilGestao: boolean;
   exibirControleFonte: boolean;
   fonteGrandeAtiva: boolean;
+<<<<<<< HEAD
   altoContrasteAtivo: boolean;
   tamanhoFontePadraoPx: number;
+=======
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   tamanhoFontePx: number;
 }
 
 export const TAMANHO_FONTE_GESTAO_MINIMO = 16;
 export const TAMANHO_FONTE_GESTAO_MAXIMO = 22;
 export const TAMANHO_FONTE_GESTAO_PADRAO = 18;
+<<<<<<< HEAD
 export const TAMANHO_FONTE_BALCAO_PADRAO = 16;
+=======
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
 
 export function limitarTamanhoFonteGestao(tamanho: number): number {
   if (!Number.isFinite(tamanho)) return TAMANHO_FONTE_GESTAO_PADRAO;
@@ -4233,6 +4257,7 @@ export function limitarTamanhoFonteGestao(tamanho: number): number {
 }
 
 /**
+<<<<<<< HEAD
  * Disponibiliza o controlo de escala de fonte e leitura/contraste para Gestão e Equipe Balcão:
  * - Gestão inicia com escala maior por padrão (18px) e alto contraste ativo;
  * - Equipe Balcão inicia na escala padrão (16px) com possibilidade de ajuste rápido.
@@ -4263,5 +4288,20 @@ export function obterEstadoAcessibilidadeVisual(
     altoContrasteAtivo,
     tamanhoFontePadraoPx,
     tamanhoFontePx,
+=======
+ * A escala ajustável e o alto contraste ficam disponíveis exclusivamente à Gestão.
+ */
+export function obterEstadoAcessibilidadeVisual(
+  papel?: PapelUsuario | null,
+  tamanhoFonte: number = TAMANHO_FONTE_GESTAO_PADRAO
+): EstadoAcessibilidadeVisualGestao {
+  const ehPerfilGestao = papel === 'gestao';
+
+  return {
+    ehPerfilGestao,
+    exibirControleFonte: ehPerfilGestao,
+    fonteGrandeAtiva: ehPerfilGestao,
+    tamanhoFontePx: limitarTamanhoFonteGestao(tamanhoFonte),
+>>>>>>> 9c9d882c6d04cbd63ca53332321ae0aec7bf446e
   };
 }
