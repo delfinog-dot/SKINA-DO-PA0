@@ -56,6 +56,8 @@ import { BarcodeScannerModal } from './BarcodeScannerModal.tsx';
 interface NovoProdutoModalProps {
   aberto: boolean;
   produtoEdicao?: ItemVitrineView | ProdutoSkina | null;
+  /** Código lido no Balanço para pré-preencher o cadastro de produto novo */
+  codigoBarrasInicial?: string;
   onFechar: () => void;
   onCadastrar: (
     params: NovoProdutoManualParams
@@ -91,6 +93,7 @@ const ESTILO_SELO_ORIGEM: Record<OrigemProdutoDb, string> = {
 export function NovoProdutoModal({
   aberto,
   produtoEdicao = null,
+  codigoBarrasInicial = '',
   onFechar,
   onCadastrar,
   onEditar,
@@ -107,7 +110,11 @@ export function NovoProdutoModal({
   const [origemProduto, setOrigemProduto] = useState<OrigemProdutoDb>(
     inicial.origemProduto
   );
-  const [codigoPdv, setCodigoPdv] = useState<string>(inicial.codigoPdv);
+  const [codigoPdv, setCodigoPdv] = useState<string>(
+    !produtoEdicao && codigoBarrasInicial
+      ? codigoBarrasInicial
+      : inicial.codigoPdv
+  );
   const [unidade, setUnidade] = useState<UnidadeVitrine>(inicial.unidade);
   const [saldoInicial, setSaldoInicial] = useState<string>(
     inicial.saldoInicial
@@ -200,7 +207,11 @@ export function NovoProdutoModal({
       setNome(form.nome);
       setCategoria(form.categoria);
       setOrigemProduto(form.origemProduto);
-      setCodigoPdv(form.codigoPdv);
+      setCodigoPdv(
+        !produtoEdicao && codigoBarrasInicial
+          ? codigoBarrasInicial
+          : form.codigoPdv
+      );
       setUnidade(form.unidade);
       setSaldoInicial(form.saldoInicial);
       setEstoqueMinimo(form.estoqueMinimo);
@@ -214,7 +225,7 @@ export function NovoProdutoModal({
       abertoAnteriorRef.current = true;
       produtoIdSincronizadoRef.current = idAtual;
     }
-  }, [aberto, produtoEdicao]);
+  }, [aberto, produtoEdicao, codigoBarrasInicial]);
 
   if (!aberto) return null;
 

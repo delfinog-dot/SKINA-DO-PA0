@@ -20,6 +20,7 @@ import {
 import { useBakery } from '../context/BakeryContext.tsx';
 import { ProductIcon } from '../components/ui/ProductIcon.tsx';
 import { BarcodeScannerModal } from '../components/modals/BarcodeScannerModal.tsx';
+import { NovoProdutoModal } from '../components/modals/NovoProdutoModal.tsx';
 import {
   CATALOGO_SETORES_VITRINE,
   LIMITE_MAXIMO_QUANTIDADE_VITRINE,
@@ -45,6 +46,7 @@ import {
   obterSetoresTerceirizados,
   obterTurnoPadraoPorHorario,
   permiteBandejaProducaoPaes,
+  podeGerenciarCatalogoVitrine,
   resumirAjustesAutomaticosLote,
   sincronizarDataReferenciaNaViradaDoDia,
   validarQuantidadeContagemVitrine,
@@ -103,6 +105,7 @@ export function InventarioDiarioView() {
   const {
     estado,
     perfilAtivo,
+    cadastrarProdutoManual,
     ultimasConferencias,
     carregandoVitrine,
     salvandoContagemLote,
@@ -126,6 +129,14 @@ export function InventarioDiarioView() {
   const [termoBuscaOuCodigo, setTermoBuscaOuCodigo] = useState<string>('');
   const [scannerAberto, setScannerAberto] = useState<boolean>(false);
   const [avisoFiltroSetor, setAvisoFiltroSetor] = useState<string | null>(null);
+  const [codigoConfirmadoLeitura, setCodigoConfirmadoLeitura] = useState<
+    string | null
+  >(null);
+  const [modalCadastroAberto, setModalCadastroAberto] = useState(false);
+  const [codigoParaCadastro, setCodigoParaCadastro] = useState('');
+  const [codigoRecemCadastrado, setCodigoRecemCadastrado] = useState<
+    string | null
+  >(null);
   const [produtoDestaqueId, setProdutoDestaqueId] = useState<string | null>(
     null
   );
@@ -308,6 +319,9 @@ export function InventarioDiarioView() {
         return;
       }
       setTermoBuscaOuCodigo(codigoLimpo);
+      if (res.sugestoes.length === 0) {
+        setCodigoConfirmadoLeitura(codigoLimpo);
+      }
       if (res.sugestoes.length === 1 && res.sugestoes[0]) {
         focarProdutoConferencia(res.sugestoes[0].id);
       } else {
@@ -344,6 +358,7 @@ export function InventarioDiarioView() {
       return;
     }
     if (resultadoBuscaCodigo.sugestoes.length === 0) {
+      setCodigoConfirmadoLeitura(resultadoBuscaCodigo.codigoExtraido);
       notificar(
         'alerta',
         `Código ${resultadoBuscaCodigo.codigoExtraido} não encontrado no catálogo.`
@@ -366,6 +381,43 @@ export function InventarioDiarioView() {
     termoBuscaOuCodigo.trim() !== '' &&
     !resultadoBuscaCodigo.alertaCodigo99 &&
     resultadoBuscaCodigo.sugestoes.length === 0;
+
+  const podeCadastrarProduto = podeGerenciarCatalogoVitrine(
+    perfilAtivo?.papel
+  );
+  const pareceCodigo = /^(?=.*\d)[A-Za-z0-9._-]{4,}$/.test(
+    resultadoBuscaCodigo.codigoExtraido
+  );
+  const mostrarCardCodigoNovo =
+    codigoNaoEncontrado &&
+    pareceCodigo &&
+    (codigoConfirmadoLeitura === resultadoBuscaCodigo.codigoExtraido ||
+      /^\d{8,}$/.test(resultadoBuscaCodigo.codigoExtraido));
+
+  const handleCadastrarProdutoNovo = async (
+    params: Parameters<typeof cadastrarProdutoManual>[0]
+  ) => {
+    const res = await cadastrarProdutoManual(params);
+    if (res.ok) {
+      setCodigoRecemCadastrado(params.codigoPdv.trim());
+    }
+    return res;
+  };
+
+  // Após cadastrar, seleciona automaticamente o item recém-criado no Balanço
+  useEffect(() => {
+    if (!codigoRecemCadastrado) return;
+    const res = localizarProdutoPorCodigoOuQr(
+      estado.produtos,
+      codigoRecemCadastrado
+    );
+    if (res.produtoExato) {
+      focarProdutoConferencia(res.produtoExato.id);
+      setTermoBuscaOuCodigo('');
+      setCodigoConfirmadoLeitura(null);
+      setCodigoRecemCadastrado(null);
+    }
+  }, [codigoRecemCadastrado, estado.produtos, focarProdutoConferencia]);
 
   // Produtos incluídos na conferência pelos setores selecionados
   const produtosDosSetores = useMemo(
@@ -743,7 +795,69 @@ export function InventarioDiarioView() {
               </button>
             </form>
 
-            {codigoNaoEncontrado && (
+            {mostrarCardCodigoNovo && (
+              <div
+                role="alert"
+                data-testid="cnt-produto-nao-encontrado"
+                className="space-y-2.5 rounded-xl border-2 border-[#C86D51] bg-[#FBF0D9] p-3.5"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#9A3F24]" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#2C1E18]">
+                      Produto não encontrado no catálogo.
+                    </p>
+                    <p
+                      data-testid="cnt-codigo-lido"
+                      className="break-all text-xs font-semibold tabular-nums text-[#6E584C]"
+                    >
+                      Código lido: {resultadoBuscaCodigo.codigoExtraido}
+                    </p>
+                  </div>
+                </div>
+                {podeCadastrarProduto ? (
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-[#4A3228]">
+                      Deseja adicionar este produto agora?
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        data-testid="cnt-cadastrar-produto-btn"
+                        onClick={() => {
+                          setCodigoParaCadastro(
+                            resultadoBuscaCodigo.codigoExtraido
+                          );
+                          setModalCadastroAberto(true);
+                        }}
+                        className="inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center rounded-xl bg-[#C86D51] px-4 py-2 text-xs font-bold text-[#FAF4EC] shadow-vitra hover:bg-[#B35A3E]"
+                      >
+                        + Cadastrar produto
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTermoBuscaOuCodigo('');
+                          setCodigoConfirmadoLeitura(null);
+                        }}
+                        className="inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center rounded-xl border border-[#DFD2C2] bg-[#FBF6EF] px-4 py-2 text-xs font-semibold text-[#4A3228] hover:bg-[#EDE0D1]"
+                      >
+                        Limpar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p
+                    data-testid="cnt-orientacao-balcao"
+                    className="text-xs font-semibold text-[#4A3228]"
+                  >
+                    Peça à Gestão para cadastrar este código no catálogo.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {codigoNaoEncontrado && !mostrarCardCodigoNovo && (
               <div
                 role="alert"
                 data-testid="cnt-codigo-nao-encontrado"
@@ -1924,6 +2038,16 @@ export function InventarioDiarioView() {
           </div>
         )}
       </div>
+
+      {podeCadastrarProduto && (
+        <NovoProdutoModal
+          key={modalCadastroAberto ? `novo-${codigoParaCadastro}` : 'fechado'}
+          aberto={modalCadastroAberto}
+          codigoBarrasInicial={codigoParaCadastro}
+          onFechar={() => setModalCadastroAberto(false)}
+          onCadastrar={handleCadastrarProdutoNovo}
+        />
+      )}
 
       <BarcodeScannerModal
         aberto={scannerAberto}
