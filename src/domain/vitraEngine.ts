@@ -4291,10 +4291,11 @@ export interface AcaoRapidaNotificacaoVitra {
 export interface DadosDeepLinkNotificacaoVitra {
   tipo: 'alerta_item' | 'lembrete_contagem' | 'pos_balanco';
   abaDestino: 'vitrine' | 'contagem';
+  aba: 'vitrine' | 'contagem';
   urlDestino: string;
   produtoId?: string;
   alertaId?: string | null;
-  setor?: CategoriaProdutoVitrine;
+  setor?: CategoriaProdutoVitrine | null;
   turno?: TurnoConferenciaVitrine;
   gravidade?: GravidadeNotificacaoVitrine;
 }
@@ -4412,9 +4413,12 @@ export function montarPayloadNotificacaoRicaAlerta(
 
   const produtoId = item.id?.trim() || '';
   const alertaId = opcoes?.alertaId ?? item.alertaId ?? null;
-  const urlDestino = produtoId
-    ? `/?alertaItem=${encodeURIComponent(produtoId)}`
-    : '/';
+  const parametrosUrl = new URLSearchParams();
+  if (produtoId) {
+    parametrosUrl.set('alertaItem', produtoId);
+    if (alertaId) parametrosUrl.set('alertaId', alertaId);
+  }
+  const urlDestino = produtoId ? `/?${parametrosUrl.toString()}` : '/';
   const tag = produtoId ? `vitra-alerta-${produtoId}` : 'vitra-reposicao';
 
   const gravidadeAnterior = opcoes?.gravidadeAnteriorNumerica ?? null;
@@ -4434,6 +4438,7 @@ export function montarPayloadNotificacaoRicaAlerta(
     data: {
       tipo: 'alerta_item',
       abaDestino: 'vitrine',
+      aba: 'vitrine',
       urlDestino,
       ...(produtoId ? { produtoId } : {}),
       alertaId,
@@ -4487,6 +4492,7 @@ export function montarPayloadNotificacaoLembreteContagem(
     data: {
       tipo: 'lembrete_contagem',
       abaDestino: 'contagem',
+      aba: 'contagem',
       urlDestino,
       turno,
     },

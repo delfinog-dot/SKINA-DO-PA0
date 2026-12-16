@@ -47,6 +47,8 @@ import {
   escolherFiltroPeriodoParaData,
   executarEmLotesConcorrentes,
   extrairCodigoLimpoDeLeitura,
+  extrairComandoDeepLinkDeMensagemSw,
+  extrairComandoDeepLinkDeSearchParams,
   extrairQuantidadeReposicaoInput,
   extrairTurnoDeTimestampConferencia,
   filtrarApenasConferenciasFormaisDeTurno,
@@ -63,6 +65,7 @@ import {
   localizarProdutoPorCodigoOuQr,
   mapearCategoriaDbParaUi,
   mapearCategoriaUiParaDb,
+  montarPayloadNotificacaoRicaAlerta,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
   normalizarConfiguracaoBandejaProduto,
@@ -3447,4 +3450,48 @@ test('Lembretes de contagem disparam às 09:00 e 15:00 com tolerância e dedupli
     agora: new Date(2026, 11, 16, 8, 59),
   });
   assert.equal(antesDaManha.deveDisparar, false);
+});
+
+test('Payload de reposição leva produto, alerta, setor e aba no deep link', () => {
+  const payload = montarPayloadNotificacaoRicaAlerta({
+    id: 'produto-42',
+    alertaId: 'alerta-17',
+    nome: 'Pão francês',
+    categoria: 'forno',
+    unidade: 'un',
+    quantidadeAtual: 2,
+    estoqueMinimo: 3,
+    estoqueIdeal: 12,
+  });
+
+  assert.equal(payload.data.produtoId, 'produto-42');
+  assert.equal(payload.data.alertaId, 'alerta-17');
+  assert.equal(payload.data.setor, 'forno');
+  assert.equal(payload.data.aba, 'vitrine');
+  assert.equal(
+    payload.data.urlDestino,
+    '/?alertaItem=produto-42&alertaId=alerta-17'
+  );
+  assert.deepEqual(
+    extrairComandoDeepLinkDeSearchParams(
+      '?alertaItem=produto-42&alertaId=alerta-17'
+    ),
+    {
+      tipo: 'focar_item_alerta',
+      produtoId: 'produto-42',
+      alertaId: 'alerta-17',
+    }
+  );
+  assert.deepEqual(
+    extrairComandoDeepLinkDeMensagemSw({
+      type: 'VITRA_FOCAR_ITEM',
+      produtoId: 'produto-42',
+      alertaId: 'alerta-17',
+    }),
+    {
+      tipo: 'focar_item_alerta',
+      produtoId: 'produto-42',
+      alertaId: 'alerta-17',
+    }
+  );
 });

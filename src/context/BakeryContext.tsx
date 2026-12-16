@@ -233,6 +233,7 @@ interface BakeryContextValue {
   ajustarTamanhoFonteGestao: (variacao: 1 | -1) => void;
   alternarContrasteAcessibilidade: () => void;
   limparSugestaoReposicaoPosBalanco: () => void;
+  consumirFocoDeepLinkItemAlerta: () => void;
   consumirFocoDeepLinkTurnoBalanco: () => void;
   focarItemPorDeepLink: (produtoId: string, alertaId?: string | null) => void;
 
@@ -1081,25 +1082,61 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   }, [alertaTempoRealDestaqueId]);
 
   const dispararAlertaCritico = useCallback(
-    (titulo: string, corpo: string, tag?: string) => {
+    (
+      titulo: string,
+      corpo: string,
+      tag?: string,
+      deepLink?: {
+        produtoId: string;
+        alertaId?: string | null;
+        setor?: CategoriaProdutoVitrine | null;
+      }
+    ) => {
       notificar('alerta', `${titulo} — ${corpo}`);
       if (estadoRef.current.somAlertasAtivo) {
         tocarAvisoSonoroDiscreto();
       }
       if (obterStatusNotificacao() === 'granted') {
-        dispararNotificacaoNativa(titulo, corpo, tag);
+        const parametros = new URLSearchParams({
+          alertaItem: deepLink?.produtoId ?? '',
+        });
+        if (deepLink?.alertaId) {
+          parametros.set('alertaId', deepLink.alertaId);
+        }
+        dispararNotificacaoNativa(
+          titulo,
+          corpo,
+          deepLink
+            ? {
+                tag,
+                data: {
+                  tipo: 'alerta_item',
+                  abaDestino: 'vitrine',
+                  aba: 'vitrine',
+                  urlDestino: `/?${parametros.toString()}`,
+                  produtoId: deepLink.produtoId,
+                  alertaId: deepLink.alertaId ?? null,
+                  setor: deepLink.setor ?? null,
+                },
+              }
+            : tag
+        );
       }
     },
     [notificar]
   );
 
   const notificarAlertaProduto = useCallback(
-    (item: ProdutoSkina, nivel?: NivelAlertaDb | null) => {
-      const { titulo, corpo: body } = montarTextoNotificacaoAlerta(
-        item,
-        nivel
+    (
+      item: ProdutoSkina,
+      nivel?: NivelAlertaDb | null,
+      alertaId?: string | null
+    ) => {
+      const payload = montarPayloadNotificacaoRicaAlerta(
+        { ...item, alertaId: alertaId ?? null },
+        { nivel, alertaId: alertaId ?? null }
       );
-      notificar('alerta', `${titulo} — ${body}`, {
+      notificar('alerta', `${payload.titulo} — ${payload.corpo}`, {
         produtoId: item.id,
         ehAlertaReposicao: true,
       });
@@ -1107,7 +1144,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         tocarAvisoSonoroDiscreto();
       }
       if (obterStatusNotificacao() === 'granted') {
-        dispararNotificacaoNativa(titulo, body, `vitra-alerta-${item.id}`);
+        dispararPayloadNotificacaoVitra(payload);
       }
     },
     [notificar]
@@ -1352,6 +1389,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       setProdutosEmOperacao({});
       setSugestaoReposicaoPosBalanco(null);
       setAlertaTempoRealDestaqueId(null);
+      setFocoDeepLinkItemAlerta(null);
+      setFocoDeepLinkTurnoBalanco(null);
       setRascunhoContagem({
         contagens: {},
         descricao: '',
@@ -1567,6 +1606,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     } = client.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
         if (!loginManualEmCursoRef.current) {
+          setFocoDeepLinkItemAlerta(null);
+          setFocoDeepLinkTurnoBalanco(null);
           limparEstadoSessaoLocal(false);
         }
         return;
@@ -1756,7 +1797,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
                     solicitacaoReposicaoAberta: true,
                     nivelAlertaAberto: novo.nivel,
                   },
-                  novo.nivel
+                  novo.nivel,
+                  novo.id
                 );
               } else {
                 dispararAlertaCritico(
@@ -1764,7 +1806,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
                     ? 'Urgente · Alerta na Vitrine'
                     : 'Atenção · Alerta na Vitrine',
                   'Um produto entrou em alerta de reposição na vitrine.',
-                  `vitra-alerta-${novo.produto_id}`
+                  `vitra-alerta-${novo.produto_id}`,
+                  {
+                    produtoId: novo.produto_id,
+                    alertaId: novo.id,
+                    setor: null,
+                  }
                 );
               }
             }
@@ -1857,14 +1904,22 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
                   solicitacaoReposicaoAberta: true,
                   nivelAlertaAberto: nivelBroadcast,
                 },
-                nivelBroadcast
+                nivelBroadcast,
+                payload.alertaId ?? null
               );
             } else {
               const nomeProduto = payload.produtoNome ?? 'Produto da vitrine';
               dispararAlertaCritico(
                 `Alerta na Vitrine · ${nomeProduto}`,
                 `${nomeProduto} precisa de atenção na vitrine.`,
-                idAlvo ? `vitra-alerta-${idAlvo}` : undefined
+                idAlvo ? `vitra-alerta-${idAlvo}` : undefined,
+                idAlvo
+                  ? {
+                      produtoId: idAlvo,
+                      alertaId: payload.alertaId ?? null,
+                      setor: null,
+                    }
+                  : undefined
               );
             }
           }
@@ -1962,6 +2017,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     limparSnapshotColdStartOffline();
     setToast(null);
     setAlertaTempoRealDestaqueId(null);
+    setFocoDeepLinkItemAlerta(null);
+    setFocoDeepLinkTurnoBalanco(null);
     limparEstadoSessaoLocal(true);
     if (supabase) {
       await supabase.auth.signOut().catch(() => undefined);
@@ -2026,6 +2083,10 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
+
+  const consumirFocoDeepLinkItemAlerta = useCallback(() => {
+    setFocoDeepLinkItemAlerta(null);
+  }, []);
 
   const consumirFocoDeepLinkTurnoBalanco = useCallback(() => {
     setFocoDeepLinkTurnoBalanco(null);
@@ -2256,7 +2317,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
               solicitacaoReposicaoAberta: true,
               nivelAlertaAberto: nivelCalculado,
             },
-            nivelCalculado
+            nivelCalculado,
+            null
           );
         } else {
           notificar(
@@ -2953,6 +3015,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         void notificarMudancaVitrineBroadcast({
           acao: 'alerta',
           produtoId: prod.id,
+          alertaId: alerta.id,
           produtoNome: prod.nome,
           abertoPor: perfilAtivo.id,
           nivel: nivelFinal,
@@ -2970,11 +3033,11 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           tocarAvisoSonoroDiscreto();
         }
         if (obterStatusNotificacao() === 'granted') {
-          const { titulo, corpo } = montarTextoNotificacaoAlerta(
-            prodAtualizado,
-            nivelFinal
+          const payload = montarPayloadNotificacaoRicaAlerta(
+            { ...prodAtualizado, alertaId: alerta.id },
+            { nivel: nivelFinal, alertaId: alerta.id }
           );
-          dispararNotificacaoNativa(titulo, corpo, `vitra-alerta-${prod.id}`);
+          dispararPayloadNotificacaoVitra(payload);
         }
 
         agendarSincronizacaoTempoReal();
@@ -3537,6 +3600,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       limparSugestaoReposicaoPosBalanco,
       atualizarRascunhoContagem,
       limparRascunhoContagem,
+      consumirFocoDeepLinkItemAlerta,
       consumirFocoDeepLinkTurnoBalanco,
       focarItemPorDeepLink,
       autenticarComCredenciais,
@@ -3591,6 +3655,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       limparSugestaoReposicaoPosBalanco,
       atualizarRascunhoContagem,
       limparRascunhoContagem,
+      consumirFocoDeepLinkItemAlerta,
       consumirFocoDeepLinkTurnoBalanco,
       focarItemPorDeepLink,
       autenticarComCredenciais,

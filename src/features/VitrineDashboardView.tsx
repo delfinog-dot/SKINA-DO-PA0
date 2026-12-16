@@ -132,9 +132,10 @@ function LinhaAlertaReposicao({
   return (
     <li
       data-testid={`alert-item-${item.id}`}
+      data-produto-id={item.id}
       className={`flex min-w-0 flex-col gap-2.5 overflow-hidden px-3 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-4 ${
         ehDestaqueDeepLink
-          ? 'animate-pulse ring-4 ring-inset ring-[#DFAF3F]'
+          ? 'bg-[#FFF3C4] ring-4 ring-inset ring-[#DFAF3F]'
           : destaqueTempoReal
           ? 'bg-[#FCE8E4]/90'
           : isZerado || isCritico
@@ -597,6 +598,7 @@ export function VitrineDashboardView() {
     limparSugestaoReposicaoPosBalanco,
     selecionarAba,
     focoDeepLinkItemAlerta,
+    consumirFocoDeepLinkItemAlerta,
   } = useBakery();
 
   const [filtroSetor, setFiltroSetor] = useState<FiltroCategoria>('todas');
@@ -604,27 +606,53 @@ export function VitrineDashboardView() {
   const listaItensVitrineRef = useRef<HTMLDivElement | null>(null);
   const [produtoDeepLinkDestaqueId, setProdutoDeepLinkDestaqueId] =
     useState<string | null>(null);
+  const [avisoFiltroDeepLink, setAvisoFiltroDeepLink] = useState(false);
 
   useEffect(() => {
     if (!focoDeepLinkItemAlerta) return;
-    setFiltroSetor('todas');
-    const produtoId = focoDeepLinkItemAlerta.produtoId;
-    setProdutoDeepLinkDestaqueId(produtoId);
-    const timerId = window.setTimeout(() => {
-      const card = document.querySelector<HTMLElement>(
-        `[data-testid="alert-item-${produtoId}"]`
+    const produtoAlvo =
+      alertasReposicao.find(
+        (item) => item.id === focoDeepLinkItemAlerta.produtoId
+      ) ??
+      itensVitrine.find(
+        (item) => item.id === focoDeepLinkItemAlerta.produtoId
       );
-      card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 120);
-    const limparId = window.setTimeout(
+    if (
+      filtroSetor !== 'todas' &&
+      (!produtoAlvo || produtoAlvo.categoria !== filtroSetor)
+    ) {
+      setFiltroSetor('todas');
+      setAvisoFiltroDeepLink(true);
+    }
+    setFocarItensBalanco(false);
+  }, [alertasReposicao, filtroSetor, focoDeepLinkItemAlerta, itensVitrine]);
+
+  useEffect(() => {
+    if (!focoDeepLinkItemAlerta) return;
+    const timerId = window.setTimeout(
+      () => consumirFocoDeepLinkItemAlerta(),
+      15000
+    );
+    return () => window.clearTimeout(timerId);
+  }, [consumirFocoDeepLinkItemAlerta, focoDeepLinkItemAlerta]);
+
+  useEffect(() => {
+    if (!produtoDeepLinkDestaqueId) return;
+    const timerId = window.setTimeout(
       () => setProdutoDeepLinkDestaqueId(null),
       6000
     );
-    return () => {
-      window.clearTimeout(timerId);
-      window.clearTimeout(limparId);
-    };
-  }, [focoDeepLinkItemAlerta]);
+    return () => window.clearTimeout(timerId);
+  }, [produtoDeepLinkDestaqueId]);
+
+  useEffect(() => {
+    if (!avisoFiltroDeepLink) return;
+    const timerId = window.setTimeout(
+      () => setAvisoFiltroDeepLink(false),
+      5000
+    );
+    return () => window.clearTimeout(timerId);
+  }, [avisoFiltroDeepLink]);
 
   const sugestoesPorProduto = useMemo(
     () =>
@@ -641,6 +669,24 @@ export function VitrineDashboardView() {
     if (filtroSetor === 'todas') return alertasReposicao;
     return alertasReposicao.filter((i) => i.categoria === filtroSetor);
   }, [alertasReposicao, filtroSetor]);
+
+  useEffect(() => {
+    if (!focoDeepLinkItemAlerta) return;
+    const card = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-produto-id]')
+    ).find(
+      (elemento) =>
+        elemento.dataset.produtoId === focoDeepLinkItemAlerta.produtoId
+    );
+    if (!card) return;
+    setProdutoDeepLinkDestaqueId(focoDeepLinkItemAlerta.produtoId);
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    consumirFocoDeepLinkItemAlerta();
+  }, [
+    alertasFiltrados,
+    consumirFocoDeepLinkItemAlerta,
+    focoDeepLinkItemAlerta,
+  ]);
 
   const itensVitrineFiltrados = useMemo(() => {
     return itensVitrine.filter((item) => {
@@ -922,6 +968,15 @@ export function VitrineDashboardView() {
             data-testid="painel-pedir-para-repor"
             className="overflow-hidden rounded-2xl border border-[#DFD2C2] bg-[#FBF6EF] shadow-vitra"
           >
+            {avisoFiltroDeepLink && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="border-b border-[#DFAF3F]/60 bg-[#FFF3C4] px-4 py-2 text-xs font-medium text-[#4A3228]"
+              >
+                Filtro de setor ajustado para exibir o item da notificação.
+              </p>
+            )}
             <div className="flex flex-col gap-2.5 border-b border-[#E6DACB] bg-[#F6EFE6] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
               <div className="flex min-w-0 items-center gap-2">
                 <ShoppingBag className="h-4 w-4 shrink-0 text-[#9A3F24]" />

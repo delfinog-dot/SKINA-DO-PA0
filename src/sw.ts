@@ -21,10 +21,11 @@ const TAG_PERIODIC_SYNC_CONTAGEM = 'vitra-lembrete-contagem-periodico';
 interface DadosNotificacaoSw {
   tipo?: 'alerta_item' | 'lembrete_contagem' | 'pos_balanco';
   abaDestino?: 'vitrine' | 'contagem';
+  aba?: 'vitrine' | 'contagem';
   urlDestino?: string;
   produtoId?: string;
   alertaId?: string | null;
-  setor?: string;
+  setor?: string | null;
   turno?: 'manha' | 'tarde';
   gravidade?: 'atencao' | 'critico' | 'zerado';
 }
@@ -97,14 +98,24 @@ self.addEventListener('notificationclick', (event) => {
     event.action === 'abrir_balanco' ||
     (!produtoId && Boolean(turno));
 
-  const urlRelativa = ehLembreteContagem
-    ? dados.urlDestino ||
-      `/?lembreteContagem=${encodeURIComponent(turno ?? 'manha')}`
-    : produtoId
-    ? dados.urlDestino || `/?alertaItem=${encodeURIComponent(produtoId)}`
-    : dados.urlDestino || '/';
-
-  const urlAbsoluta = new URL(urlRelativa, self.location.origin).href;
+  const urlDestino = new URL(
+    dados.urlDestino || '/',
+    self.location.origin
+  );
+  if (urlDestino.origin !== self.location.origin) {
+    urlDestino.href = new URL('/', self.location.origin).href;
+  }
+  if (ehLembreteContagem) {
+    urlDestino.searchParams.set('lembreteContagem', turno ?? 'manha');
+  } else if (produtoId) {
+    urlDestino.searchParams.set('alertaItem', produtoId);
+    if (alertaId) {
+      urlDestino.searchParams.set('alertaId', alertaId);
+    } else {
+      urlDestino.searchParams.delete('alertaId');
+    }
+  }
+  const urlAbsoluta = urlDestino.href;
 
   const mensagemCliente = ehLembreteContagem
     ? {
@@ -116,8 +127,6 @@ self.addEventListener('notificationclick', (event) => {
         type: 'VITRA_FOCAR_ITEM' as const,
         produtoId,
         alertaId,
-        abaDestino: 'vitrine' as const,
-        setor: dados.setor,
       }
     : null;
 
@@ -269,6 +278,7 @@ self.addEventListener('periodicsync', ( rawEvent ) => {
         data: {
           tipo: 'lembrete_contagem',
           abaDestino: 'contagem',
+          aba: 'contagem',
           urlDestino: `/?lembreteContagem=${turno}`,
           turno,
         },

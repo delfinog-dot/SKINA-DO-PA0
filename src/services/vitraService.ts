@@ -82,6 +82,7 @@ export interface BroadcastVitrinePayload {
   acao: AcaoBroadcastVitrine;
   produtoNome?: string;
   produtoId?: string;
+  alertaId?: string | null;
   abertoPor?: string;
   nivel?: NivelAlertaDb;
   turno?: TurnoConferenciaVitrine;
