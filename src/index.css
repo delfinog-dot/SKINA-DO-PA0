@@ -313,6 +313,15 @@
 
 /* Garante que botões e badges não estourem nem cortem em telas mobile 360px–414px */
 @media (max-width: 420px) {
+  .vitra-tabela-cabecalho > span {
+    white-space: nowrap;
+    letter-spacing: -0.02em;
+  }
+
+  .vitra-tabela-cabecalho {
+    font-size: 9px;
+  }
+
   .vitra-a11y-gestao main li button span.whitespace-nowrap {
     white-space: normal;
   }
