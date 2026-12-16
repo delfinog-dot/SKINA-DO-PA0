@@ -34,9 +34,11 @@ BEGIN
     RAISE EXCEPTION 'O saldo na vitrine não pode ultrapassar 120';
   END IF;
 
+  PERFORM set_config('vitra.rpc_saldo_update', 'on', true);
   UPDATE public.estoque_vitrine
   SET saldo_atual = v_novo_saldo, atualizado_em = now()
   WHERE produto_id = p_produto_id;
+  PERFORM set_config('vitra.rpc_saldo_update', 'off', true);
 
   SELECT a.id INTO v_alerta_id
   FROM public.alertas_reposicao a
@@ -114,9 +116,11 @@ BEGIN
       WHERE e.produto_id = v_produto_id
       FOR UPDATE;
 
+      PERFORM set_config('vitra.rpc_saldo_update', 'on', true);
       UPDATE public.estoque_vitrine
       SET saldo_atual = v_quantidade, atualizado_em = now()
       WHERE produto_id = v_produto_id;
+      PERFORM set_config('vitra.rpc_saldo_update', 'off', true);
     ELSE
       SELECT c.quantidade_digitada
         INTO v_saldo_anterior

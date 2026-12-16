@@ -712,6 +712,31 @@ export async function registrarContagemDigitadaNoBanco({
       ? comporTimestampDataContagemLocal(dataReferencia)
       : agoraIso);
 
+  const { data: conferenciasRpc, error: errorRpc } = await client.rpc(
+    'vitra_registrar_contagem_lote',
+    {
+      p_itens: [{ produto_id: produtoId, quantidade: qtdSegura }],
+      p_criado_em: criadoEmConferencia,
+      p_atualizar_saldo: deveAtualizarAoVivo,
+    }
+  );
+  if (!errorRpc) {
+    const conferenciaRpc = conferenciasRpc?.[0];
+    if (!conferenciaRpc) {
+      throw new Error('A operação atômica não retornou a conferência salva.');
+    }
+    return {
+      conferencia: conferenciaRpc,
+      saldoAoVivoAtualizado: deveAtualizarAoVivo,
+    };
+  }
+  if (errorRpc.code !== 'PGRST202' && errorRpc.code !== '42883') {
+    throw criarErroOperacionalSupabase(
+      errorRpc,
+      'Falha ao registrar conferência da vitrine'
+    );
+  }
+
   let baseSaldoAnterior = saldoAnterior;
   if (!deveAtualizarAoVivo) {
     const { data: anteriorRetroativo } = await client
