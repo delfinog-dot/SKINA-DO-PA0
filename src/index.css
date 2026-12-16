@@ -314,24 +314,52 @@
 /* Garante que botões e badges não estourem nem cortem em telas mobile 360px–414px */
 @media (max-width: 420px) {
   .vitra-tabela-cabecalho,
-  [data-testid^="linha-resumo-dia-"] {
-    grid-template-columns: minmax(0, 1fr) 3.75rem 5.25rem;
-    column-gap: 0.5rem;
+  [data-testid^="linha-resumo-dia-"],
+  [data-testid^="linha-turno-"] {
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: 44fr 26fr 30fr;
+    column-gap: 0;
+    padding-inline: 0.375rem;
   }
 
   .vitra-tabela-cabecalho > span {
-    white-space: nowrap;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
     letter-spacing: -0.01em;
   }
 
+  .vitra-tabela-cabecalho > span:nth-child(2) {
+    font-size: 0;
+  }
+
+  .vitra-tabela-cabecalho > span:nth-child(2)::before {
+    content: "Saldo";
+    font-size: 9px;
+  }
+
+  .vitra-tabela-cabecalho > span:nth-child(3) {
+    font-size: 0;
+  }
+
+  .vitra-tabela-cabecalho > span:nth-child(3)::before {
+    content: "Movim.";
+    font-size: 9px;
+  }
+
   .vitra-tabela-cabecalho {
-    padding-inline: 0.375rem;
-    font-size: 8.5px;
+    min-height: 2.25rem;
+    font-size: 9px;
     line-height: 1.25;
   }
 
   [data-testid^="linha-resumo-dia-"] {
-    padding-inline: 0.375rem;
+    overflow: hidden;
+  }
+
+  [data-testid^="linha-turno-"] {
+    overflow: hidden;
   }
 
   .vitra-a11y-gestao main li button span.whitespace-nowrap {
@@ -354,11 +382,8 @@
   }
 
   /* Cabeçalhos de tabela em caixa alta (ex.: MOVIMENTAÇÃO) sem estourar a coluna */
-  .vitra-a11y-gestao .vitra-tabela-cabecalho,
-  .vitra-a11y-gestao .vitra-tabela-cabecalho .text-\[10px\] {
-    font-size: 0.6111em;
-    line-height: 1.2;
-    letter-spacing: -0.01em;
+  .vitra-a11y-gestao .vitra-tabela-cabecalho {
+    min-height: 2.5rem;
   }
 
   /* Valores numéricos nas tabelas do histórico ligeiramente compactados */
