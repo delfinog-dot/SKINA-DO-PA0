@@ -134,6 +134,8 @@ export function NovoProdutoModal({
   const [basePesoReferencia, setBasePesoReferencia] =
     useState<BasePesoReferenciaPaes>(inicial.basePesoReferencia);
   const [salvando, setSalvando] = useState<boolean>(false);
+  const salvandoSyncRef = useRef<boolean>(false);
+  const envioEmCursoRef = useRef<boolean>(false);
   const [erro, setErro] = useState<string | null>(null);
   const [scannerCodigoAberto, setScannerCodigoAberto] =
     useState<boolean>(false);
@@ -219,6 +221,7 @@ export function NovoProdutoModal({
       setCapacidadeBandeja(form.capacidadeBandeja);
       setPesoReferenciaKg(form.pesoReferenciaKg);
       setBasePesoReferencia(form.basePesoReferencia);
+      salvandoSyncRef.current = false;
       setSalvando(false);
       setErro(null);
 
@@ -287,6 +290,9 @@ export function NovoProdutoModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (salvando || envioEmCursoRef.current || salvandoSyncRef.current) {
+      return;
+    }
     setErro(null);
 
     const validacaoSaldo = validarQuantidadeContagemVitrine(saldoInicial);
@@ -332,6 +338,8 @@ export function NovoProdutoModal({
       return;
     }
 
+    envioEmCursoRef.current = true;
+    salvandoSyncRef.current = true;
     setSalvando(true);
 
     try {
@@ -366,6 +374,8 @@ export function NovoProdutoModal({
 
       resetarEFechar();
     } finally {
+      envioEmCursoRef.current = false;
+      salvandoSyncRef.current = false;
       setSalvando(false);
     }
   };
@@ -492,6 +502,7 @@ export function NovoProdutoModal({
                 id="np-nome"
                 data-testid="novo-produto-nome-input"
                 type="text"
+                maxLength={140}
                 required
                 disabled={salvando}
                 value={nome}
@@ -762,6 +773,7 @@ export function NovoProdutoModal({
                   id="np-codigo-pdv"
                   data-testid="novo-produto-codigo-input"
                   type="text"
+                  maxLength={64}
                   disabled={salvando}
                   value={codigoPdv}
                   onKeyDown={(e) => {

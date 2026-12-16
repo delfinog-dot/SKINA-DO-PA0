@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BellRing,
@@ -59,6 +59,7 @@ interface LinhaAlertaFilaProps {
   item: ItemVitrineView;
   emOperacao: boolean;
   destaqueTempoReal: boolean;
+  ehDestaqueDeepLink?: boolean;
   onRepor: (produtoId: string, quantidade: number) => Promise<void>;
 }
 
@@ -66,6 +67,7 @@ function LinhaAlertaReposicao({
   item,
   emOperacao,
   destaqueTempoReal,
+  ehDestaqueDeepLink = false,
   onRepor,
 }: LinhaAlertaFilaProps) {
   const sugestao = descreverSugestaoAlertaReposicao(item);
@@ -79,6 +81,7 @@ function LinhaAlertaReposicao({
     )
   );
   const [repondoLocal, setRepondoLocal] = useState<boolean>(false);
+  const repondoSyncRef = useRef<boolean>(false);
 
   const isZerado = item.quantidadeAtual === 0;
   const isCritico = item.quantidadeAtual <= item.estoqueMinimo;
@@ -108,17 +111,20 @@ function LinhaAlertaReposicao({
   const handleConfirmar = async () => {
     if (
       bloqueado ||
+      repondoSyncRef.current ||
       qtdConfirmar === null ||
       qtdConfirmar < 1 ||
       excedeTeto
     ) {
       return;
     }
+    repondoSyncRef.current = true;
     setRepondoLocal(true);
     try {
       await onRepor(item.id, qtdConfirmar);
       setEditandoQtd(false);
     } finally {
+      repondoSyncRef.current = false;
       setRepondoLocal(false);
     }
   };
@@ -127,7 +133,9 @@ function LinhaAlertaReposicao({
     <li
       data-testid={`alert-item-${item.id}`}
       className={`flex min-w-0 flex-col gap-2.5 overflow-hidden px-3 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-4 ${
-        destaqueTempoReal
+        ehDestaqueDeepLink
+          ? 'animate-pulse ring-4 ring-inset ring-[#DFAF3F]'
+          : destaqueTempoReal
           ? 'bg-[#FCE8E4]/90'
           : isZerado || isCritico
           ? 'bg-[#FCE8E4]/40'
@@ -196,79 +204,108 @@ function LinhaAlertaReposicao({
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
-        {editandoQtd ? (
-          <div className="flex items-center gap-1.5">
-            <label htmlFor={`repor-rapido-${item.id}`} className="sr-only">
-              Quantidade a repor ({item.unidade})
-            </label>
-            <input
-              id={`repor-rapido-${item.id}`}
-              data-testid={`vitrine-repor-input-${item.id}`}
-              type="number"
-              onKeyDown={bloquearTeclasNaoInteiras}
-              inputMode="numeric"
-              pattern="[0-9]*"
-              min={1}
-              max={LIMITE_MAXIMO_QUANTIDADE_VITRINE}
-              maxLength={MAX_DIGITOS_QUANTIDADE_VITRINE}
-              step={1}
-              disabled={bloqueado}
-              value={qtdDigitada}
-              onChange={(e) =>
-                setQtdDigitada(limitarTresDigitosInteiros(e.target.value))
-              }
-              className="h-11 w-20 rounded-xl border border-[#4A3228] bg-[#FBF6EF] px-2 text-center text-sm font-bold tabular-nums text-[#2C1E18] focus:outline-none"
-            />
-          </div>
-        ) : (
+      <div className="flex min-w-0 flex-col items-stretch gap-1.5 sm:shrink-0 sm:items-end">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+          {editandoQtd ? (
+            <div className="flex items-center gap-1.5">
+              <label htmlFor={`repor-rapido-${item.id}`} className="sr-only">
+                Quantidade a repor ({item.unidade})
+              </label>
+              <input
+                id={`repor-rapido-${item.id}`}
+                data-testid={`vitrine-repor-input-${item.id}`}
+                type="number"
+                onKeyDown={(e) => {
+                  bloquearTeclasNaoInteiras(e);
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setEditandoQtd(false);
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleConfirmar();
+                  }
+                }}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                min={1}
+                max={Math.max(1, margemAteTeto)}
+                maxLength={MAX_DIGITOS_QUANTIDADE_VITRINE}
+                step={1}
+                aria-invalid={!validacaoQtd.valido || excedeTeto}
+                disabled={bloqueado}
+                value={qtdDigitada}
+                onChange={(e) =>
+                  setQtdDigitada(limitarTresDigitosInteiros(e.target.value))
+                }
+                className={`h-11 w-20 rounded-xl border bg-[#FBF6EF] px-2 text-center text-sm font-bold tabular-nums text-[#2C1E18] focus:outline-none ${
+                  !validacaoQtd.valido || excedeTeto
+                    ? 'border-[#B53A22] bg-[#FCE8E4] text-[#7F2312]'
+                    : 'border-[#4A3228]'
+                }`}
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={bloqueado || margemAteTeto < 1}
+              onClick={() => {
+                const sugerida = Math.min(
+                  Math.max(1, margemAteTeto),
+                  calcularQuantidadeSugeridaReposicao(item)
+                );
+                setQtdDigitada(String(sugerida));
+                setEditandoQtd(true);
+              }}
+              className="min-h-[44px] rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-2.5 py-2 text-xs font-semibold tabular-nums text-[#4A3228] transition-colors hover:bg-[#EDE0D1] disabled:opacity-50"
+            >
+              {margemAteTeto < 1
+                ? `Teto ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}`
+                : `+${Math.max(1, qtdPadraoTeto)} ${item.unidade}`}
+            </button>
+          )}
+
           <button
             type="button"
-            disabled={bloqueado || margemAteTeto < 1}
-            onClick={() => {
-              const sugerida = Math.min(
-                Math.max(1, margemAteTeto),
-                calcularQuantidadeSugeridaReposicao(item)
-              );
-              setQtdDigitada(String(sugerida));
-              setEditandoQtd(true);
-            }}
-            className="min-h-[44px] rounded-xl border border-[#DFD2C2] bg-[#F5ECE2] px-2.5 py-2 text-xs font-semibold tabular-nums text-[#4A3228] transition-colors hover:bg-[#EDE0D1] disabled:opacity-50"
+            disabled={
+              bloqueado ||
+              qtdConfirmar === null ||
+              qtdConfirmar < 1 ||
+              excedeTeto
+            }
+            onClick={() => void handleConfirmar()}
+            data-testid={`alert-repor-btn-${item.id}`}
+            className="inline-flex min-h-[44px] max-w-full min-w-0 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3 py-2 text-center text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial sm:px-3.5"
           >
-            {margemAteTeto < 1
-              ? `Teto ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}`
-              : `+${Math.max(1, qtdPadraoTeto)} ${item.unidade}`}
+            {bloqueado ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                <span className="min-w-0 break-words whitespace-normal leading-tight">
+                  Repondo...
+                </span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 break-words whitespace-normal leading-tight">
+                  Confirmar reposição
+                </span>
+              </>
+            )}
           </button>
-        )}
+        </div>
 
-        <button
-          type="button"
-          disabled={
-            bloqueado ||
-            qtdConfirmar === null ||
-            qtdConfirmar < 1 ||
-            excedeTeto
-          }
-          onClick={() => void handleConfirmar()}
-          data-testid={`alert-repor-btn-${item.id}`}
-          className="inline-flex min-h-[44px] max-w-full min-w-0 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-xl bg-[#4A3228] px-3 py-2 text-center text-xs font-semibold text-[#FAF4EC] transition-colors hover:bg-[#3D281E] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial sm:px-3.5"
-        >
-          {bloqueado ? (
-            <>
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-              <span className="min-w-0 break-words whitespace-normal leading-tight">
-                Repondo...
-              </span>
-            </>
-          ) : (
-            <>
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0 break-words whitespace-normal leading-tight">
-                Confirmar reposição
-              </span>
-            </>
-          )}
-        </button>
+        {editandoQtd && (excedeTeto || !validacaoQtd.valido) && (
+          <p
+            role="alert"
+            data-testid={`vitrine-repor-erro-${item.id}`}
+            className="min-w-0 break-words text-right text-[11px] font-semibold tabular-nums text-[#9A2F1B]"
+          >
+            {excedeTeto
+              ? `Máximo para repor agora: +${margemAteTeto} ${item.unidade} (teto ${LIMITE_MAXIMO_QUANTIDADE_VITRINE}).`
+              : validacaoQtd.erro ??
+                `Informe de 1 a ${Math.max(1, margemAteTeto)} ${item.unidade}.`}
+          </p>
+        )}
       </div>
     </li>
   );
@@ -291,7 +328,9 @@ function LinhaItemVitrine({
   onSolicitar,
 }: LinhaItemVitrineProps) {
   const [solicitandoLocal, setSolicitandoLocal] = useState<boolean>(false);
+  const solicitandoSyncRef = useRef<boolean>(false);
   const [confirmadoRecente, setConfirmadoRecente] = useState<boolean>(false);
+  const timerConfirmadoRef = useRef<number | null>(null);
   const [erroLocal, setErroLocal] = useState<string | null>(null);
   const botaoSolicitar = obterEstadoBotaoSolicitarReposicao(item);
   const ehSetorPaes = item.categoria === 'forno';
@@ -304,8 +343,17 @@ function LinhaItemVitrine({
   const equivalenciaBandeja = formatarEquivalenciaBandejaPaes(item);
   const bloqueado = emOperacao || solicitandoLocal;
 
+  useEffect(() => {
+    return () => {
+      if (timerConfirmadoRef.current !== null) {
+        window.clearTimeout(timerConfirmadoRef.current);
+      }
+    };
+  }, []);
+
   const handleSolicitar = async () => {
-    if (bloqueado) return;
+    if (bloqueado || solicitandoSyncRef.current) return;
+    solicitandoSyncRef.current = true;
     setErroLocal(null);
     setSolicitandoLocal(true);
     try {
@@ -315,7 +363,11 @@ function LinhaItemVitrine({
       );
       if (resultado.ok) {
         setConfirmadoRecente(true);
-        window.setTimeout(() => {
+        if (timerConfirmadoRef.current !== null) {
+          window.clearTimeout(timerConfirmadoRef.current);
+        }
+        timerConfirmadoRef.current = window.setTimeout(() => {
+          timerConfirmadoRef.current = null;
           setConfirmadoRecente(false);
         }, 4000);
       } else if (resultado.erro !== MENSAGEM_SEM_CONEXAO) {
@@ -331,6 +383,7 @@ function LinhaItemVitrine({
           : 'Falha ao enviar solicitação de reposição.'
       );
     } finally {
+      solicitandoSyncRef.current = false;
       setSolicitandoLocal(false);
     }
   };
@@ -543,11 +596,35 @@ export function VitrineDashboardView() {
     enviarListaReposicaoWhatsApp,
     limparSugestaoReposicaoPosBalanco,
     selecionarAba,
+    focoDeepLinkItemAlerta,
   } = useBakery();
 
   const [filtroSetor, setFiltroSetor] = useState<FiltroCategoria>('todas');
   const [focarItensBalanco, setFocarItensBalanco] = useState<boolean>(false);
   const listaItensVitrineRef = useRef<HTMLDivElement | null>(null);
+  const [produtoDeepLinkDestaqueId, setProdutoDeepLinkDestaqueId] =
+    useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focoDeepLinkItemAlerta) return;
+    setFiltroSetor('todas');
+    const produtoId = focoDeepLinkItemAlerta.produtoId;
+    setProdutoDeepLinkDestaqueId(produtoId);
+    const timerId = window.setTimeout(() => {
+      const card = document.querySelector<HTMLElement>(
+        `[data-testid="alert-item-${produtoId}"]`
+      );
+      card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    const limparId = window.setTimeout(
+      () => setProdutoDeepLinkDestaqueId(null),
+      6000
+    );
+    return () => {
+      window.clearTimeout(timerId);
+      window.clearTimeout(limparId);
+    };
+  }, [focoDeepLinkItemAlerta]);
 
   const sugestoesPorProduto = useMemo(
     () =>
@@ -898,6 +975,7 @@ export function VitrineDashboardView() {
                     item={item}
                     emOperacao={Boolean(produtosEmOperacao[item.id])}
                     destaqueTempoReal={alertaTempoRealDestaqueId === item.id}
+                    ehDestaqueDeepLink={produtoDeepLinkDestaqueId === item.id}
                     onRepor={handleReporFila}
                   />
                 ))}

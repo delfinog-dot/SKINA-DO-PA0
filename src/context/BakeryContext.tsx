@@ -42,6 +42,7 @@ import {
   notificarMudancaVitrineBroadcast,
   obterPerfilAutenticado,
   registrarContagemDigitadaNoBanco,
+  registrarContagemLoteNoBanco,
   registrarReposicaoNoBanco,
   removerProdutoVitrineNoBanco,
   solicitarReposicaoNoBanco,
@@ -56,6 +57,7 @@ import {
   aplicarMarcadorAjusteAvulsoEmTimestamp,
   aplicarMarcadorTurnoEmTimestamp,
   aplicarReposicaoEmLista,
+  avaliarDisparoLembreteContagem,
   calcularQuantidadeSugeridaReposicao,
   classificarStatusVitrine,
   decodificarCodigoPdvParaExibicao,
@@ -63,6 +65,9 @@ import {
   deveSincronizarSaldoAoVivoNaContagem,
   diagnosticarErroSupabase,
   executarEmLotesConcorrentes,
+  extrairComandoDeepLinkDeMensagemSw,
+  extrairComandoDeepLinkDeSearchParams,
+  gerarChaveDeduplicacaoLembreteContagem,
   gerarTextoListaWhatsApp,
   gerarUrlEnviarWhatsApp,
   identificarSugestoesReposicaoPosBalanco,
@@ -73,6 +78,8 @@ import {
   MENSAGEM_LIMITE_MAXIMO_CONTAGEM,
   MENSAGEM_LIMITE_MAXIMO_REPOSICAO,
   MENSAGEM_PESO_REFERENCIA_INVALIDO,
+  montarPayloadNotificacaoLembreteContagem,
+  montarPayloadNotificacaoRicaAlerta,
   montarTextoNotificacaoAlerta,
   montarVisaoVitrine,
   limitarTamanhoFonteGestao,
@@ -84,6 +91,7 @@ import {
   obterOrigemPadraoPorSetor,
   obterSaldoAnteriorHistoricoProduto,
   PADRAO_LOJA_PESO_UNIDADE_PAES_KG,
+  PREFIXO_STORAGE_LEMBRETE_CONTAGEM,
   permiteBandejaProducaoPaes,
   reconciliarItemInventario,
   removerProdutoDeLista,
@@ -94,6 +102,7 @@ import {
   validarQuantidadeContagemVitrine,
   validarQuantidadeReposicaoVitrine,
   vincularTurnosConhecidosConferencias,
+  type ComandoDeepLinkNotificacao,
   type EstadoAcessibilidadeVisualGestao,
   type ReferenciaTurnoConferencia,
 } from '../domain/vitraEngine.ts';
@@ -106,12 +115,18 @@ import {
   normalizarDataReferenciaIso,
 } from '../utils/dataLocal.ts';
 import {
+  diagnosticarSuporteNotificacaoMobile,
   dispararNotificacaoNativa,
+  dispararPayloadNotificacaoVitra,
   obterStatusNotificacao,
   solicitarPermissaoNotificacao,
+  tentarRegistrarPeriodicSyncContagem,
   tocarAvisoSonoroDiscreto,
 } from '../utils/alertsAudio.ts';
-import type { StatusPermissaoNotificacao } from '../utils/alertsAudio.ts';
+import type {
+  DiagnosticoSuporteNotificacaoMobile,
+  StatusPermissaoNotificacao,
+} from '../utils/alertsAudio.ts';
 
 const STORAGE_AUDIO_KEY = 'vitra_skina_som_alertas_v5';
 const STORAGE_TURNOS_CONFERENCIAS_KEY = 'vitra_skina_turnos_conferencias_v1';
@@ -165,6 +180,24 @@ export interface ResultadoOperacaoVitrine<T = undefined> {
   dados?: T;
 }
 
+export interface FocoDeepLinkItemAlerta {
+  produtoId: string;
+  alertaId?: string | null;
+  nonce: number;
+}
+
+export interface FocoDeepLinkTurnoBalanco {
+  turno: TurnoConferencia;
+  nonce: number;
+}
+
+export interface RascunhoContagemVitra {
+  contagens: Record<string, { valor: string; saldoBase: number }>;
+  descricao: string;
+  dataReferencia: string;
+  turno: TurnoConferencia;
+}
+
 interface BakeryContextValue {
   estado: EstadoVitra;
   online: boolean;
@@ -182,14 +215,26 @@ interface BakeryContextValue {
   filaPedirCompra: ItemVitrineView[];
   ultimasConferencias: HistoricoConferenciaVitrine[];
   alertaTempoRealDestaqueId: string | null;
+  focoDeepLinkItemAlerta: FocoDeepLinkItemAlerta | null;
+  focoDeepLinkTurnoBalanco: FocoDeepLinkTurnoBalanco | null;
+  rascunhoContagem: RascunhoContagemVitra;
+  atualizarRascunhoContagem: (
+    atualizacao:
+      | Partial<RascunhoContagemVitra>
+      | ((atual: RascunhoContagemVitra) => RascunhoContagemVitra)
+  ) => void;
+  limparRascunhoContagem: () => void;
   sugestaoReposicaoPosBalanco: SugestaoReposicaoPosBalanco | null;
   toast: ToastMensagem | null;
   permissaoNotificacao: StatusPermissaoNotificacao;
+  diagnosticoNotificacaoMobile: DiagnosticoSuporteNotificacaoMobile;
   modalNotificacaoBloqueadaAberto: boolean;
   acessibilidadeVisual: EstadoAcessibilidadeVisualGestao;
   ajustarTamanhoFonteGestao: (variacao: 1 | -1) => void;
   alternarContrasteAcessibilidade: () => void;
   limparSugestaoReposicaoPosBalanco: () => void;
+  consumirFocoDeepLinkTurnoBalanco: () => void;
+  focarItemPorDeepLink: (produtoId: string, alertaId?: string | null) => void;
 
   // Sessão real Supabase Auth
   autenticarComCredenciais: (
@@ -203,8 +248,12 @@ interface BakeryContextValue {
   logout: () => Promise<void>;
   selecionarAba: (aba: AbaSistema) => void;
 
-  // Alertas móveis + som
+  // Alertas móveis + som + lembretes programados (09:00 e 15:00)
   ativarAlertasCelular: () => Promise<void>;
+  enviarNotificacaoTesteItemFalta: () => Promise<void>;
+  enviarNotificacaoTesteLembreteContagem: (
+    turno?: TurnoConferencia
+  ) => Promise<void>;
   fecharModalNotificacaoBloqueada: () => void;
   alternarSomAlertas: () => void;
   limparToast: () => void;
@@ -583,6 +632,67 @@ function limparSnapshotColdStartOffline(): void {
   }
 }
 
+function carregarChavesLembreteContagemSalvas(): Set<string> {
+  const conjunto = new Set<string>();
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const chave = localStorage.key(i);
+      if (chave && chave.startsWith(`${PREFIXO_STORAGE_LEMBRETE_CONTAGEM}_`)) {
+        conjunto.add(chave);
+      }
+    }
+  } catch {
+    // ignora modo privado sem localStorage
+  }
+  return conjunto;
+}
+
+function registrarChaveLembreteContagemSalva(chave: string): void {
+  try {
+    localStorage.setItem(chave, new Date().toISOString());
+    // Limpa chaves antigas (> 14 dias) para manter o storage enxuto
+    const chavesAntigas: string[] = [];
+    const hojeIso = dataLocalIso();
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(`${PREFIXO_STORAGE_LEMBRETE_CONTAGEM}_`)) {
+        const matchData = k.match(/(\d{4}-\d{2}-\d{2})/);
+        if (matchData?.[1] && matchData[1] < hojeIso) {
+          chavesAntigas.push(k);
+        }
+      }
+    }
+    if (chavesAntigas.length > 24) {
+      for (const antiga of chavesAntigas.sort().slice(0, chavesAntigas.length - 14)) {
+        localStorage.removeItem(antiga);
+      }
+    }
+  } catch {
+    // ignora erro de quota
+  }
+}
+
+function limparParametrosDeepLinkDaUrl(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    const removeu =
+      url.searchParams.has('alertaItem') ||
+      url.searchParams.has('alertaId') ||
+      url.searchParams.has('lembreteContagem') ||
+      url.searchParams.has('turnoContagem');
+    if (!removeu) return;
+    url.searchParams.delete('alertaItem');
+    url.searchParams.delete('alertaId');
+    url.searchParams.delete('lembreteContagem');
+    url.searchParams.delete('turnoContagem');
+    const novaUrl = `${url.pathname}${url.search}${url.hash}`;
+    window.history.replaceState(window.history.state, '', novaUrl);
+  } catch {
+    // ignora falha de History API
+  }
+}
+
 function podarMapaTimestampsAntigos(
   mapa: Map<string, number>,
   agora: number,
@@ -619,12 +729,39 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const [alertaTempoRealDestaqueId, setAlertaTempoRealDestaqueId] = useState<
     string | null
   >(null);
+  const [focoDeepLinkItemAlerta, setFocoDeepLinkItemAlerta] =
+    useState<FocoDeepLinkItemAlerta | null>(null);
+  const [focoDeepLinkTurnoBalanco, setFocoDeepLinkTurnoBalanco] =
+    useState<FocoDeepLinkTurnoBalanco | null>(null);
+  const [rascunhoContagem, setRascunhoContagem] =
+    useState<RascunhoContagemVitra>(() => ({
+      contagens: {},
+      descricao: '',
+      dataReferencia: dataLocalIso(),
+      turno: 'manha',
+    }));
+  const comandoDeepLinkPendenteRef =
+    useRef<ComandoDeepLinkNotificacao | null>(null);
+  const deepLinkNonceRef = useRef<number>(0);
+  const gravidadesNotificadasPorProdutoRef = useRef<Map<string, number>>(
+    new Map()
+  );
+  const chavesLembreteDisparadasRef = useRef<Set<string>>(
+    carregarChavesLembreteContagemSalvas()
+  );
   const [sugestaoReposicaoPosBalanco, setSugestaoReposicaoPosBalanco] =
     useState<SugestaoReposicaoPosBalanco | null>(null);
   const [abaAtiva, setAbaAtiva] = useState<AbaSistema>('vitrine');
   const [toast, setToast] = useState<ToastMensagem | null>(null);
   const [permissaoNotificacao, setPermissaoNotificacao] =
     useState<StatusPermissaoNotificacao>(obterStatusNotificacao);
+  const diagnosticoNotificacaoMobile = useMemo(
+    () => ({
+      ...diagnosticarSuporteNotificacaoMobile(),
+      statusPermissao: permissaoNotificacao,
+    }),
+    [permissaoNotificacao]
+  );
   const [modalNotificacaoBloqueadaAberto, setModalNotificacaoBloqueadaAberto] =
     useState<boolean>(false);
   const [online, setOnline] = useState<boolean>(() =>
@@ -802,6 +939,9 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   const saldosTempoRealRecentesRef = useRef<Map<string, number>>(new Map());
   const produtosOcupadosSyncRef = useRef<Set<string>>(new Set());
   const salvandoContagemLoteSyncRef = useRef<boolean>(false);
+  const cadastrandoProdutoSyncRef = useRef<boolean>(false);
+  const ultimoEnvioWhatsAppRef = useRef<number>(0);
+  const ultimoEnvioWhatsAppTsRef = useRef<number>(0);
   const categoriasLocaisPorProdutoRef = useRef<
     Map<string, CategoriaProdutoVitrine>
   >(new Map());
@@ -978,11 +1118,12 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (!session?.user) {
+      const { data, error } = await supabase.auth.getUser();
+      const status =
+        typeof (error as { status?: unknown } | null)?.status === 'number'
+          ? (error as { status: number }).status
+          : null;
+      if (error && (status === 401 || status === 403)) {
         limparSnapshotColdStartOffline();
         setPerfilAtivo(null);
         authUserIdSincronizadoRef.current = null;
@@ -993,8 +1134,23 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         );
         return;
       }
+      if (error) {
+        return;
+      }
+      if (!data.user) {
+        limparSnapshotColdStartOffline();
+        setPerfilAtivo(null);
+        authUserIdSincronizadoRef.current = null;
+        perfilRef.current = null;
+        notificar(
+          'alerta',
+          'Sua sessão expirou. Faça login novamente para continuar.'
+        );
+        return;
+      }
+      const usuarioAutenticado = data.user;
 
-      const usuarioDb = await obterPerfilAutenticado(session.user.id);
+      const usuarioDb = await obterPerfilAutenticado(usuarioAutenticado.id);
       if (!usuarioDb || !usuarioDb.ativo) {
         limparSnapshotColdStartOffline();
         authUserIdSincronizadoRef.current = null;
@@ -1023,7 +1179,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       ) {
         const atualizado = mapearUsuarioDbParaPerfil(
           usuarioDb,
-          session.user.email
+          usuarioAutenticado.email
         );
         perfilRef.current = atualizado;
         setPerfilAtivo(atualizado);
@@ -1185,12 +1341,23 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       alertasRemotosRecentesRef.current.clear();
       produtosOcupadosSyncRef.current.clear();
       salvandoContagemLoteSyncRef.current = false;
+      cadastrandoProdutoSyncRef.current = false;
+      ultimoEnvioWhatsAppRef.current = 0;
+      ultimoEnvioWhatsAppTsRef.current = 0;
       if (limparCategoriasLocais) {
         categoriasLocaisPorProdutoRef.current.clear();
       }
       setCarregandoVitrine(false);
       setSalvandoContagemLote(false);
       setProdutosEmOperacao({});
+      setSugestaoReposicaoPosBalanco(null);
+      setAlertaTempoRealDestaqueId(null);
+      setRascunhoContagem({
+        contagens: {},
+        descricao: '',
+        dataReferencia: dataLocalIso(),
+        turno: 'manha',
+      });
       setPerfilAtivo(null);
       setAbaAtiva('vitrine');
       setUltimasConferencias([]);
@@ -1262,7 +1429,9 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       alertasLocaisRecentesRef.current.clear();
       alertasRemotosRecentesRef.current.clear();
       produtosOcupadosSyncRef.current.clear();
+      cadastrandoProdutoSyncRef.current = false;
       setProdutosEmOperacao({});
+      setSugestaoReposicaoPosBalanco(null);
       setUltimasConferencias([]);
       setEstado((prev) => ({
         ...prev,
@@ -1810,14 +1979,56 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       if (!abasParaPapel(perfilAtivo.papel).includes(aba)) return;
       setAbaAtiva(aba);
       if (aba === 'contagem' && supabaseConfigurado) {
-        void sincronizarVitrineDoBanco(false);
+        agendarSincronizacaoTempoReal();
       }
     },
-    [perfilAtivo, sincronizarVitrineDoBanco]
+    [perfilAtivo, agendarSincronizacaoTempoReal]
   );
 
   const limparSugestaoReposicaoPosBalanco = useCallback(() => {
     setSugestaoReposicaoPosBalanco(null);
+  }, []);
+
+  const atualizarRascunhoContagem = useCallback(
+    (
+      atualizacao:
+        | Partial<RascunhoContagemVitra>
+        | ((atual: RascunhoContagemVitra) => RascunhoContagemVitra)
+    ) => {
+      setRascunhoContagem((atual) =>
+        typeof atualizacao === 'function'
+          ? atualizacao(atual)
+          : { ...atual, ...atualizacao }
+      );
+    },
+    []
+  );
+
+  const limparRascunhoContagem = useCallback(() => {
+    setRascunhoContagem({
+      contagens: {},
+      descricao: '',
+      dataReferencia: dataLocalIso(),
+      turno: 'manha',
+    });
+  }, []);
+
+  const focarItemPorDeepLink = useCallback(
+    (produtoId: string, alertaId?: string | null) => {
+      if (!produtoId) return;
+      setAbaAtiva('vitrine');
+      setFocoDeepLinkItemAlerta({
+        produtoId,
+        alertaId: alertaId ?? null,
+        nonce: ++deepLinkNonceRef.current,
+      });
+      limparParametrosDeepLinkDaUrl();
+    },
+    []
+  );
+
+  const consumirFocoDeepLinkTurnoBalanco = useCallback(() => {
+    setFocoDeepLinkTurnoBalanco(null);
   }, []);
 
   // === Alertas móveis + som ===
@@ -1851,16 +2062,78 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notificar]);
 
+  const enviarNotificacaoTesteItemFalta = useCallback(async () => {
+    const item = estadoRef.current.produtos.find(
+      (produto) =>
+        classificarStatusVitrine(
+          produto.quantidadeAtual,
+          produto.estoqueMinimo,
+          produto.estoqueIdeal
+        ) !== 'abastecido'
+    );
+    if (!item) {
+      notificar('alerta', 'Não há item em falta para testar.');
+      return;
+    }
+    const payload = montarPayloadNotificacaoRicaAlerta(item);
+    dispararPayloadNotificacaoVitra(payload);
+  }, [notificar]);
+
+  const enviarNotificacaoTesteLembreteContagem = useCallback(
+    async (turno: TurnoConferencia = 'manha') => {
+      const payload = montarPayloadNotificacaoLembreteContagem(turno);
+      dispararPayloadNotificacaoVitra(payload);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const processarComando = (comando: ComandoDeepLinkNotificacao | null) => {
+      if (!comando) return;
+      if (comando.tipo === 'focar_item_alerta') {
+        setAbaAtiva('vitrine');
+        setFocoDeepLinkItemAlerta({
+          produtoId: comando.produtoId,
+          alertaId: comando.alertaId ?? null,
+          nonce: ++deepLinkNonceRef.current,
+        });
+        limparParametrosDeepLinkDaUrl();
+        return;
+      }
+      setAbaAtiva('contagem');
+      setFocoDeepLinkTurnoBalanco({
+        turno: comando.turno,
+        nonce: ++deepLinkNonceRef.current,
+      });
+      limparParametrosDeepLinkDaUrl();
+    };
+
+    processarComando(
+      extrairComandoDeepLinkDeSearchParams(
+        typeof window !== 'undefined' ? window.location.search : ''
+      )
+    );
+
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    const handleMessage = (event: MessageEvent<unknown>) => {
+      processarComando(extrairComandoDeepLinkDeMensagemSw(event.data));
+    };
+    navigator.serviceWorker.addEventListener('message', handleMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleMessage);
+    };
+  }, []);
+
   const fecharModalNotificacaoBloqueada = useCallback(() => {
     setModalNotificacaoBloqueadaAberto(false);
   }, []);
 
   const alternarSomAlertas = useCallback(() => {
-    setEstado((prev) => {
-      const novoValor = !prev.somAlertasAtivo;
-      if (novoValor) tocarAvisoSonoroDiscreto();
-      return { ...prev, somAlertasAtivo: novoValor };
-    });
+    const novoValor = !estadoRef.current.somAlertasAtivo;
+    setEstado((prev) => ({ ...prev, somAlertasAtivo: novoValor }));
+    if (novoValor) tocarAvisoSonoroDiscreto();
   }, []);
 
   const verificarConexaoAntesDeGravar = useCallback((): boolean => {
@@ -2040,15 +2313,27 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       if (!verificarConexaoAntesDeGravar()) {
         return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
       }
-
+      if (cadastrandoProdutoSyncRef.current) {
+        return {
+          ok: false,
+          erro: 'Um cadastro de produto já está em andamento.',
+        };
+      }
       const nomeLimpo = params.nome.trim();
       if (!nomeLimpo) {
         return { ok: false, erro: 'Informe o nome do produto.' };
       }
-      if (params.codigoPdv.trim() === '99') {
+      if (/^0*99$/.test(params.codigoPdv.trim())) {
         return {
           ok: false,
           erro: 'Código 99 (Produto Diverso) não é permitido. Use um código específico.',
+        };
+      }
+      const codigoPdvLimpo = params.codigoPdv.trim();
+      if (codigoPdvLimpo !== '' && /^0+$/.test(codigoPdvLimpo)) {
+        return {
+          ok: false,
+          erro: 'Código inválido: informe um código diferente de zeros.',
         };
       }
 
@@ -2104,6 +2389,7 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      cadastrandoProdutoSyncRef.current = true;
       try {
         const criado = await cadastrarProdutoVitrineNoBanco({
           usuarioId: perfilAtivo.id,
@@ -2191,6 +2477,8 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
           void revalidarSessaoEAcessoUsuario();
         }
         return { ok: false, erro: diag.mensagemAmigavel };
+      } finally {
+        cadastrandoProdutoSyncRef.current = false;
       }
     },
     [
@@ -2223,12 +2511,11 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       if (!verificarConexaoAntesDeGravar()) {
         return { ok: false, erro: MENSAGEM_SEM_CONEXAO };
       }
-
       const nomeLimpo = params.nome.trim();
       if (!nomeLimpo) {
         return { ok: false, erro: 'Informe o nome do produto.' };
       }
-      if (params.codigoPdv.trim() === '99') {
+      if (/^0*99$/.test(params.codigoPdv.trim())) {
         return {
           ok: false,
           erro: 'Código 99 (Produto Diverso) não é permitido. Use um código específico.',
@@ -2828,24 +3115,38 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         }
       }
       try {
-        const resultadosLote = await executarEmLotesConcorrentes(
-          itensReconciliados,
-          LIMITE_CONCORRENCIA_CONTAGEM_LOTE,
-          (rec) => {
-            const prod = atual.produtos.find((p) => p.id === rec.produtoId);
-            if (!prod) return Promise.resolve(null);
-            return registrarContagemDigitadaNoBanco({
-              produtoId: prod.id,
-              usuarioId: perfilAtivo.id,
-              quantidadeDigitada: rec.contagemFisica,
-              saldoAnterior: rec.saldoEsperado,
-              estoqueMinimo: prod.estoqueMinimo,
-              dataReferencia: dataContagemIso,
-              criadoEm: criadoEmContagemIso,
-              atualizarSaldoAoVivo: sincronizarSaldoAoVivo,
-            });
-          }
-        );
+        const resultadoRpcLote = await registrarContagemLoteNoBanco({
+          itens: itensReconciliados.map((rec) => ({
+            produtoId: rec.produtoId,
+            quantidade: rec.contagemFisica,
+          })),
+          criadoEm: criadoEmContagemIso,
+          atualizarSaldo: sincronizarSaldoAoVivo,
+        });
+
+        const resultadosLote = resultadoRpcLote.rpcDisponivel
+          ? resultadoRpcLote.conferencias.map((conferencia) => ({
+              conferencia,
+              saldoAoVivoAtualizado: sincronizarSaldoAoVivo,
+            }))
+          : await executarEmLotesConcorrentes(
+              itensReconciliados,
+              LIMITE_CONCORRENCIA_CONTAGEM_LOTE,
+              (rec) => {
+                const prod = atual.produtos.find((p) => p.id === rec.produtoId);
+                if (!prod) return Promise.resolve(null);
+                return registrarContagemDigitadaNoBanco({
+                  produtoId: prod.id,
+                  usuarioId: perfilAtivo.id,
+                  quantidadeDigitada: rec.contagemFisica,
+                  saldoAnterior: rec.saldoEsperado,
+                  estoqueMinimo: prod.estoqueMinimo,
+                  dataReferencia: dataContagemIso,
+                  criadoEm: criadoEmContagemIso,
+                  atualizarSaldoAoVivo: sincronizarSaldoAoVivo,
+                });
+              }
+            );
 
         setFalhaRedePendente(false);
         const criadoEmBanco =
@@ -2924,6 +3225,13 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
             .map((item) => `${item.produtoNome}: ${item.quantidadeDigitada}`)
             .join(' · '),
         };
+
+        setRascunhoContagem({
+          contagens: {},
+          descricao: '',
+          dataReferencia: dataLocalIso(),
+          turno: params.turno,
+        });
 
         setUltimasConferencias((prev) => {
           const idsNovos = new Set(idsConferenciasSalvas);
@@ -3164,8 +3472,19 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
   }, [alertasReposicao, notificar]);
 
   const enviarListaReposicaoWhatsApp = useCallback(async (): Promise<boolean> => {
+    const agoraMs = Date.now();
+    if (agoraMs - ultimoEnvioWhatsAppRef.current < 1500) {
+      return true;
+    }
+    ultimoEnvioWhatsAppRef.current = agoraMs;
+    ultimoEnvioWhatsAppTsRef.current = agoraMs;
+
     const texto = gerarTextoListaWhatsApp(alertasReposicao, new Date());
     const url = gerarUrlEnviarWhatsApp(texto);
+    if (typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
     try {
       if (
         typeof navigator !== 'undefined' &&
@@ -3173,9 +3492,6 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
         typeof navigator.clipboard.writeText === 'function'
       ) {
         await navigator.clipboard.writeText(texto).catch(() => undefined);
-      }
-      if (typeof window !== 'undefined') {
-        window.open(url, '_blank', 'noopener,noreferrer');
       }
       notificar(
         'sucesso',
@@ -3207,19 +3523,29 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       filaPedirCompra,
       ultimasConferencias,
       alertaTempoRealDestaqueId,
+      focoDeepLinkItemAlerta,
+      focoDeepLinkTurnoBalanco,
+      rascunhoContagem,
       sugestaoReposicaoPosBalanco,
       toast,
       permissaoNotificacao,
+      diagnosticoNotificacaoMobile,
       modalNotificacaoBloqueadaAberto,
       acessibilidadeVisual,
       ajustarTamanhoFonteGestao,
       alternarContrasteAcessibilidade,
       limparSugestaoReposicaoPosBalanco,
+      atualizarRascunhoContagem,
+      limparRascunhoContagem,
+      consumirFocoDeepLinkTurnoBalanco,
+      focarItemPorDeepLink,
       autenticarComCredenciais,
       definirSessaoAutenticada,
       logout,
       selecionarAba,
       ativarAlertasCelular,
+      enviarNotificacaoTesteItemFalta,
+      enviarNotificacaoTesteLembreteContagem,
       fecharModalNotificacaoBloqueada,
       alternarSomAlertas,
       limparToast,
@@ -3251,19 +3577,29 @@ export function BakeryProvider({ children }: { children: React.ReactNode }) {
       filaPedirCompra,
       ultimasConferencias,
       alertaTempoRealDestaqueId,
+      focoDeepLinkItemAlerta,
+      focoDeepLinkTurnoBalanco,
+      rascunhoContagem,
       sugestaoReposicaoPosBalanco,
       toast,
       permissaoNotificacao,
+      diagnosticoNotificacaoMobile,
       modalNotificacaoBloqueadaAberto,
       acessibilidadeVisual,
       ajustarTamanhoFonteGestao,
       alternarContrasteAcessibilidade,
       limparSugestaoReposicaoPosBalanco,
+      atualizarRascunhoContagem,
+      limparRascunhoContagem,
+      consumirFocoDeepLinkTurnoBalanco,
+      focarItemPorDeepLink,
       autenticarComCredenciais,
       definirSessaoAutenticada,
       logout,
       selecionarAba,
       ativarAlertasCelular,
+      enviarNotificacaoTesteItemFalta,
+      enviarNotificacaoTesteLembreteContagem,
       fecharModalNotificacaoBloqueada,
       alternarSomAlertas,
       limparToast,

@@ -794,6 +794,44 @@ export async function registrarContagemDigitadaNoBanco({
   return { conferencia, saldoAoVivoAtualizado: true };
 }
 
+export async function registrarContagemLoteNoBanco({
+  itens,
+  criadoEm,
+  atualizarSaldo,
+}: {
+  itens: ReadonlyArray<{ produtoId: string; quantidade: number }>;
+  criadoEm: string;
+  atualizarSaldo: boolean;
+}): Promise<{ conferencias: ConferenciaVitrineRow[]; rpcDisponivel: boolean }> {
+  const client = exigirSupabaseConfigurado();
+  const itensValidos = itens.map((item) => ({
+    produto_id: item.produtoId,
+    quantidade: item.quantidade,
+  }));
+  const { data, error } = await client.rpc(
+    'vitra_registrar_contagem_lote',
+    {
+      p_itens: itensValidos,
+      p_criado_em: criadoEm,
+      p_atualizar_saldo: atualizarSaldo,
+    }
+  );
+
+  if (!error) {
+    return {
+      conferencias: (data as ConferenciaVitrineRow[] | null) ?? [],
+      rpcDisponivel: true,
+    };
+  }
+  if (error.code !== 'PGRST202' && error.code !== '42883') {
+    throw criarErroOperacionalSupabase(
+      error,
+      'Falha ao registrar contagem em lote'
+    );
+  }
+  return { conferencias: [], rpcDisponivel: false };
+}
+
 const MAX_TENTATIVAS_REPOSICAO_OTIMISTA = 5;
 
 /**
@@ -821,6 +859,30 @@ export async function registrarReposicaoNoBanco({
 
   const qtdRepostaSegura = validacaoRepor.quantidade;
 
+  const { data: novoSaldoRpc, error: errorRpc } = await client.rpc(
+    'vitra_registrar_reposicao',
+    {
+      p_produto_id: produtoId,
+      p_quantidade: qtdRepostaSegura,
+    }
+  );
+  if (!errorRpc && typeof novoSaldoRpc === 'number') {
+    return {
+      reposicao: null as unknown as ReposicaoVitrineRow,
+      novoSaldo: novoSaldoRpc,
+    };
+  }
+  if (
+    errorRpc &&
+    errorRpc.code !== 'PGRST202' &&
+    errorRpc.code !== '42883'
+  ) {
+    throw criarErroOperacionalSupabase(
+      errorRpc,
+      'Falha ao registrar reposição na vitrine'
+    );
+  }
+
   const { data: alertaAberto, error: errAlertaBusca } = await client
     .from('alertas_reposicao')
     .select('id, nivel')
@@ -837,6 +899,7 @@ export async function registrarReposicaoNoBanco({
 
   let novoSaldoConfirmado: number | null = null;
   let minimoEfetivo = estoqueMinimo;
+  let saldoAntesDaReposicao = Math.max(0, Math.round(saldoAtual));
 
   for (
     let tentativa = 0;
@@ -866,6 +929,7 @@ export async function registrarReposicaoNoBanco({
     }
 
     const saldoAtualLido = Math.max(0, Math.round(estoqueDb.saldo_atual));
+    saldoAntesDaReposicao = saldoAtualLido;
     minimoEfetivo = estoqueDb.estoque_minimo;
 
     const candidatoSaldo = saldoAtualLido + qtdRepostaSegura;
@@ -921,6 +985,13 @@ export async function registrarReposicaoNoBanco({
     .single();
 
   if (errRep || !reposicao) {
+    if (novoSaldoConfirmado !== null) {
+      await client
+        .from('estoque_vitrine')
+        .update({ saldo_atual: saldoAntesDaReposicao })
+        .eq('produto_id', produtoId)
+        .eq('saldo_atual', novoSaldoConfirmado);
+    }
     throw criarErroOperacionalSupabase(
       errRep,
       'Falha ao registrar reposição na vitrine'
@@ -1130,7 +1201,7 @@ export async function cadastrarProdutoVitrineNoBanco(
   }
 
   const codTrim = params.codigoReferencia.trim();
-  if (codTrim === '99') {
+  if (/^0*99$/.test(codTrim)) {
     throw new Error(
       'O código 99 (Produto Diverso) não é permitido na vitrine.'
     );
@@ -1276,7 +1347,7 @@ export async function atualizarProdutoVitrineNoBanco(
   }
 
   const codTrim = params.codigoReferencia.trim();
-  if (codTrim === '99') {
+  if (/^0*99$/.test(codTrim)) {
     throw new Error(
       'O código 99 (Produto Diverso) não é permitido na vitrine.'
     );

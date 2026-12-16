@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -123,6 +123,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useBakery();
 
   const [saindo, setSaindo] = useState<boolean>(false);
+  const saindoSyncRef = useRef<boolean>(false);
 
   useDialogAcessivel({
     aberto: modalNotificacaoBloqueadaAberto,
@@ -134,11 +135,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const totalAlertas = alertasReposicao.length;
 
   const handleLogout = async () => {
-    if (saindo) return;
+    if (saindo || saindoSyncRef.current) return;
+    saindoSyncRef.current = true;
     setSaindo(true);
     try {
       await logout();
     } finally {
+      saindoSyncRef.current = false;
       setSaindo(false);
     }
   };

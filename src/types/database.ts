@@ -275,6 +275,21 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      vitra_registrar_reposicao: {
+        Args: {
+          p_produto_id: string;
+          p_quantidade: number;
+        };
+        Returns: number;
+      };
+      vitra_registrar_contagem_lote: {
+        Args: {
+          p_itens: unknown;
+          p_criado_em: string;
+          p_atualizar_saldo: boolean;
+        };
+        Returns: Database['public']['Tables']['conferencias_vitrine']['Row'][];
+      };
       vitra_usuario_id: {
         Args: Record<PropertyKey, never>;
         Returns: string | null;

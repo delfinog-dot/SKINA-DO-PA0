@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -63,6 +63,7 @@ export function EstoqueListaView() {
   const [produtoParaRemover, setProdutoParaRemover] =
     useState<ItemVitrineView | null>(null);
   const [removendoProduto, setRemovendoProduto] = useState<boolean>(false);
+  const removendoSyncRef = useRef<boolean>(false);
   const [erroRemocao, setErroRemocao] = useState<string | null>(null);
 
   const produtoEmEdicao = useMemo<ItemVitrineView | null>(() => {
@@ -107,9 +108,15 @@ export function EstoqueListaView() {
   });
 
   const handleConfirmarRemocao = async () => {
-    if (!podeGerenciarCatalogo || !produtoParaRemover || removendoProduto) {
+    if (
+      !podeGerenciarCatalogo ||
+      !produtoParaRemover ||
+      removendoProduto ||
+      removendoSyncRef.current
+    ) {
       return;
     }
+    removendoSyncRef.current = true;
     setErroRemocao(null);
     setRemovendoProduto(true);
     try {
@@ -122,6 +129,7 @@ export function EstoqueListaView() {
       }
       setProdutoParaRemover(null);
     } finally {
+      removendoSyncRef.current = false;
       setRemovendoProduto(false);
     }
   };

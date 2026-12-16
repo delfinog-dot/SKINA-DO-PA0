@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, SetStateAction } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -114,18 +114,52 @@ export function InventarioDiarioView() {
     atualizarQuantidadeDireta,
     notificar,
     selecionarAba,
+    rascunhoContagem,
+    atualizarRascunhoContagem,
+    limparRascunhoContagem,
+    focoDeepLinkTurnoBalanco,
+    consumirFocoDeepLinkTurnoBalanco,
   } = useBakery();
 
   const [hojeIso, setHojeIso] = useState<string>(() => dataLocalIso());
   const ultimoHojeConhecidoRef = useRef<string>(hojeIso);
-  const [dataReferencia, setDataReferencia] = useState<string>(() => hojeIso);
-  const [turno, setTurno] = useState<TurnoContagem>(() =>
-    obterTurnoPadraoPorHorario()
-  );
-  const [descricaoContagem, setDescricaoContagem] = useState<string>('');
+  useEffect(() => {
+    if (!focoDeepLinkTurnoBalanco) return;
+    setTurno(focoDeepLinkTurnoBalanco.turno);
+    consumirFocoDeepLinkTurnoBalanco();
+  }, [
+    focoDeepLinkTurnoBalanco,
+    consumirFocoDeepLinkTurnoBalanco,
+  ]);
+  const dataReferencia = rascunhoContagem.dataReferencia || hojeIso;
+  const setDataReferencia = (valor: SetStateAction<string>) => {
+    atualizarRascunhoContagem((atual) => ({
+      ...atual,
+      dataReferencia:
+        typeof valor === 'function' ? valor(atual.dataReferencia) : valor,
+    }));
+  };
+  const turno = rascunhoContagem.turno;
+  const setTurno = (valor: SetStateAction<TurnoContagem>) => {
+    atualizarRascunhoContagem((atual) => ({
+      ...atual,
+      turno: typeof valor === 'function' ? valor(atual.turno) : valor,
+    }));
+  };
+  const descricaoContagem = rascunhoContagem.descricao;
+  const setDescricaoContagem = (valor: SetStateAction<string>) => {
+    atualizarRascunhoContagem((atual) => ({
+      ...atual,
+      descricao:
+        typeof valor === 'function' ? valor(atual.descricao) : valor,
+    }));
+  };
   const [setoresSelecionados, setSetoresSelecionados] = useState<
     CategoriaProdutoVitrine[]
   >([]);
+  const [avisosSaldoMudou, setAvisosSaldoMudou] = useState<
+    Record<string, number>
+  >({});
   const [termoBuscaOuCodigo, setTermoBuscaOuCodigo] = useState<string>('');
   const [scannerAberto, setScannerAberto] = useState<boolean>(false);
   const [avisoFiltroSetor, setAvisoFiltroSetor] = useState<string | null>(null);
@@ -143,6 +177,7 @@ export function InventarioDiarioView() {
   const [salvandoItemIndividualId, setSalvandoItemIndividualId] = useState<
     string | null
   >(null);
+  const salvandoItemIndividualSyncRef = useRef<boolean>(false);
 
   const produtoEmFocoRef = useRef<string | null>(null);
   const saldosSincronizadosRef = useRef<Record<string, number>>({});
@@ -185,48 +220,85 @@ export function InventarioDiarioView() {
     };
   }, []);
 
-  const [contagens, setContagens] = useState<Record<string, string>>(() => {
-    const map: Record<string, string> = {};
-    for (const p of estado.produtos) {
-      map[p.id] = String(p.quantidadeAtual);
-    }
-    return map;
-  });
+  const contagens = useMemo<Record<string, string>>(
+    () =>
+      Object.fromEntries(
+        Object.entries(rascunhoContagem.contagens).map(([id, item]) => [
+          id,
+          item.valor,
+        ])
+      ),
+    [rascunhoContagem.contagens]
+  );
+
+  const setContagens = (
+    atualizacao: SetStateAction<Record<string, string>>
+  ) => {
+    atualizarRascunhoContagem((atual) => {
+      const atualValores = Object.fromEntries(
+        Object.entries(atual.contagens).map(([id, item]) => [id, item.valor])
+      );
+      const proximos =
+        typeof atualizacao === 'function'
+          ? atualizacao(atualValores)
+          : atualizacao;
+      const contagensNovas: Record<
+        string,
+        { valor: string; saldoBase: number }
+      > = {};
+      for (const [id, valor] of Object.entries(proximos)) {
+        contagensNovas[id] = {
+          valor,
+          saldoBase:
+            atual.contagens[id]?.saldoBase ??
+            estado.produtos.find((produto) => produto.id === id)
+              ?.quantidadeAtual ??
+            0,
+        };
+      }
+      return { ...atual, contagens: contagensNovas };
+    });
+  };
 
   useEffect(() => {
-    setContagens((prev) => {
+    atualizarRascunhoContagem((atual) => {
       let alterou = false;
-      const next = { ...prev };
+      const nextContagens = { ...atual.contagens };
+      const avisosNovos: Record<string, number> = {};
 
       for (const p of estado.produtos) {
-        const saldoAnterior = saldosSincronizadosRef.current[p.id];
-        const saldoMudouRemotamente = saldoAnterior !== p.quantidadeAtual;
-        saldosSincronizadosRef.current[p.id] = p.quantidadeAtual;
-
-        const estaComFocoAtivo =
-          produtoEmFocoRef.current === p.id ||
-          (typeof document !== 'undefined' &&
-            (document.activeElement?.id === `cnt-input-${p.id}` ||
-              document.activeElement?.id === `cnt-spotlight-input-${p.id}`));
-
-        const novoTexto = String(p.quantidadeAtual);
-
-        if (next[p.id] === undefined) {
-          next[p.id] = novoTexto;
+        const atualItem = nextContagens[p.id];
+        if (!atualItem) {
+          nextContagens[p.id] = {
+            valor: String(p.quantidadeAtual),
+            saldoBase: p.quantidadeAtual,
+          };
           alterou = true;
-        } else if (
-          saldoMudouRemotamente &&
-          !estaComFocoAtivo &&
-          next[p.id] !== novoTexto
-        ) {
-          next[p.id] = novoTexto;
+          continue;
+        }
+
+        const usuarioEditou =
+          atualItem.valor !== String(atualItem.saldoBase);
+        if (!usuarioEditou && atualItem.saldoBase !== p.quantidadeAtual) {
+          nextContagens[p.id] = {
+            valor: String(p.quantidadeAtual),
+            saldoBase: p.quantidadeAtual,
+          };
+          alterou = true;
+        } else if (usuarioEditou && atualItem.saldoBase !== p.quantidadeAtual) {
+          nextContagens[p.id] = {
+            ...atualItem,
+            saldoBase: p.quantidadeAtual,
+          };
+          avisosNovos[p.id] = p.quantidadeAtual;
           alterou = true;
         }
       }
 
-      return alterou ? next : prev;
+      setAvisosSaldoMudou(avisosNovos);
+      return alterou ? { ...atual, contagens: nextContagens } : atual;
     });
-  }, [estado.produtos]);
+  }, [estado.produtos, atualizarRascunhoContagem]);
 
   const [ultimaContagem, setUltimaContagem] =
     useState<RegistroInventarioDiario | null>(null);
@@ -250,6 +322,7 @@ export function InventarioDiarioView() {
 
   // Iniciar Nova Contagem limpa rascunhos, foca na descrição opcional e sincroniza saldos atuais
   const handleIniciarNovaContagem = () => {
+    limparRascunhoContagem();
     const mapaAtual: Record<string, string> = {};
     for (const p of estado.produtos) {
       mapaAtual[p.id] = String(p.quantidadeAtual);
@@ -321,10 +394,12 @@ export function InventarioDiarioView() {
       setTermoBuscaOuCodigo(codigoLimpo);
       if (res.sugestoes.length === 0) {
         setCodigoConfirmadoLeitura(codigoLimpo);
+        setProdutoDestaqueId(null);
       }
       if (res.sugestoes.length === 1 && res.sugestoes[0]) {
         focarProdutoConferencia(res.sugestoes[0].id);
       } else {
+        if (res.sugestoes.length > 1) setProdutoDestaqueId(null);
         notificar(
           'alerta',
           res.sugestoes.length === 0
@@ -357,7 +432,9 @@ export function InventarioDiarioView() {
       setTermoBuscaOuCodigo('');
       return;
     }
+    setProdutoDestaqueId(null);
     if (resultadoBuscaCodigo.sugestoes.length === 0) {
+      setProdutoDestaqueId(null);
       setCodigoConfirmadoLeitura(resultadoBuscaCodigo.codigoExtraido);
       notificar(
         'alerta',
@@ -385,11 +462,12 @@ export function InventarioDiarioView() {
   const podeCadastrarProduto = podeGerenciarCatalogoVitrine(
     perfilAtivo?.papel
   );
-  const pareceCodigo = /^(?=.*\d)[A-Za-z0-9._-]{4,}$/.test(
+  const pareceCodigo = /^(?=.*\d)[A-Za-z0-9._-]{2,}$/.test(
     resultadoBuscaCodigo.codigoExtraido
   );
   const mostrarCardCodigoNovo =
     codigoNaoEncontrado &&
+    !/^0+$/.test(resultadoBuscaCodigo.codigoExtraido) &&
     pareceCodigo &&
     (codigoConfirmadoLeitura === resultadoBuscaCodigo.codigoExtraido ||
       /^\d{8,}$/.test(resultadoBuscaCodigo.codigoExtraido));
@@ -487,7 +565,14 @@ export function InventarioDiarioView() {
   // Confirmação imediata de 1 item individual (ideal após escanear código de barras)
   const handleConfirmarItemIndividual = async (produtoId: string) => {
     const prod = estado.produtos.find((p) => p.id === produtoId);
-    if (!prod || salvandoContagemLote || salvandoItemIndividualId) return;
+    if (
+      !prod ||
+      salvandoContagemLote ||
+      salvandoItemIndividualId ||
+      salvandoItemIndividualSyncRef.current
+    ) {
+      return;
+    }
 
     const raw = contagens[prod.id] ?? String(prod.quantidadeAtual);
     const val = validarQuantidadeContagemVitrine(raw);
@@ -498,6 +583,7 @@ export function InventarioDiarioView() {
       return;
     }
 
+    salvandoItemIndividualSyncRef.current = true;
     setSalvandoItemIndividualId(prod.id);
     try {
       const res = await atualizarQuantidadeDireta(prod.id, val.quantidade);
@@ -508,6 +594,7 @@ export function InventarioDiarioView() {
         }, 60);
       }
     } finally {
+      salvandoItemIndividualSyncRef.current = false;
       setSalvandoItemIndividualId(null);
     }
   };
@@ -1122,6 +1209,11 @@ export function InventarioDiarioView() {
                           }
                           className="h-12 min-h-[48px] w-full rounded-xl border border-[#4A3228] bg-[#F5ECE2] px-3.5 text-lg font-extrabold tabular-nums text-[#2C1E18] focus:bg-[#FBF6EF] focus:outline-none"
                         />
+                        {avisosSaldoMudou[produtoDestaque.id] !== undefined && (
+                          <p className="mt-1 text-xs font-semibold text-[#A15C27]">
+                            Saldo mudou em outro aparelho: agora {avisosSaldoMudou[produtoDestaque.id]}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -1450,6 +1542,11 @@ export function InventarioDiarioView() {
                                   {produto.unidade}
                                 </span>
                               </div>
+                              {avisosSaldoMudou[produto.id] !== undefined && (
+                                <p className="mt-1 text-xs font-semibold text-[#A15C27]">
+                                  Saldo mudou em outro aparelho: agora {avisosSaldoMudou[produto.id]}
+                                </p>
+                              )}
                             </div>
 
                             {inputForaDoLimite && (

@@ -24,6 +24,7 @@ import {
   aplicarMarcadorAjusteAvulsoEmTimestamp,
   aplicarMarcadorTurnoEmTimestamp,
   aplicarReposicaoEmLista,
+  avaliarDisparoLembreteContagem,
   buscarProdutosPreditivo,
   calcularAjusteAutomaticoConferencia,
   calcularNivelAlertaReposicao,
@@ -3323,4 +3324,127 @@ test('Auditoria Técnica & Segurança Full-Stack (Fases 1 a 3): SQL kg/bdj, RLS,
   assert.doesNotMatch(pwaUpdate, /onNeedReload/);
   assert.match(pwaUpdate, /addEventListener\('controllerchange'/);
   assert.match(viteConfig, /injectRegister:\s*false/);
+});
+
+test('Teste de Estresse & Resiliência: locks síncronos anti-spam, zeros à esquerda no código 99, isolamento de sessão, debounce de abas e AudioContext único', () => {
+  const ler = (rel: string) =>
+    readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const loginView = ler('../features/LoginView.tsx');
+  const appShell = ler('../components/layout/AppShell.tsx');
+  const vitrineView = ler('../features/VitrineDashboardView.tsx');
+  const estoqueView = ler('../features/EstoqueListaView.tsx');
+  const inventarioView = ler('../features/InventarioDiarioView.tsx');
+  const modalProduto = ler('../components/modals/NovoProdutoModal.tsx');
+  const contexto = ler('../context/BakeryContext.tsx');
+  const service = ler('../services/vitraService.ts');
+  const alertsAudio = ler('../utils/alertsAudio.ts');
+
+  // 1) Locks síncronos (useRef) contra duplo/múltiplo toque no mesmo tick do JS
+  assert.match(loginView, /autenticandoSyncRef/);
+  assert.match(appShell, /saindoSyncRef/);
+  assert.match(modalProduto, /salvandoSyncRef/);
+  assert.match(contexto, /cadastrandoProdutoSyncRef/);
+  assert.match(contexto, /ultimoEnvioWhatsAppTsRef/);
+  assert.match(vitrineView, /repondoSyncRef/);
+  assert.match(vitrineView, /solicitandoSyncRef/);
+  assert.match(estoqueView, /removendoSyncRef/);
+  assert.match(inventarioView, /salvandoItemIndividualSyncRef/);
+
+  // 2) Isolamento completo de estado pós-balanço ao deslogar / alternar perfil e debounce na troca rápida de abas
+  assert.match(
+    contexto,
+    /const limparEstadoSessaoLocal[\s\S]{0,1200}setSugestaoReposicaoPosBalanco\(null\)/
+  );
+  assert.match(
+    contexto,
+    /const selecionarAba[\s\S]{0,350}agendarSincronizacaoTempoReal\(\)/
+  );
+
+  // 3) Reuso seguro de instância única de AudioContext com cooldown anti-spam
+  assert.match(alertsAudio, /audioContextCompartilhado/);
+  assert.match(alertsAudio, /INTERVALO_MINIMO_AVISO_SONORO_MS/);
+
+  // 4) Bloqueio consistente do código 99 mesmo com zeros à esquerda ('0099', '00099') sem afetar códigos válidos ('199', '990')
+  const estado = criarEstadoInicial();
+  for (const variante99 of ['99', '099', '0099', '000099', 'VITRA:0099']) {
+    const resCod = localizarProdutoPorCodigoOuQr(estado.produtos, variante99);
+    assert.equal(
+      resCod.alertaCodigo99,
+      true,
+      `Deveria bloquear variante "${variante99}"`
+    );
+  }
+  assert.equal(
+    buscarProdutosPreditivo(estado.produtos, '00099').alertaCodigo99,
+    true
+  );
+  for (const validoCom99 of ['199', '990', '7894900099517']) {
+    assert.equal(
+      localizarProdutoPorCodigoOuQr(estado.produtos, validoCom99).alertaCodigo99,
+      false,
+      `Não deveria bloquear código válido "${validoCom99}"`
+    );
+  }
+  assert.match(service, /\^0\*99\$/);
+  assert.match(contexto, /\^0\*99\$/);
+
+  // 5) Feedback explícito de margem até o teto 120 na edição inline de reposição e suporte a códigos curtos (2+ caracteres com dígito)
+  assert.match(vitrineView, /vitrine-repor-erro-/);
+  assert.match(inventarioView, /\[A-Za-z0-9\._-\]\{2,\}/);
+});
+
+test('Correções novas: picos exigem Pães e códigos somente de zeros são rejeitados', () => {
+  const estado = criarEstadoInicial();
+  const apenasNaoPaes = estado.produtos.filter(
+    (produto) => produto.categoria !== 'forno'
+  );
+  const resumoSemPaes = calcularResumoPicosFabricacao({
+    produtos: apenasNaoPaes,
+  });
+  assert.equal(resumoSemPaes.aplicavel, false);
+
+  const inventarioView = readFileSync(
+    new URL('../features/InventarioDiarioView.tsx', import.meta.url),
+    'utf8'
+  );
+  const contexto = readFileSync(
+    new URL('../context/BakeryContext.tsx', import.meta.url),
+    'utf8'
+  );
+  assert.match(inventarioView, /\/\^0\+\$\//);
+  assert.match(contexto, /Código inválido: informe um código diferente de zeros\./);
+});
+
+test('Lembretes de contagem disparam às 09:00 e 15:00 com tolerância e deduplicação por turno', () => {
+  const manha09 = avaliarDisparoLembreteContagem({
+    agora: new Date(2026, 11, 16, 9, 0),
+  });
+  assert.equal(manha09.deveDisparar, true);
+  assert.equal(manha09.turno, 'manha');
+  assert.equal(manha09.minutosAposHorario, 0);
+  assert.match(manha09.chaveDeduplicacao ?? '', /_manha$/);
+
+  const manhaJanela = avaliarDisparoLembreteContagem({
+    agora: new Date(2026, 11, 16, 9, 45),
+  });
+  assert.equal(manhaJanela.turno, 'manha');
+  assert.equal(manhaJanela.minutosAposHorario, 45);
+
+  const manhaDuplicada = avaliarDisparoLembreteContagem({
+    agora: new Date(2026, 11, 16, 9, 10),
+    chavesJaDisparadas: new Set([manha09.chaveDeduplicacao!]),
+  });
+  assert.equal(manhaDuplicada.deveDisparar, false);
+
+  const tarde15 = avaliarDisparoLembreteContagem({
+    agora: new Date(2026, 11, 16, 15, 0),
+  });
+  assert.equal(tarde15.deveDisparar, true);
+  assert.equal(tarde15.turno, 'tarde');
+  assert.match(tarde15.chaveDeduplicacao ?? '', /_tarde$/);
+
+  const antesDaManha = avaliarDisparoLembreteContagem({
+    agora: new Date(2026, 11, 16, 8, 59),
+  });
+  assert.equal(antesDaManha.deveDisparar, false);
 });

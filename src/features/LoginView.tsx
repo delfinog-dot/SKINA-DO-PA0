@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   AlertTriangle,
@@ -48,10 +48,14 @@ export function LoginView() {
   const [senha, setSenha] = useState<string>('');
   const [mostrarSenha, setMostrarSenha] = useState<boolean>(false);
   const [autenticando, setAutenticando] = useState<boolean>(false);
+  const autenticandoSyncRef = useRef<boolean>(false);
   const [erro, setErro] = useState<string | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (autenticandoSyncRef.current) {
+      return;
+    }
     setErro(null);
 
     if (!supabaseConfigurado) {
@@ -69,6 +73,7 @@ export function LoginView() {
       return;
     }
 
+    autenticandoSyncRef.current = true;
     setAutenticando(true);
     try {
       const res = await autenticarComCredenciais(emailLimpo, senha);
@@ -80,6 +85,7 @@ export function LoginView() {
         );
       }
     } finally {
+      autenticandoSyncRef.current = false;
       setAutenticando(false);
     }
   };

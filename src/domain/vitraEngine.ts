@@ -1820,8 +1820,7 @@ export function buscarProdutosPreditivo(
   }
 
   const alertaCodigo99 =
-    limpo === '99' ||
-    limpo === '099' ||
+    /^0*99$/.test(limpo) ||
     limpo.includes('diverso') ||
     limpo.includes('cod 99') ||
     limpo.includes('codigo 99');
@@ -3234,8 +3233,7 @@ export function localizarProdutoPorCodigoOuQr(
 
   const normalizado = codigoExtraido.toLowerCase();
   if (
-    normalizado === '99' ||
-    normalizado === '099' ||
+    /^0*99$/.test(normalizado) ||
     normalizado.includes('cod 99') ||
     normalizado.includes('codigo 99')
   ) {
@@ -4108,6 +4106,7 @@ export function calcularResumoPicosFabricacao(params: {
   const referenciaAgora = params.referenciaAgora ?? new Date();
   const proprios = params.produtos.filter(
     (p) =>
+      p.categoria === 'forno' &&
       (p.origem ?? obterOrigemPadraoPorSetor(p.categoria)) === 'producao_propria'
   );
 
@@ -4272,4 +4271,396 @@ export function obterEstadoAcessibilidadeVisual(
     tamanhoFontePadraoPx,
     tamanhoFontePx,
   };
+}
+
+// ============================================================================
+// 7. NOTIFICAÇÕES NATIVAS RICAS, DEEP LINK DE PRODUTO/BALANÇO E LEMBRETES
+//    PROGRAMADOS DE CONTAGEM (09:00 MANHÃ E 15:00 TARDE)
+// ============================================================================
+
+export const ICONE_NOTIFICACAO_VITRA = '/pwa-192x192.png';
+export const BADGE_MONOCROMATICO_NOTIFICACAO_VITRA = '/pwa-badge-96x96.png';
+
+export type GravidadeNotificacaoVitrine = 'atencao' | 'critico' | 'zerado';
+
+export interface AcaoRapidaNotificacaoVitra {
+  action: string;
+  title: string;
+}
+
+export interface DadosDeepLinkNotificacaoVitra {
+  tipo: 'alerta_item' | 'lembrete_contagem' | 'pos_balanco';
+  abaDestino: 'vitrine' | 'contagem';
+  urlDestino: string;
+  produtoId?: string;
+  alertaId?: string | null;
+  setor?: CategoriaProdutoVitrine;
+  turno?: TurnoConferenciaVitrine;
+  gravidade?: GravidadeNotificacaoVitrine;
+}
+
+export interface PayloadNotificacaoNativaVitra {
+  titulo: string;
+  corpo: string;
+  tag: string;
+  icon: string;
+  badge: string;
+  gravidade: GravidadeNotificacaoVitrine;
+  nivelGravidadeNumerico: 1 | 2 | 3;
+  renotify: boolean;
+  actions: AcaoRapidaNotificacaoVitra[];
+  data: DadosDeepLinkNotificacaoVitra;
+}
+
+export interface EntradaNotificacaoRicaProduto extends ItemNotificacaoAlertaInput {
+  alertaId?: string | null;
+  equivalencia?: ProdutoSkina['equivalencia'];
+}
+
+export function classificarGravidadeNotificacaoVitrine(
+  saldoAtual: number,
+  estoqueMinimo: number,
+  nivel?: NivelAlertaDb | null
+): { gravidade: GravidadeNotificacaoVitrine; nivelNumerico: 1 | 2 | 3 } {
+  const saldo = Math.max(0, Math.round(saldoAtual));
+  const minimo = Math.max(0, Math.round(estoqueMinimo));
+  if (saldo === 0) {
+    return { gravidade: 'zerado', nivelNumerico: 3 };
+  }
+  if (saldo <= minimo || nivel === 'critico') {
+    return { gravidade: 'critico', nivelNumerico: 2 };
+  }
+  return { gravidade: 'atencao', nivelNumerico: 1 };
+}
+
+/**
+ * Gera o payload completo e visualmente escaneável para Web Notifications / Service Worker:
+ * - Título direto com prioridade visual: 🔴 Item zerado | 🟠 Reposição urgente | 🟡 Atenção na vitrine;
+ * - Corpo escaneável: Setor · Saldo atual (com equivalência bdj/un/kg APENAS para Pães de produção própria)
+ *   · Sugestão de reposição limitada à margem até o teto 120 · Chamada para ação;
+ * - Tag única por produto (`vitra-alerta-<id>`), `renotify: true` ao subir de gravidade
+ *   (Atenção -> Crítico -> Zerado), `badge` monocromático Android, `actions` ("Ver item") e `data` para Deep Link.
+ */
+export function montarPayloadNotificacaoRicaAlerta(
+  item: EntradaNotificacaoRicaProduto,
+  opcoes?: {
+    nivel?: NivelAlertaDb | null;
+    alertaId?: string | null;
+    gravidadeAnteriorNumerica?: number | null;
+  }
+): PayloadNotificacaoNativaVitra {
+  const saldo = Math.min(
+    LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+    Math.max(0, Math.round(item.saldo ?? item.quantidadeAtual ?? 0))
+  );
+  const minimo = Math.max(0, Math.round(item.estoqueMinimo));
+  const ideal = Math.min(
+    LIMITE_MAXIMO_QUANTIDADE_VITRINE,
+    Math.max(1, Math.round(item.estoqueIdeal))
+  );
+  const nivelEfetivo = opcoes?.nivel ?? item.nivelAlertaAberto ?? null;
+
+  const { gravidade, nivelNumerico } = classificarGravidadeNotificacaoVitrine(
+    saldo,
+    minimo,
+    nivelEfetivo
+  );
+
+  const titulo =
+    gravidade === 'zerado'
+      ? `🔴 Item zerado: ${item.nome}`
+      : gravidade === 'critico'
+      ? `🟠 Reposição urgente: ${item.nome}`
+      : `🟡 Atenção na vitrine: ${item.nome}`;
+
+  const setorCurto =
+    item.setorLabel?.trim() || ROTULO_CURTO_SETOR_VITRINE[item.categoria];
+
+  const equivalenciaPaes = item.equivalencia
+    ? formatarEquivalenciaBandejaPaes({
+        categoria: item.categoria,
+        origem: item.origem,
+        unidade: item.unidade,
+        quantidadeAtual: saldo,
+        equivalencia: item.equivalencia,
+      })
+    : null;
+
+  const textoSaldo = equivalenciaPaes
+    ? `${saldo} ${item.unidade} (${equivalenciaPaes})`
+    : `${saldo} ${item.unidade}`;
+
+  const margemAteTeto = Math.max(0, LIMITE_MAXIMO_QUANTIDADE_VITRINE - saldo);
+  const faltanteParaMeta = ideal - saldo;
+  const lotePadrao = Math.max(1, Math.round(item.loteReposicaoPadrao ?? 1));
+  const qtdBrutaSugerida =
+    item.sugestaoReposicao !== undefined
+      ? Math.max(1, Math.round(item.sugestaoReposicao))
+      : faltanteParaMeta > 0
+      ? faltanteParaMeta
+      : lotePadrao;
+  const qtdSugeridaTeto = Math.min(margemAteTeto, qtdBrutaSugerida);
+
+  const textoSugestao =
+    margemAteTeto <= 0
+      ? `No teto (${LIMITE_MAXIMO_QUANTIDADE_VITRINE} ${item.unidade})`
+      : faltanteParaMeta <= 0 && item.sugestaoReposicao === undefined
+      ? `Pedido manual (+${qtdSugeridaTeto} ${item.unidade})`
+      : `Repor +${qtdSugeridaTeto} ${item.unidade}`;
+
+  const corpo = `Setor: ${setorCurto} · Saldo: ${textoSaldo} · ${textoSugestao} · Toque para abrir o item`;
+
+  const produtoId = item.id?.trim() || '';
+  const alertaId = opcoes?.alertaId ?? item.alertaId ?? null;
+  const urlDestino = produtoId
+    ? `/?alertaItem=${encodeURIComponent(produtoId)}`
+    : '/';
+  const tag = produtoId ? `vitra-alerta-${produtoId}` : 'vitra-reposicao';
+
+  const gravidadeAnterior = opcoes?.gravidadeAnteriorNumerica ?? null;
+  const subiuDeGravidade =
+    gravidadeAnterior === null ? true : nivelNumerico > gravidadeAnterior;
+
+  return {
+    titulo,
+    corpo,
+    tag,
+    icon: ICONE_NOTIFICACAO_VITRA,
+    badge: BADGE_MONOCROMATICO_NOTIFICACAO_VITRA,
+    gravidade,
+    nivelGravidadeNumerico: nivelNumerico,
+    renotify: subiuDeGravidade,
+    actions: [{ action: 'ver_item', title: 'Ver item' }],
+    data: {
+      tipo: 'alerta_item',
+      abaDestino: 'vitrine',
+      urlDestino,
+      ...(produtoId ? { produtoId } : {}),
+      alertaId,
+      setor: item.categoria,
+      gravidade,
+    },
+  };
+}
+
+export const HORARIOS_LEMBRETE_CONTAGEM: ReadonlyArray<{
+  turno: TurnoConferenciaVitrine;
+  hora: number;
+  minuto: number;
+  rotuloHorario: string;
+}> = [
+  { turno: 'manha', hora: 9, minuto: 0, rotuloHorario: '09:00' },
+  { turno: 'tarde', hora: 15, minuto: 0, rotuloHorario: '15:00' },
+] as const;
+
+export const JANELA_TOLERANCIA_LEMBRETE_CONTAGEM_MINUTOS = 45;
+
+export const PREFIXO_STORAGE_LEMBRETE_CONTAGEM = 'vitra_lembrete_contagem';
+
+export function gerarChaveDeduplicacaoLembreteContagem(
+  dataIso: string,
+  turno: TurnoConferenciaVitrine
+): string {
+  return `${PREFIXO_STORAGE_LEMBRETE_CONTAGEM}_${diaLocalDeIso(dataIso)}_${turno}`;
+}
+
+export function montarPayloadNotificacaoLembreteContagem(
+  turno: TurnoConferenciaVitrine,
+  dataIso: string = dataLocalIso()
+): PayloadNotificacaoNativaVitra {
+  const ehManha = turno === 'manha';
+  const rotuloTurno = ehManha ? 'Manhã' : 'Tarde';
+  const titulo = `⏰ Contagem da ${rotuloTurno} · Vitra`;
+  const corpo = `Hora da contagem da ${rotuloTurno} — Conferir saldos da vitrine e estoque.`;
+  const urlDestino = `/?lembreteContagem=${encodeURIComponent(turno)}`;
+
+  return {
+    titulo,
+    corpo,
+    tag: `vitra-lembrete-contagem-${diaLocalDeIso(dataIso)}-${turno}`,
+    icon: ICONE_NOTIFICACAO_VITRA,
+    badge: BADGE_MONOCROMATICO_NOTIFICACAO_VITRA,
+    gravidade: 'atencao',
+    nivelGravidadeNumerico: 2,
+    renotify: true,
+    actions: [{ action: 'abrir_balanco', title: `Abrir Balanço (${rotuloTurno})` }],
+    data: {
+      tipo: 'lembrete_contagem',
+      abaDestino: 'contagem',
+      urlDestino,
+      turno,
+    },
+  };
+}
+
+export function jaExisteContagemRegistradaNoTurnoHoje(
+  conferencias: ReadonlyArray<HistoricoConferenciaVitrine>,
+  dataHojeIso: string,
+  turno: TurnoConferenciaVitrine
+): boolean {
+  const diaAlvo = diaLocalDeIso(dataHojeIso);
+  for (const conf of filtrarApenasConferenciasFormaisDeTurno(conferencias)) {
+    if (obterDataIsoConferencia(conf) !== diaAlvo) continue;
+    if (classificarTurnoConferencia(conf) === turno) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface AvaliacaoAgendadorLembreteContagem {
+  deveDisparar: boolean;
+  turno: TurnoConferenciaVitrine | null;
+  dataIso: string;
+  chaveDeduplicacao: string | null;
+  minutosAposHorario: number | null;
+}
+
+/**
+ * Avalia no relógio local do dispositivo (ex.: America/Rio_Branco ou fuso local configurado)
+ * se há um lembrete de contagem (09:00 Manhã ou 15:00 Tarde) elegível para disparo agora:
+ * - Dentro da janela [HH:00, HH:00 + tolerânciaMinutos] (padrão 45 min para cobrir celular que acordou do bloqueio);
+ * - Ainda não disparado hoje para aquele turno (`chavesJaDisparadas`);
+ * - Ainda não houve contagem formal concluída naquele turno hoje (`conferencias`).
+ */
+export function avaliarDisparoLembreteContagem(params: {
+  agora?: Date;
+  toleranciaMinutos?: number;
+  conferencias?: ReadonlyArray<HistoricoConferenciaVitrine>;
+  chavesJaDisparadas?: ReadonlySet<string>;
+}): AvaliacaoAgendadorLembreteContagem {
+  const agora = params.agora ?? new Date();
+  const tolerancia = Math.max(
+    1,
+    Math.min(180, params.toleranciaMinutos ?? JANELA_TOLERANCIA_LEMBRETE_CONTAGEM_MINUTOS)
+  );
+  const dataIso = dataLocalIso(agora);
+  const minutosDoDia = agora.getHours() * 60 + agora.getMinutes();
+
+  for (const slot of HORARIOS_LEMBRETE_CONTAGEM) {
+    const alvoMinutos = slot.hora * 60 + slot.minuto;
+    const diff = minutosDoDia - alvoMinutos;
+    if (diff < 0 || diff > tolerancia) {
+      continue;
+    }
+
+    const chave = gerarChaveDeduplicacaoLembreteContagem(dataIso, slot.turno);
+    if (params.chavesJaDisparadas?.has(chave)) {
+      continue;
+    }
+
+    if (
+      params.conferencias &&
+      jaExisteContagemRegistradaNoTurnoHoje(
+        params.conferencias,
+        dataIso,
+        slot.turno
+      )
+    ) {
+      continue;
+    }
+
+    return {
+      deveDisparar: true,
+      turno: slot.turno,
+      dataIso,
+      chaveDeduplicacao: chave,
+      minutosAposHorario: diff,
+    };
+  }
+
+  return {
+    deveDisparar: false,
+    turno: null,
+    dataIso,
+    chaveDeduplicacao: null,
+    minutosAposHorario: null,
+  };
+}
+
+export type ComandoDeepLinkNotificacao =
+  | {
+      tipo: 'focar_item_alerta';
+      produtoId: string;
+      alertaId?: string | null;
+    }
+  | {
+      tipo: 'abrir_balanco_turno';
+      turno: TurnoConferenciaVitrine;
+    };
+
+/**
+ * Extrai comandos de deep link a partir da query string (`?alertaItem=<id>` ou `?lembreteContagem=manha|tarde`)
+ * ou de mensagens enviadas pelo Service Worker (`VITRA_FOCAR_ITEM` / `VITRA_ABRIR_BALANCO`).
+ */
+export function extrairComandoDeepLinkDeSearchParams(
+  search: string
+): ComandoDeepLinkNotificacao | null {
+  if (!search) return null;
+  const params = new URLSearchParams(
+    search.startsWith('?') ? search : `?${search}`
+  );
+
+  const alertaItem = (params.get('alertaItem') ?? '').trim();
+  if (alertaItem) {
+    const alertaId = (params.get('alertaId') ?? '').trim() || null;
+    return {
+      tipo: 'focar_item_alerta',
+      produtoId: alertaItem,
+      alertaId,
+    };
+  }
+
+  const turnoParam = normalizarTurnoConferencia(
+    (params.get('lembreteContagem') ?? params.get('turnoContagem') ?? '').trim()
+  );
+  if (turnoParam) {
+    return {
+      tipo: 'abrir_balanco_turno',
+      turno: turnoParam,
+    };
+  }
+
+  return null;
+}
+
+export function extrairComandoDeepLinkDeMensagemSw(
+  mensagem: unknown
+): ComandoDeepLinkNotificacao | null {
+  if (!mensagem || typeof mensagem !== 'object') return null;
+  const msg = mensagem as {
+    type?: unknown;
+    produtoId?: unknown;
+    alertaId?: unknown;
+    turno?: unknown;
+  };
+
+  if (
+    msg.type === 'VITRA_FOCAR_ITEM' &&
+    typeof msg.produtoId === 'string' &&
+    msg.produtoId.trim() !== ''
+  ) {
+    return {
+      tipo: 'focar_item_alerta',
+      produtoId: msg.produtoId.trim(),
+      alertaId:
+        typeof msg.alertaId === 'string' && msg.alertaId.trim() !== ''
+          ? msg.alertaId.trim()
+          : null,
+    };
+  }
+
+  if (msg.type === 'VITRA_ABRIR_BALANCO') {
+    const turno = normalizarTurnoConferencia(
+      typeof msg.turno === 'string' ? msg.turno : undefined
+    );
+    if (turno) {
+      return {
+        tipo: 'abrir_balanco_turno',
+        turno,
+      };
+    }
+  }
+
+  return null;
 }

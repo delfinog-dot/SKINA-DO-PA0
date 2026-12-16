@@ -10,6 +10,9 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.ts',
         registerType: 'autoUpdate',
         injectRegister: false,
         manifest: false,
@@ -17,32 +20,16 @@ export default defineConfig(() => {
           'manifest.webmanifest',
           'pwa-192x192.png',
           'pwa-512x512.png',
+          'pwa-badge-96x96.png',
           'apple-touch-icon.png',
         ],
-        workbox: {
-          skipWaiting: true,
-          clientsClaim: true,
-          cleanupOutdatedCaches: true,
-          navigateFallback: null,
+        injectManifest: {
           globPatterns: ['assets/**/*.{js,css,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/sw.js', '**/registerSW.js', 'workbox-*.js', '**/index.html'],
-          runtimeCaching: [
-            {
-              urlPattern: ({request}) => request.mode === 'navigate',
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'vitra-html-shell',
-                networkTimeoutSeconds: 3,
-                fetchOptions: {
-                  cache: 'no-store',
-                },
-                expiration: {
-                  maxEntries: 5,
-                  maxAgeSeconds: 60 * 60 * 24 * 7,
-                },
-              },
-            },
-          ],
+        },
+        devOptions: {
+          enabled: true,
+          type: 'module',
         },
       }),
     ],

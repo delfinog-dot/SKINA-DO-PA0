@@ -327,7 +327,8 @@
   }
 
   .vitra-a11y-gestao [data-testid="vitrine-summary-cards"] > div > p:first-child {
-    font-size: 0.68em;
+    font-size: min(0.68em, 3.6vw);
+    letter-spacing: -0.01em;
     line-height: 1.25;
   }
 
